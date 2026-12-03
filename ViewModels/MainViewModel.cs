@@ -126,6 +126,7 @@ namespace ACL_SIM_2.ViewModels
                 {
                     _proSimConnectionState = value;
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProSimConnectionState)));
+                    RefreshCommandStates();
                 }
             }
         }
@@ -251,8 +252,26 @@ namespace ACL_SIM_2.ViewModels
                 {
                     _isCentering = value;
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsCentering)));
+                    RefreshCommandStates();
                 }
             }
+        }
+
+        /// <summary>
+        /// RelayCommand.CanExecute is only re-evaluated by WPF on user input. When state that a
+        /// CanExecute depends on changes programmatically (e.g. centering finishes), ask WPF to
+        /// re-query so buttons like "Center All" re-enable without the user clicking the window.
+        /// Marshalled to the UI dispatcher because RequerySuggested is raised per-dispatcher.
+        /// </summary>
+        private static void RefreshCommandStates()
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null) return;
+
+            if (dispatcher.CheckAccess())
+                CommandManager.InvalidateRequerySuggested();
+            else
+                dispatcher.BeginInvoke(new Action(CommandManager.InvalidateRequerySuggested));
         }
 
         public MainViewModel(IAircraftManager aircraftManager, IAppLogger appLogger)

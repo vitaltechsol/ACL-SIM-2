@@ -1,317 +1,379 @@
-﻿<Window x:Class="ACL_SIM_2.Views.AxisSetupWindow"
+<Window x:Class="ACL_SIM_2.Views.AxisSetupWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:sys="clr-namespace:System;assembly=mscorlib"
+        xmlns:controls="clr-namespace:ACL_SIM_2.Views.Controls"
         mc:Ignorable="d"
-        Title="Axis Setup" Height="520" Width="600"
-        Background="#1e1e1e" Foreground="White">
-    <Grid Margin="12">
+        Title="Axis Setup" Height="720" Width="640" MinWidth="540" MinHeight="480"
+        FontFamily="Segoe UI"
+        Background="{StaticResource WindowBackgroundBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}"
+        Icon="pack://application:,,,/ACL-SIM-2;component/images/acl_logo_transparent.ico">
+
+    <Window.Resources>
+        <!-- Opt this window into the modern theme -->
+        <Style TargetType="TextBox" BasedOn="{StaticResource ModernTextBox}"/>
+        <Style TargetType="ComboBox" BasedOn="{StaticResource ModernComboBox}"/>
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBar}"/>
+
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+        <!-- Card that is only shown for the Pitch axis -->
+        <Style x:Key="PitchOnlyCard" TargetType="Border" BasedOn="{StaticResource CardBorder}">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding AxisName}" Value="Pitch">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="CardTitle" TargetType="TextBlock" BasedOn="{StaticResource SectionTitleText}">
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <!-- Compact read-out tile in the calibration card -->
+        <Style x:Key="TileCaption" TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+            <Setter Property="FontSize" Value="10.5"/>
+        </Style>
+        <Style x:Key="TileValue" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+        </Style>
+
+        <!-- Test toggle buttons: neutral when idle, accent + "Done" while active -->
+        <Style x:Key="HydraulicTestButton" TargetType="Button" BasedOn="{StaticResource CompactButton}">
+            <Setter Property="Content" Value="Test Hydraulics Off"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsHydraulicTestEnabled}" Value="True">
+                    <Setter Property="Content" Value="Done"/>
+                    <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
+                    <Setter Property="Foreground" Value="{StaticResource AccentForegroundBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="PositionTestButton" TargetType="Button" BasedOn="{StaticResource CompactButton}">
+            <Setter Property="Content" Value="Test Move to Target"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsPositionTestEnabled}" Value="True">
+                    <Setter Property="Content" Value="Done"/>
+                    <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
+                    <Setter Property="Foreground" Value="{StaticResource AccentForegroundBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Small "TESTING" chip shown in a card header while a test runs -->
+        <Style x:Key="ActiveChip" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource AccentSoftBrush}"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="6,1"/>
+            <Setter Property="Margin" Value="8,0,0,4"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Toast Notification -->
-        <Border Grid.Row="0" 
-                Background="#007acc" 
-                Padding="12,8" 
-                CornerRadius="4"
-                Margin="0,0,0,8"
-                HorizontalAlignment="Center"
-                VerticalAlignment="Top">
-            <Border.Style>
-                <Style TargetType="Border">
-                    <Setter Property="Visibility" Value="Collapsed"/>
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding ShowToast}" Value="True">
-                            <Setter Property="Visibility" Value="Visible"/>
-                            <DataTrigger.EnterActions>
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetProperty="Opacity"
-                                                       From="0" To="1" Duration="0:0:0.2"/>
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </DataTrigger.EnterActions>
-                            <DataTrigger.ExitActions>
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetProperty="Opacity"
-                                                       From="1" To="0" Duration="0:0:0.2"/>
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </DataTrigger.ExitActions>
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Border.Style>
-            <TextBlock Text="{Binding ToastMessage}" 
-                       Foreground="White" 
-                       FontWeight="SemiBold"
-                       TextAlignment="Center"/>
-        </Border>
-
-        <StackPanel Grid.Row="0">
-            <TextBlock Text="Axis Setup" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
-            <TextBlock Text="{Binding AxisName}" FontSize="24" FontWeight="Bold" Margin="0,0,0,12"/>
+        <!-- ============================ Header ============================ -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="20,12,20,8">
+            <TextBlock Text="{Binding AxisName}" FontSize="20" FontWeight="Bold" VerticalAlignment="Bottom"/>
+            <TextBlock Text="AXIS SETUP" FontSize="10.5" FontWeight="SemiBold" Margin="10,0,0,4"
+                       Foreground="{StaticResource AccentBrush}" VerticalAlignment="Bottom"/>
         </StackPanel>
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,12,0,12">
-            <StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,4,0,16">
-                    <TextBlock Text="RS485 IP:" Width="57" VerticalAlignment="Center" />
-                    <TextBox Text="{Binding RS485Ip}" Width="131" Margin="0,0,24,0"/>
-                    <TextBlock Text="Driver ID:" Width="55" VerticalAlignment="Center" />
-                    <ComboBox SelectedItem="{Binding DriverId}" Width="43">
-                        <sys:Int32 xmlns:sys="clr-namespace:System;assembly=mscorlib">1</sys:Int32>
-                        <sys:Int32 xmlns:sys="clr-namespace:System;assembly=mscorlib">2</sys:Int32>
-                        <sys:Int32 xmlns:sys="clr-namespace:System;assembly=mscorlib">3</sys:Int32>
-                        <sys:Int32 xmlns:sys="clr-namespace:System;assembly=mscorlib">4</sys:Int32>
-                        <sys:Int32 xmlns:sys="clr-namespace:System;assembly=mscorlib">5</sys:Int32>
-                        <sys:Int32 xmlns:sys="clr-namespace:System;assembly=mscorlib">6</sys:Int32>
-                        <sys:Int32 xmlns:sys="clr-namespace:System;assembly=mscorlib">7</sys:Int32>
-                        <sys:Int32 xmlns:sys="clr-namespace:System;assembly=mscorlib">8</sys:Int32>
-                        <sys:Int32 xmlns:sys="clr-namespace:System;assembly=mscorlib">9</sys:Int32>
-                        <sys:Int32 xmlns:sys="clr-namespace:System;assembly=mscorlib">10</sys:Int32>
-                    </ComboBox>
-                </StackPanel>
+        <!-- ============================ Settings ============================ -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="16,0,10,4">
+            <StackPanel Margin="0,0,6,0">
 
-                <GroupBox Header="Position Calibration" Margin="0,8,0,8">
-                    <StackPanel Margin="6">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <TextBlock Text="Current Encoder:" Width="120" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                            <TextBlock Text="{Binding EncoderPosition, StringFormat={}{0:F2}}" VerticalAlignment="Center"/>
-                            <TextBlock Text="ProSim Position:" Width="94" Margin="16,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                            <TextBlock Text="{Binding ProSimPosition, StringFormat={}{0:F1}%}" VerticalAlignment="Center">
+                <!-- Connection -->
+                <Border Style="{StaticResource CardBorder}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*" MaxWidth="170"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="64"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="RS485 IP" Style="{StaticResource FieldLabelText}" Margin="0,0,8,0"/>
+                        <TextBox Grid.Column="1" Text="{Binding RS485Ip}"/>
+                        <TextBlock Grid.Column="2" Text="Driver ID" Style="{StaticResource FieldLabelText}" Margin="16,0,8,0"/>
+                        <ComboBox Grid.Column="3" SelectedItem="{Binding DriverId}">
+                            <sys:Int32>1</sys:Int32>
+                            <sys:Int32>2</sys:Int32>
+                            <sys:Int32>3</sys:Int32>
+                            <sys:Int32>4</sys:Int32>
+                            <sys:Int32>5</sys:Int32>
+                            <sys:Int32>6</sys:Int32>
+                            <sys:Int32>7</sys:Int32>
+                            <sys:Int32>8</sys:Int32>
+                            <sys:Int32>9</sys:Int32>
+                            <sys:Int32>10</sys:Int32>
+                        </ComboBox>
+                        <CheckBox Grid.Column="5" Content="Motor reversed"
+                                  Style="{StaticResource ToggleSwitch}"
+                                  VerticalAlignment="Center"
+                                  IsChecked="{Binding Reversed, Mode=TwoWay}"/>
+                    </Grid>
+                </Border>
+
+                <!-- Position Calibration -->
+                <Border Style="{StaticResource CardBorder}">
+                    <StackPanel>
+                        <TextBlock Text="Position Calibration" Style="{StaticResource CardTitle}"/>
+
+                        <!-- Live readouts + recorded range in one row -->
+                        <UniformGrid Columns="5" Margin="0,2,0,0">
+                            <Border Style="{StaticResource StatTileBorder}" Margin="0,0,3,0">
+                                <StackPanel>
+                                    <TextBlock Text="Encoder" Style="{StaticResource TileCaption}"/>
+                                    <TextBlock Text="{Binding EncoderPosition, StringFormat={}{0:F2}}" Style="{StaticResource TileValue}"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource StatTileBorder}" Margin="3,0">
+                                <StackPanel>
+                                    <TextBlock Text="ProSim" Style="{StaticResource TileCaption}"/>
+                                    <TextBlock Text="{Binding ProSimPosition, StringFormat={}{0:F1}%}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource TileValue}">
+                                                <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ProSimPositionIsGood}" Value="True">
+                                                        <Setter Property="Foreground" Value="{StaticResource SuccessBrush}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource StatTileBorder}" Margin="3,0">
+                                <StackPanel>
+                                    <TextBlock>
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource TileCaption}">
+                                                <Setter Property="Text" Value="Full left"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding AxisName}" Value="Pitch">
+                                                        <Setter Property="Text" Value="Full forward"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding Settings.FullLeftPosition, StringFormat={}{0:F2}}" Style="{StaticResource TileValue}"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource StatTileBorder}" Margin="3,0">
+                                <StackPanel>
+                                    <TextBlock Text="Center" Style="{StaticResource TileCaption}"/>
+                                    <TextBlock Text="{Binding Settings.CenterPosition, StringFormat={}{0:F2}}" Style="{StaticResource TileValue}"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource StatTileBorder}" Margin="3,0,0,0">
+                                <StackPanel>
+                                    <TextBlock>
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource TileCaption}">
+                                                <Setter Property="Text" Value="Full right"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding AxisName}" Value="Pitch">
+                                                        <Setter Property="Text" Value="Full back"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding Settings.FullRightPosition, StringFormat={}{0:F2}}" Style="{StaticResource TileValue}"/>
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+
+                        <!-- Actions + step guidance -->
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <!-- Calibrate / Done -->
+                                <Button Margin="0,0,6,0" Command="{Binding ToggleCalibrateCommand}">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource CompactButton}">
+                                            <Setter Property="Content" Value="Calibrate"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsCalibrationMode}" Value="True">
+                                                    <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
+                                                    <Setter Property="Foreground" Value="{StaticResource AccentForegroundBrush}"/>
+                                                    <Setter Property="Content" Value="Done"/>
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding ShowDoneLabel}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+
+                                <!-- Step 1: Set Center -->
+                                <Button Content="Set Center" Margin="0,0,6,0" Command="{Binding SetCenterCommand}">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource CompactPrimaryButton}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ShowSetCenterButton}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+
+                                <!-- Step 2: Set Full Left / Forward -->
+                                <Button Margin="0,0,6,0" Command="{Binding SetFullLeftCommand}">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource CompactPrimaryButton}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Setter Property="Content" Value="Set Full Left"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ShowSetFullLeftButton}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding AxisName}" Value="Pitch">
+                                                    <Setter Property="Content" Value="Set Full Forward"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+
+                                <!-- Step 3: Set Full Right / Back -->
+                                <Button Margin="0,0,6,0" Command="{Binding SetFullRightCommand}">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource CompactPrimaryButton}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Setter Property="Content" Value="Set Full Right"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ShowSetFullRightButton}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding AxisName}" Value="Pitch">
+                                                    <Setter Property="Content" Value="Set Full Back"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </StackPanel>
+
+                            <!-- Step guidance -->
+                            <TextBlock Grid.Column="1" Margin="6,0,0,0" TextWrapping="Wrap" FontSize="11.5" VerticalAlignment="Center">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="Red"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding ProSimPositionIsGood}" Value="True">
-                                                <Setter Property="Foreground" Value="LimeGreen"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <CheckBox Content="Motor Reversed" IsChecked="{Binding Reversed, Mode=TwoWay}" Foreground="White"  Margin="84,0,0,0"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <StackPanel Margin="0,0,16,0">
-                                <TextBlock VerticalAlignment="Center" Foreground="Gray" FontSize="10">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Text" Value="Full Left Position:"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding AxisName}" Value="Pitch">
-                                                    <Setter Property="Text" Value="Full Forward Position:"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <TextBlock Text="{Binding Settings.FullLeftPosition, StringFormat={}{0:F2}}" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                            </StackPanel>
-                            <StackPanel Margin="0,0,16,0">
-                                <TextBlock Text="Center Position:" VerticalAlignment="Center" Foreground="Gray" FontSize="10"/>
-                                <TextBlock Text="{Binding Settings.CenterPosition, StringFormat={}{0:F2}}" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                            </StackPanel>
-                            <StackPanel>
-                                <TextBlock VerticalAlignment="Center" Foreground="Gray" FontSize="10">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Text" Value="Full Right Position:"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding AxisName}" Value="Pitch">
-                                                    <Setter Property="Text" Value="Full Back Position:"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <TextBlock Text="{Binding Settings.FullRightPosition, StringFormat={}{0:F2}}" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                            </StackPanel>
-                        </StackPanel>
-
-                        <Button Width="100" Margin="0,4,0,8" HorizontalAlignment="Left" Command="{Binding ToggleCalibrateCommand}">
-                            <Button.Style>
-                                <Style TargetType="Button">
-                                    <Setter Property="Background" Value="#2d2d30"/>
-                                    <Setter Property="Foreground" Value="White"/>
-                                    <Setter Property="Content" Value="Calibrate"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsCalibrationMode}" Value="True">
-                                            <Setter Property="Background" Value="#007acc"/>
-                                            <Setter Property="Content" Value="Done"/>
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding ShowDoneLabel}" Value="True">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,4,0,0">
-                            <StackPanel.Style>
-                                <Style TargetType="StackPanel">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsCalibrationMode}" Value="True">
-                                            <Setter Property="Visibility" Value="Visible" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </StackPanel.Style>
-
-                            <!-- Step 1: Set Center - visible until center is set -->
-                            <Button Content="Set Center" Width="100" Margin="0,0,8,0" Command="{Binding SetCenterCommand}">
-                                <Button.Style>
-                                    <Style TargetType="Button">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
+                                        <Setter Property="Text" Value="Records the center and full-travel limits."/>
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding ShowSetCenterButton}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+                                                <Setter Property="Text" Value="Step 1 of 3 · Hold the control at center."/>
                                             </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-
-                            <!-- Step 2: Set Full Left - visible after center is set, until full left is set -->
-                            <Button Width="120" Margin="0,0,8,0" Command="{Binding SetFullLeftCommand}">
-                                <Button.Style>
-                                    <Style TargetType="Button">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Setter Property="Content" Value="Set Full Left"/>
-                                        <Style.Triggers>
                                             <DataTrigger Binding="{Binding ShowSetFullLeftButton}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+                                                <Setter Property="Text" Value="Step 2 of 3 · Move the control to its full left limit."/>
                                             </DataTrigger>
-                                            <DataTrigger Binding="{Binding AxisName}" Value="Pitch">
-                                                <Setter Property="Content" Value="Set Full Forward"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-
-                            <!-- Step 3: Set Full Right - visible after full left is set -->
-                            <Button Width="120" Command="{Binding SetFullRightCommand}">
-                                <Button.Style>
-                                    <Style TargetType="Button">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Setter Property="Content" Value="Set Full Right"/>
-                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding ShowSetFullLeftButton}" Value="True"/>
+                                                    <Condition Binding="{Binding AxisName}" Value="Pitch"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Text" Value="Step 2 of 3 · Move the control to its full forward limit."/>
+                                            </MultiDataTrigger>
                                             <DataTrigger Binding="{Binding ShowSetFullRightButton}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+                                                <Setter Property="Text" Value="Step 3 of 3 · Move the control to its full right limit."/>
                                             </DataTrigger>
-                                            <DataTrigger Binding="{Binding AxisName}" Value="Pitch">
-                                                <Setter Property="Content" Value="Set Full Back"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-
-                            <!-- Step 4: Release label - visible after full right is set -->
-                            <TextBlock Text="Center the control, release it now and press Done"
-                                   VerticalAlignment="Center"
-                                   Foreground="#FFC107"
-                                   FontWeight="SemiBold"
-                                   Margin="8,0,0,0">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding ShowSetFullRightButton}" Value="True"/>
+                                                    <Condition Binding="{Binding AxisName}" Value="Pitch"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Text" Value="Step 3 of 3 · Move the control to its full back limit."/>
+                                            </MultiDataTrigger>
                                             <DataTrigger Binding="{Binding ShowDoneLabel}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Setter Property="Foreground" Value="{StaticResource WarningBrush}"/>
+                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                <Setter Property="Text" Value="Center the control, release it now and press Done."/>
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </TextBlock.Style>
                             </TextBlock>
-                        </StackPanel>
-                    </StackPanel>
-                </GroupBox>
-
-                <GroupBox Header="Torque Settings (display 0..100)" Margin="0,8,0,8">
-                    <StackPanel Margin="6">
-                        <TextBlock Text="Min Torque"/>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="55"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="−" Width="25" Height="25" Margin="0,0,4,0" Command="{Binding DecrementMinTorqueCommand}"/>
-                            <TextBlock Grid.Column="1" Text="{Binding MinTorquePercent, StringFormat={}{0:F0}%}" VerticalAlignment="Center" TextAlignment="Right" Margin="0,0,8,0"/>
-                            <Slider Grid.Column="2" Minimum="0" Maximum="100" Value="{Binding MinTorquePercent}"/>
-                            <Button Grid.Column="3" Content="+" Width="25" Height="25" Margin="4,0,0,0" Command="{Binding IncrementMinTorqueCommand}"/>
-                        </Grid>
-                        <TextBlock Text="Max Torque" Margin="0,8,0,0"/>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="55"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="−" Width="25" Height="25" Margin="0,0,4,0" Command="{Binding DecrementMaxTorqueCommand}"/>
-                            <TextBlock Grid.Column="1" Text="{Binding MaxTorquePercent, StringFormat={}{0:F0}%}" VerticalAlignment="Center" TextAlignment="Right" Margin="0,0,8,0"/>
-                            <Slider Grid.Column="2" Minimum="0" Maximum="100" Value="{Binding MaxTorquePercent}"/>
-                            <Button Grid.Column="3" Content="+" Width="25" Height="25" Margin="4,0,0,0" Command="{Binding IncrementMaxTorqueCommand}"/>
                         </Grid>
                     </StackPanel>
-                </GroupBox>
+                </Border>
 
-                <GroupBox Header="Self Centering / Movement" Margin="0,8,0,8">
-                    <StackPanel Margin="6">
-                        <TextBlock Text="Self centering speed"/>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="55"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="−" Width="25" Height="25" Margin="0,0,4,0" Command="{Binding DecrementSelfCenteringSpeedCommand}"/>
-                            <TextBlock Grid.Column="1" Text="{Binding SelfCenteringSpeed, StringFormat={}{0:F0}}" VerticalAlignment="Center" TextAlignment="Right" Margin="0,0,8,0"/>
-                            <Slider Grid.Column="2" Minimum="1" Maximum="100" Value="{Binding SelfCenteringSpeed}"/>
-                            <Button Grid.Column="3" Content="+" Width="25" Height="25" Margin="4,0,0,0" Command="{Binding IncrementSelfCenteringSpeedCommand}"/>
-                        </Grid>
-                        <TextBlock Text="Dampening" Margin="0,8,0,0"/>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="55"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="−" Width="25" Height="25" Margin="0,0,4,0" Command="{Binding DecrementDampeningCommand}"/>
-                            <TextBlock Grid.Column="1" Text="{Binding Dampening, StringFormat={}{0:F0}}" VerticalAlignment="Center" TextAlignment="Right" Margin="0,0,8,0"/>
-                            <Slider Grid.Column="2" Minimum="0" Maximum="100" Value="{Binding Dampening}"/>
-                            <Button Grid.Column="3" Content="+" Width="25" Height="25" Margin="4,0,0,0" Command="{Binding IncrementDampeningCommand}"/>
-                        </Grid>
+                <!-- Torque -->
+                <Border Style="{StaticResource CardBorder}">
+                    <StackPanel>
+                        <TextBlock Text="Torque" Style="{StaticResource CardTitle}"/>
+                        <controls:SettingSlider Label="Min torque" Unit="%"
+                                                Minimum="0" Maximum="100"
+                                                Value="{Binding MinTorquePercent}"/>
+                        <controls:SettingSlider Label="Max torque" Unit="%"
+                                                Minimum="0" Maximum="100"
+                                                Value="{Binding MaxTorquePercent}"/>
                     </StackPanel>
-                </GroupBox>
+                </Border>
 
-                <GroupBox Header="Auto Pilot / Trim" Margin="0,8,0,8">
-                    <StackPanel Margin="6">
-                        <Border Background="#252526" CornerRadius="4" Padding="10" Margin="0,0,0,10">
-                            <TextBlock Text="Live preview: changes update the motor right away while autopilot or position test is active. Use Save to keep them."
-                                Foreground="#d7eaff"
-                                TextWrapping="Wrap"/>
-                        </Border>
+                <!-- Self centering -->
+                <Border Style="{StaticResource CardBorder}">
+                    <StackPanel>
+                        <TextBlock Text="Self Centering" Style="{StaticResource CardTitle}"/>
+                        <controls:SettingSlider Label="Self centering speed"
+                                                Minimum="1" Maximum="100"
+                                                Value="{Binding SelfCenteringSpeed}"/>
+                        <controls:SettingSlider Label="Dampening"
+                                                Minimum="0" Maximum="100"
+                                                Value="{Binding Dampening}"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Autopilot / Trim -->
+                <Border Style="{StaticResource CardBorder}">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Autopilot &amp; Trim" Style="{StaticResource CardTitle}"/>
+                            <TextBlock Grid.Column="1" Margin="10,0,0,4" FontSize="11" TextWrapping="Wrap"
+                                       VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right"
+                                       Foreground="{StaticResource InfoBrush}"
+                                       Text="ⓘ Live while autopilot or position test is active · Save to keep"/>
+                        </Grid>
 
                         <!-- Autopilot override - Pitch and Roll only -->
-                        <StackPanel Margin="0,0,0,10">
-                            <StackPanel.Style>
-                                <Style TargetType="StackPanel">
+                        <controls:SettingSlider Label="Autopilot override" Unit="%"
+                                                Description="How hard you must push against the autopilot to override it."
+                                                Minimum="1" Maximum="100"
+                                                Value="{Binding AutopilotOverridePercent}">
+                            <controls:SettingSlider.Style>
+                                <Style TargetType="controls:SettingSlider">
                                     <Setter Property="Visibility" Value="Collapsed"/>
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding AxisName}" Value="Pitch">
@@ -322,310 +384,174 @@
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
-                            </StackPanel.Style>
-                            <TextBlock Text="Autopilot override (%)" FontWeight="SemiBold"/>
-                            <Grid Margin="0,4,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="55"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <Button Grid.Column="0" Content="−" Width="25" Height="25" Margin="0,0,4,0" Command="{Binding DecrementAutopilotOverrideCommand}"/>
-                                <TextBlock Grid.Column="1"
-                                       Margin="0,0,8,0"
-                                       VerticalAlignment="Center"
-                                       TextAlignment="Right"
-                                       Text="{Binding AutopilotOverridePercent, StringFormat={}{0:F0}%}"/>
-                                <Slider Grid.Column="2"
-                                    Minimum="1"
-                                    Maximum="100"
-                                    Value="{Binding AutopilotOverridePercent}"/>
-                                <Button Grid.Column="3" Content="+" Width="25" Height="25" Margin="4,0,0,0" Command="{Binding IncrementAutopilotOverrideCommand}"/>
-                            </Grid>
-                        </StackPanel>
+                            </controls:SettingSlider.Style>
+                        </controls:SettingSlider>
 
+                        <controls:SettingSlider Label="Motor max speed" Unit="RPM"
+                                                Description="Best range is usually 15–25 RPM. Slower is smoother but can fall behind the target."
+                                                Minimum="1" Maximum="50" LargeStep="5"
+                                                Value="{Binding MotorSpeedRpm}"/>
 
-                        <TextBlock Text="Motor max speed" FontWeight="SemiBold"/>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="55"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="−" Width="25" Height="25" Margin="0,0,4,0" Command="{Binding DecrementMotorSpeedCommand}"/>
-                            <TextBlock Grid.Column="1"
-                                   Margin="0,0,8,0"
-                                   VerticalAlignment="Center"
-                                   TextAlignment="Right"
-                                   Text="{Binding MotorSpeedRpm, StringFormat={}{0} RPM}"/>
-                            <Slider Grid.Column="2"
-                                Minimum="1"
-                                Maximum="50"
-                                TickFrequency="5"
-                                IsSnapToTickEnabled="True"
-                                AutoToolTipPlacement="BottomRight"
-                                Value="{Binding MotorSpeedRpm}"/>
-                            <Button Grid.Column="3" Content="+" Width="25" Height="25" Margin="4,0,0,0" Command="{Binding IncrementMotorSpeedCommand}"/>
-                        </Grid>
-                        <TextBlock Text="Best range is usually between 15 and 25 RPM. Slower is smoother but can fall behind the target."
-                               Margin="0,2,0,0"
-                               Foreground="LightGray"
-                               TextWrapping="Wrap"/>
-
-                        <TextBlock Text="Moving torque" Margin="0,10,0,0" FontWeight="SemiBold"/>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="55"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="−" Width="25" Height="25" Margin="0,0,4,0" Command="{Binding DecrementMovingTorqueCommand}"/>
-                            <TextBlock Grid.Column="1"
-                                   Margin="0,0,8,0"
-                                   VerticalAlignment="Center"
-                                   TextAlignment="Right"
-                                   Text="{Binding MovingTorquePercentage, StringFormat={}{0:F0}%}"/>
-                            <Slider Grid.Column="2"
-                                Minimum="0"
-                                Maximum="100"
-                                TickFrequency="5"
-                                Value="{Binding MovingTorquePercentage}"/>
-                            <Button Grid.Column="3" Content="+" Width="25" Height="25" Margin="4,0,0,0" Command="{Binding IncrementMovingTorqueCommand}"/>
-                        </Grid>
-
-                        <TextBlock Text="How much smoothing do you want?" Margin="0,10,0,0" FontWeight="SemiBold"/>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="55"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="−" Width="25" Height="25" Margin="0,0,4,0" Command="{Binding DecrementMotionSmoothingCommand}"/>
-                            <TextBlock Grid.Column="1"
-                                   Margin="0,0,8,0"
-                                   VerticalAlignment="Center"
-                                   TextAlignment="Right"
-                                   Text="{Binding MotionSmoothingPercent, StringFormat={}{0:F0}%}"/>
-                            <Slider Grid.Column="2"
-                                Minimum="0"
-                                Maximum="100"
-                                TickFrequency="5"
-                                Value="{Binding MotionSmoothingPercent}"/>
-                            <Button Grid.Column="3" Content="+" Width="25" Height="25" Margin="4,0,0,0" Command="{Binding IncrementMotionSmoothingCommand}"/>
-                        </Grid>
-                        <TextBlock Text="Higher smoothing softens quick corrections. Lower smoothing makes the motor follow targets more directly."
-                               Margin="0,2,0,0"
-                               Foreground="LightGray"
-                               TextWrapping="Wrap"/>
-
-                        <TextBlock Text="How often can new corrections be sent?" Margin="0,10,0,0" FontWeight="SemiBold"/>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="55"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="−" Width="25" Height="25" Margin="0,0,4,0" Command="{Binding DecrementMinMotorCommandIntervalCommand}"/>
-                            <TextBlock Grid.Column="1"
-                                   Margin="0,0,8,0"
-                                   VerticalAlignment="Center"
-                                   TextAlignment="Right"
-                                   Text="{Binding MinMotorCommandIntervalMs, StringFormat={}{0} ms}"/>
-                            <Slider Grid.Column="2"
-                                Minimum="0"
-                                Maximum="500"
-                                TickFrequency="10"
-                                IsSnapToTickEnabled="True"
-                                Value="{Binding MinMotorCommandIntervalMs}"/>
-                            <Button Grid.Column="3" Content="+" Width="25" Height="25" Margin="4,0,0,0" Command="{Binding IncrementMinMotorCommandIntervalCommand}"/>
-                        </Grid>
-                        <TextBlock Text="Higher values reduce command chatter. Lower values react faster."
-                               Margin="0,2,0,0"
-                               Foreground="LightGray"
-                               TextWrapping="Wrap"/>
-
-                        <TextBlock Text="Acceleration ramp time" Margin="0,12,0,0" FontWeight="SemiBold"/>
-                        <TextBlock Text="Time from 0 to max RPM. Default 1000 ms."
-                               Margin="0,2,0,0"
-                               Foreground="LightGray"
-                               TextWrapping="Wrap"/>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="55"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0"
-                                   Margin="0,0,8,0"
-                                   VerticalAlignment="Center"
-                                   TextAlignment="Right"
-                                   Text="{Binding MotorAccelParam1Ms, StringFormat={}{0} ms}"/>
-                            <Slider Grid.Column="1"
-                                Minimum="50"
-                                Maximum="3000"
-                                TickFrequency="50"
-                                IsSnapToTickEnabled="True"
-                                Value="{Binding MotorAccelParam1Ms}"/>
-                        </Grid>
-
-                        <TextBlock Text="Curve smoothness" Margin="0,12,0,0" FontWeight="SemiBold"/>
-                        <TextBlock Text="0 = linear ramp. Higher = softer S-curve start/stop. Max = half of ramp time."
-                               Margin="0,2,0,0"
-                               Foreground="LightGray"
-                               TextWrapping="Wrap"/>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="55"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0"
-                                   Margin="0,0,8,0"
-                                   VerticalAlignment="Center"
-                                   TextAlignment="Right"
-                                   Text="{Binding MotorAccelParam2Ms, StringFormat={}{0} ms}"/>
-                            <Slider Grid.Column="1"
-                                Minimum="0"
-                                Maximum="1500"
-                                TickFrequency="50"
-                                IsSnapToTickEnabled="True"
-                                Value="{Binding MotorAccelParam2Ms}"/>
-                        </Grid>
+                        <controls:SettingSlider Label="Moving torque" Unit="%"
+                                                Description="Torque used while the motor is driving the control."
+                                                Minimum="0" Maximum="100"
+                                                Value="{Binding MovingTorquePercentage}"/>
                     </StackPanel>
-                </GroupBox>
+                </Border>
 
-                <GroupBox Header="Hydraulics" Margin="0,8,0,8">
-                    <StackPanel Margin="6">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <Button Content="Test Hydraulics Off" Width="140" Margin="0,0,8,0" Command="{Binding ToggleHydraulicTestCommand}">
-                                <Button.Style>
-                                    <Style TargetType="Button">
-                                        <Setter Property="Background" Value="#2d2d30"/>
-                                        <Setter Property="Foreground" Value="White"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsHydraulicTestEnabled}" Value="True">
-                                                <Setter Property="Background" Value="#007acc"/>
-                                                <Setter Property="Content" Value="Done"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                        </StackPanel>
-                        <TextBlock Text="Hydraulic off torque"/>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="55"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="−" Width="25" Height="25" Margin="0,0,4,0" Command="{Binding DecrementHydraulicOffTorqueCommand}"/>
-                            <TextBlock Grid.Column="1" Text="{Binding HydraulicOffTorquePercent, StringFormat={}{0:F0}%}" VerticalAlignment="Center" TextAlignment="Right" Margin="0,0,8,0"/>
-                            <Slider Grid.Column="2" Minimum="0" Maximum="100" Value="{Binding HydraulicOffTorquePercent}"/>
-                            <Button Grid.Column="3" Content="+" Width="25" Height="25" Margin="4,0,0,0" Command="{Binding IncrementHydraulicOffTorqueCommand}"/>
-                        </Grid>
+                <!-- Motion tuning -->
+                <Border Style="{StaticResource CardBorder}">
+                    <StackPanel>
+                        <TextBlock Text="Motion Tuning" Style="{StaticResource CardTitle}"/>
+
+                        <controls:SettingSlider Label="Motion smoothing" Unit="%"
+                                                Description="Higher softens quick corrections. Lower follows targets more directly."
+                                                Minimum="0" Maximum="100"
+                                                Value="{Binding MotionSmoothingPercent}"/>
+
+                        <controls:SettingSlider Label="Command interval" Unit="ms"
+                                                Description="Minimum time between corrections. Higher reduces chatter; lower reacts faster."
+                                                Minimum="0" Maximum="500" SnapInterval="10" LargeStep="50"
+                                                Value="{Binding MinMotorCommandIntervalMs}"/>
+
+                        <controls:SettingSlider Label="Acceleration ramp time" Unit="ms"
+                                                Description="Time from 0 to max RPM. Default 1000 ms."
+                                                Minimum="50" Maximum="3000" Step="50" SnapInterval="50" LargeStep="250"
+                                                Value="{Binding MotorAccelParam1Ms}"/>
+
+                        <controls:SettingSlider Label="Curve smoothness" Unit="ms"
+                                                Description="0 = linear ramp. Higher = softer S-curve start/stop. Max = half of ramp time."
+                                                Minimum="0" Maximum="1500" Step="50" SnapInterval="50" LargeStep="250"
+                                                Value="{Binding MotorAccelParam2Ms}"/>
                     </StackPanel>
-                </GroupBox>
+                </Border>
 
-                <GroupBox Header="Pitch extras" Margin="0,8,0,8">
-                    <GroupBox.Style>
-                        <Style TargetType="GroupBox">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding AxisName}" Value="Pitch">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </GroupBox.Style>
-                    <StackPanel Margin="6">
-                        <TextBlock Text="Airspeed additional torque (%)"/>
-                        <Grid Margin="0,4,0,0">
+                <!-- Hydraulics -->
+                <Border Style="{StaticResource CardBorder}">
+                    <StackPanel>
+                        <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="55"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="−" Width="25" Height="25" Margin="0,0,4,0" Command="{Binding DecrementAirspeedTorqueCommand}"/>
-                            <TextBlock Grid.Column="1" Text="{Binding AirspeedAdditionalTorquePercent, StringFormat={}{0:F0}%}" VerticalAlignment="Center" TextAlignment="Right" Margin="0,0,8,0"/>
-                            <Slider Grid.Column="2" Minimum="1" Maximum="50" Value="{Binding AirspeedAdditionalTorquePercent}"/>
-                            <Button Grid.Column="3" Content="+" Width="25" Height="25" Margin="4,0,0,0" Command="{Binding IncrementAirspeedTorqueCommand}"/>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Hydraulics" Style="{StaticResource CardTitle}"/>
+                                <Border Style="{StaticResource ActiveChip}"
+                                        Visibility="{Binding IsHydraulicTestEnabled, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="TESTING" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource AccentHoverBrush}"/>
+                                </Border>
+                            </StackPanel>
+                            <Button Grid.Column="1" VerticalAlignment="Top"
+                                    Style="{StaticResource HydraulicTestButton}"
+                                    Command="{Binding ToggleHydraulicTestCommand}"/>
                         </Grid>
-                        <TextBlock Text="Stall additional torque (%)" Margin="0,8,0,0"/>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="55"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="−" Width="25" Height="25" Margin="0,0,4,0" Command="{Binding DecrementStallTorqueCommand}"/>
-                            <TextBlock Grid.Column="1" Text="{Binding Settings.StallAdditionalTorquePercent, StringFormat={}{0:F0}%}" VerticalAlignment="Center" TextAlignment="Right" Margin="0,0,8,0"/>
-                            <Slider Grid.Column="2" Minimum="30" Maximum="120" Value="{Binding Settings.StallAdditionalTorquePercent}"/>
-                            <Button Grid.Column="3" Content="+" Width="25" Height="25" Margin="4,0,0,0" Command="{Binding IncrementStallTorqueCommand}"/>
-                        </Grid>
+
+                        <controls:SettingSlider Label="Hydraulics off torque" Unit="%"
+                                                Minimum="0" Maximum="100"
+                                                Value="{Binding HydraulicOffTorquePercent}"/>
                     </StackPanel>
-                </GroupBox>
+                </Border>
 
-                <GroupBox Header="Position Movement Test" Margin="0,8,0,8">
-                    <StackPanel Margin="6">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <Button Content="Test Move to Target" Width="140" Margin="0,0,8,0" Command="{Binding TogglePositionTestCommand}">
-                                <Button.Style>
-                                    <Style TargetType="Button">
-                                        <Setter Property="Background" Value="#2d2d30"/>
-                                        <Setter Property="Foreground" Value="White"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsPositionTestEnabled}" Value="True">
-                                                <Setter Property="Background" Value="#007acc"/>
-                                                <Setter Property="Content" Value="Done"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                        </StackPanel>
+                <!-- Pitch extras -->
+                <Border Style="{StaticResource PitchOnlyCard}">
+                    <StackPanel>
+                        <TextBlock Text="Pitch Extras" Style="{StaticResource CardTitle}"/>
+                        <controls:SettingSlider Label="Airspeed additional torque" Unit="%"
+                                                Minimum="1" Maximum="50"
+                                                Value="{Binding AirspeedAdditionalTorquePercent}"/>
+                        <controls:SettingSlider Label="Stall additional torque" Unit="%"
+                                                Minimum="30" Maximum="120"
+                                                Value="{Binding Settings.StallAdditionalTorquePercent}"/>
+                    </StackPanel>
+                </Border>
 
-                        <Grid Margin="0,4,0,4">
+                <!-- Position movement test -->
+                <Border Style="{StaticResource CardBorder}">
+                    <StackPanel>
+                        <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="55"/>
-                                <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="{Binding TargetPosition, StringFormat={}{0:F1}%}" VerticalAlignment="Center" TextAlignment="Right" Margin="0,0,8,0"/>
-                            <TextBlock Grid.Column="1" Text="Left" Width="35" VerticalAlignment="Center" Foreground="Gray" TextAlignment="Right"/>
-                            <Slider Grid.Column="2"
-                            Minimum="-100"
-                            Maximum="100"
-                            Value="{Binding TargetPosition, Mode=TwoWay}"
-                            TickFrequency="10"
-                            TickPlacement="BottomRight"
-                            Margin="8,0,8,0"/>
-                            <TextBlock Grid.Column="3" Text="Right" Width="35" VerticalAlignment="Center" Foreground="Gray"/>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Position Movement Test" Style="{StaticResource CardTitle}"/>
+                                <Border Style="{StaticResource ActiveChip}"
+                                        Visibility="{Binding IsPositionTestEnabled, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="TESTING" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource AccentHoverBrush}"/>
+                                </Border>
+                            </StackPanel>
+                            <Button Grid.Column="1" VerticalAlignment="Top"
+                                    Style="{StaticResource PositionTestButton}"
+                                    Command="{Binding TogglePositionTestCommand}"/>
                         </Grid>
+
+                        <controls:SettingSlider Label="Target position" Unit="%"
+                                                Minimum="-100" Maximum="100" LargeStep="10"
+                                                MinLabel="Left" MaxLabel="Right"
+                                                Value="{Binding TargetPosition, Mode=TwoWay}"/>
                     </StackPanel>
-                </GroupBox>
-
-
+                </Border>
             </StackPanel>
         </ScrollViewer>
 
-        <Grid Grid.Row="2">
-            <Button Content="Cancel" Width="100" HorizontalAlignment="Left" Command="{Binding CloseCommand}" />
-            <Button Content="Save" Width="100" HorizontalAlignment="Right" Command="{Binding SaveCommand}" />
-        </Grid>
+        <!-- ============================ Footer ============================ -->
+        <Border Grid.Row="2" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="0,1,0,0"
+                Background="{StaticResource WindowBackgroundBrush}" Padding="20,8">
+            <Grid>
+                <TextBlock Text="Changes are kept only after you press Save."
+                           Style="{StaticResource CaptionText}" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="Cancel" Style="{StaticResource GhostButton}" Margin="0,0,8,0"
+                            Command="{Binding CloseCommand}"/>
+                    <Button Content="Save" Style="{StaticResource PrimaryButton}" MinWidth="90"
+                            Command="{Binding SaveCommand}"/>
+                </StackPanel>
+            </Grid>
+        </Border>
 
-        <!-- Centering overlay – blocks input and shows status while the axis finds center -->
-        <Border Grid.Row="0" Grid.RowSpan="3"
-                                Background="#CC000000"
-                                CornerRadius="6"
-                                IsHitTestVisible="True">
+        <!-- ============================ Toast ============================ -->
+        <Border Grid.Row="1"
+                Background="{StaticResource AccentBrush}"
+                Padding="14,8" CornerRadius="6"
+                Margin="0,2,0,0"
+                HorizontalAlignment="Center" VerticalAlignment="Top"
+                IsHitTestVisible="False">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="16" ShadowDepth="3" Opacity="0.5" Color="Black"/>
+            </Border.Effect>
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ShowToast}" Value="True">
+                            <Setter Property="Visibility" Value="Visible"/>
+                            <DataTrigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.2"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.EnterActions>
+                            <DataTrigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetProperty="Opacity" From="1" To="0" Duration="0:0:0.2"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.ExitActions>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <TextBlock Text="{Binding ToastMessage}"
+                       Foreground="{StaticResource AccentForegroundBrush}"
+                       FontWeight="SemiBold"
+                       TextAlignment="Center"/>
+        </Border>
+
+        <!-- ============================ Centering overlay ============================ -->
+        <!-- Blocks input and shows status while the axis finds center -->
+        <Border Grid.Row="0" Grid.RowSpan="3" Background="#D9101113" IsHitTestVisible="True">
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -636,11 +562,14 @@
                     </Style.Triggers>
                 </Style>
             </Border.Style>
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                <TextBlock Text="Finding center" FontSize="18" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" Margin="0,0,0,4"/>
-                <TextBlock Text="Do not touch controls – Simulator Paused" FontSize="13" Foreground="#FFC107" HorizontalAlignment="Center"/>
-            </StackPanel>
+            <Border Style="{StaticResource CardBorder}" Padding="28,18" Margin="0"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel>
+                    <TextBlock Text="Finding center" FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                    <TextBlock Text="Do not touch controls – Simulator Paused" FontSize="12.5"
+                               Foreground="{StaticResource WarningBrush}" HorizontalAlignment="Center"/>
+                </StackPanel>
+            </Border>
         </Border>
     </Grid>
 </Window>
-

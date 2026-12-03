@@ -6,78 +6,173 @@
         xmlns:local="clr-namespace:ACL_SIM_2"
         mc:Ignorable="d"
         Title="ACL-SIM 2.0" Height="703" Width="900" MinWidth="900" MaxHeight="703" MinHeight="703" ResizeMode="CanResizeWithGrip"
-        Background="#1e1e1e" Foreground="White"
-        Icon="/images/acl_logo_transparent.ico">
+        FontFamily="Segoe UI"
+        Background="{StaticResource WindowBackgroundBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}"
+        Icon="pack://application:,,,/ACL-SIM-2;component/images/acl_logo_transparent.ico">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBar}"/>
+
+        <Style x:Key="AxisCard" TargetType="Border" BasedOn="{StaticResource CardBorder}">
+            <Setter Property="Margin" Value="4"/>
+            <Setter Property="Padding" Value="12,9"/>
+        </Style>
+
+        <Style x:Key="AxisTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="MetricLabel" TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="MetricValue" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="4,0,12,0"/>
+        </Style>
+
+        <Style x:Key="StatusItem" TargetType="StackPanel">
+            <Setter Property="Orientation" Value="Horizontal"/>
+            <Setter Property="Margin" Value="0,0,12,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="StatusText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
+            <Setter Property="Margin" Value="5,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <!-- Status dots. Their DataContext is the axis view model. -->
+        <Style x:Key="Rs485Dot" TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding ConnectionState}" Value="Connected">
+                    <Setter Property="Fill" Value="{StaticResource SuccessBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding ConnectionState}" Value="Failed">
+                    <Setter Property="Fill" Value="{StaticResource DangerBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="HydraulicsDot" TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
+            <Setter Property="Fill" Value="{StaticResource DangerBrush}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HydraulicsOn}" Value="True">
+                    <Setter Property="Fill" Value="{StaticResource SuccessBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="AutopilotDot" TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding AutopilotOn}" Value="True">
+                    <Setter Property="Fill" Value="{StaticResource SuccessBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="MovingDot" TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding MotorIsMoving}" Value="True">
+                    <Setter Property="Fill" Value="{StaticResource WarningBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Per-axis "Finding center" overlay over the card body -->
+        <Style x:Key="CenteringOverlay" TargetType="Border">
+            <Setter Property="Background" Value="#E0161719"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Margin" Value="-4,4,-4,-2"/>
+            <Setter Property="IsHitTestVisible" Value="True"/>
+        </Style>
+        <Style x:Key="DangerCompactButton" TargetType="Button" BasedOn="{StaticResource CompactButton}">
+            <Setter Property="Background" Value="{StaticResource DangerBrush}"/>
+            <Setter Property="Foreground" Value="#2A0B0B"/>
+            <Setter Property="MinWidth" Value="70"/>
+        </Style>
     </Window.Resources>
-    <Grid Margin="12">
+
+    <Grid Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <!-- Axis cards size to their content; the log takes the remaining height -->
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="180"/>
+            <RowDefinition Height="*" MinHeight="180"/>
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0">
+        <!-- ============================ Header ============================ -->
+        <Grid Grid.Row="0" Margin="4,0,4,6">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition />
-                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
             <StackPanel Orientation="Horizontal" Grid.Column="0" VerticalAlignment="Center">
-                <Image Source="/images/acl_logo_transparent-small.png" Height="40" Margin="10,0,10,0" VerticalAlignment="Center"/>
-                <StackPanel VerticalAlignment="Center" Margin="0,0,0,0">
-                    <TextBlock Text="ACL-SIM 2.0" FontSize="20" FontWeight="SemiBold"/>
-                    <TextBlock Text="2.1.0" FontSize="10" Foreground="LightGray"/>
+                <Image Source="pack://application:,,,/ACL-SIM-2;component/images/acl_logo_transparent-small.png"
+                       Height="34" Margin="2,0,10,0" VerticalAlignment="Center"/>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="ACL-SIM 2.0" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock Text="2.1.0" FontSize="10" Foreground="{StaticResource TextMutedBrush}"/>
                 </StackPanel>
-                <Button Content="Settings" Width="68" Height="32" Margin="36,0,0,0" Command="{Binding GlobalSettingsCommand}" />
+                <Button Content="Settings" Style="{StaticResource GhostButton}" Height="28" MinWidth="0"
+                        Margin="24,0,0,0" Command="{Binding GlobalSettingsCommand}"/>
+                <Button Command="{Binding CenterControlsCommand}" Height="28" MinWidth="92" Margin="8,0,0,0">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+                            <Setter Property="Content" Value="Center All"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsCentering}" Value="True">
+                                    <Setter Property="Content" Value="Centering..."/>
+                                    <Setter Property="IsEnabled" Value="False"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
             </StackPanel>
 
-            <StackPanel Orientation="Horizontal" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,24,0">
-                    <TextBlock Text="ProSim IP: " FontWeight="SemiBold"/>
-                    <TextBlock Text="{Binding ProSimIp}" VerticalAlignment="Center" Foreground="LightGray"/>
-                </StackPanel>
+            <StackPanel Orientation="Horizontal" Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock Text="ProSim IP" Style="{StaticResource MetricLabel}"/>
+                <TextBlock Text="{Binding ProSimIp}" FontSize="12" FontWeight="SemiBold" Margin="6,0,18,0" VerticalAlignment="Center"/>
 
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                    <Ellipse Width="12" Height="12" VerticalAlignment="Center">
-                        <Ellipse.Style>
-                            <Style TargetType="Ellipse">
-                                <Setter Property="Fill" Value="Gray" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Connected">
-                                        <Setter Property="Fill" Value="LimeGreen" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Connecting">
-                                        <Setter Property="Fill" Value="Yellow" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Failed">
-                                        <Setter Property="Fill" Value="Red" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Ellipse.Style>
-                    </Ellipse>
-                    <TextBlock Text="{Binding ProSimStatusMessage}" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" Foreground="LightGray"/>
-                </StackPanel>
+                <Ellipse VerticalAlignment="Center">
+                    <Ellipse.Style>
+                        <Style TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Connected">
+                                    <Setter Property="Fill" Value="{StaticResource SuccessBrush}"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Connecting">
+                                    <Setter Property="Fill" Value="{StaticResource WarningBrush}"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Failed">
+                                    <Setter Property="Fill" Value="{StaticResource DangerBrush}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Ellipse.Style>
+                </Ellipse>
+                <TextBlock Text="{Binding ProSimStatusMessage}" Style="{StaticResource StatusText}" Margin="6,0,12,0"/>
 
-                <Button Content="Connect" Command="{Binding ConnectProSimCommand}" Width="80" Height="28">
+                <Button Command="{Binding ConnectProSimCommand}" Height="28" MinWidth="96">
                     <Button.Style>
-                        <Style TargetType="Button">
-                            <Setter Property="Background" Value="#FF368883"/>
-                            <Setter Property="Foreground" Value="White"/>
-                            <Setter Property="BorderThickness" Value="0"/>
-                            <Setter Property="Cursor" Value="Hand"/>
+                        <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+                            <Setter Property="Content" Value="Connect"/>
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Connected">
                                     <Setter Property="Content" Value="Disconnect"/>
-                                    <Setter Property="Background" Value="#FF6D847B"/>
+                                    <Setter Property="Background" Value="{StaticResource ControlBackgroundBrush}"/>
+                                    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Connecting">
                                     <Setter Property="Content" Value="Connecting..."/>
                                     <Setter Property="IsEnabled" Value="False"/>
-                                    <Setter Property="Background" Value="#FFD87028"/>
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
@@ -86,581 +181,347 @@
             </StackPanel>
         </Grid>
 
-        <!-- Center Controls Button -->
-        <Button Content="Center All" Command="{Binding CenterControlsCommand}" 
-                Width="66" Height="32" Margin="282,13,0,13" 
-                HorizontalAlignment="Left" FontWeight="SemiBold" >
-            <Button.Style>
-                <Style TargetType="Button">
-                    <Setter Property="Background" Value="#28a745"/>
-                    <Setter Property="Foreground" Value="White"/>
-                    <Setter Property="BorderThickness" Value="0"/>
-                    <Setter Property="Cursor" Value="Hand"/>
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsCentering}" Value="True">
-                            <Setter Property="Content" Value="Centering..."/>
-                            <Setter Property="IsEnabled" Value="False"/>
-                            <Setter Property="Background" Value="#6c757d"/>
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Button.Style>
-        </Button>
+        <!-- ============================ Axis cards ============================ -->
+        <UniformGrid Grid.Row="1" Columns="2" Rows="2">
 
-        <UniformGrid Grid.Row="2" Columns="2" Rows="2" Margin="0,0,0,24" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-            <!-- Pitch axis panel -->
-            <Grid>
-                <Border Margin="8" Background="#252525" CornerRadius="6" Padding="12">
-                    <StackPanel VerticalAlignment="Top">
+            <!-- Pitch -->
+            <Border Style="{StaticResource AxisCard}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Pitch" Style="{StaticResource AxisTitle}"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <CheckBox Content="Enabled" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" Margin="0,0,12,0"
+                                      IsChecked="{Binding Pitch.Enabled, Mode=TwoWay}"/>
+                            <Button Content="Setup" Style="{StaticResource CompactButton}"
+                                    Command="{Binding SetupCommand}" CommandParameter="Pitch" IsEnabled="{Binding Pitch.Enabled}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Grid.Row="1" Margin="0,8,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel>
                         <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-
-                            <TextBlock Text="Pitch" FontSize="16" FontWeight="Bold" Grid.Column="0" />
-
-                            <StackPanel Orientation="Horizontal" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0">
-                                <CheckBox IsChecked="{Binding Pitch.Enabled, Mode=TwoWay}" Content="Enable" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="White" />
-                                <Button Content="Setup" Command="{Binding SetupCommand}" CommandParameter="Pitch" IsEnabled="{Binding Pitch.Enabled}" />
-                            </StackPanel>
+                            <TextBlock Text="Encoder" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock Text="{Binding Pitch.EncoderPosition, StringFormat={}{0:F0}}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Right"/>
                         </Grid>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                            <TextBlock Text="Encoder:" />
-                            <TextBlock Text="{Binding Pitch.EncoderPosition, StringFormat={}{0:F0}}" Margin="8,0,0,0" />
-                        </StackPanel>
-                        <ProgressBar Minimum="0" Maximum="1" Height="14" Value="{Binding Pitch.EncoderNormalized}" IsEnabled="{Binding Pitch.Enabled}" Foreground="#FF00DFB6">
-                            <ProgressBar.Style>
-                                <Style TargetType="ProgressBar">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Pitch.Enabled}" Value="False">
-                                            <Setter Property="Value" Value="0" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ProgressBar.Style>
-                        </ProgressBar>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                            <TextBlock Text="Torque:" VerticalAlignment="Center" />
-                            <TextBlock Margin="8,0,0,0" VerticalAlignment="Center">
-                            <Run Text="{Binding Pitch.CurrentTorque, StringFormat={}{0:F0}, Mode=OneWay}" FontWeight="SemiBold" Foreground="#00D9FF" />
-                            <Run Text=" (" />
-                            <Run Text="{Binding Pitch.EncoderPercentage, StringFormat={}{0:F0}, Mode=OneWay}" FontWeight="SemiBold" Foreground="LightGreen" />
-                            <Run Text="% from center)" />
-                               <TextBlock Text="+from Airspeed:" VerticalAlignment="Center" />
-   <TextBlock Text="{Binding Pitch.AirspeedAdditionalTorqueAppliedPercent, StringFormat={}{0:F1}%}" Margin="8,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#FFC107" />
-              
-                        </TextBlock>
-                        </StackPanel>
+                        <ProgressBar Style="{StaticResource ModernProgressBar}" Margin="0,3,0,0" Minimum="0" Maximum="1"
+                                     Value="{Binding Pitch.EncoderNormalized, Mode=OneWay}" IsEnabled="{Binding Pitch.Enabled}"/>
 
-                        <ProgressBar Minimum="0" Maximum="100" Height="14" Value="{Binding Pitch.EncoderPercentage, Mode=OneWay}" IsEnabled="{Binding Pitch.Enabled}" Foreground="#FF00DFB6">
-                            <ProgressBar.Style>
-                                <Style TargetType="ProgressBar">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Pitch.Enabled}" Value="False">
-                                            <Setter Property="Value" Value="0" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ProgressBar.Style>
-                        </ProgressBar>
                         <Grid Margin="0,8,0,0">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal" Grid.Row="0" Grid.Column="0" VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                                    <TextBlock Text="Prosim Axis:" Margin="0,0,4,0" FontSize="11" VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding PitchProSimAxis, StringFormat={}{0:F0}}" Width="28" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="LightBlue" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="Flight Ctrl:" Margin="0,0,4,0" FontSize="11" VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding PitchFlightControl, StringFormat={}{0:F2}}"  Width="32" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="LightGreen" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                                    <TextBlock Text="Trim:" Margin="0,0,4,0" FontSize="11" VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding PitchTrim, StringFormat={}{0:F2}}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="#FFC107" />
-                                </StackPanel>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
-                                    <Ellipse Width="12" Height="12" Fill="{Binding Pitch.ConnectionBrush}" />
-                                    <TextBlock Text="RS485" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Grid.Row="1" Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,6,0,0">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
-                                    <Ellipse Width="12" Height="12">
-                                        <Ellipse.Style>
-                                            <Style TargetType="Ellipse">
-                                                <Setter Property="Fill" Value="Red" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Pitch.HydraulicsOn}" Value="True">
-                                                        <Setter Property="Fill" Value="LimeGreen" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Ellipse.Style>
-                                    </Ellipse>
-                                    <TextBlock Text="Hydraulics" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
-                                    <Ellipse Width="12" Height="12">
-                                        <Ellipse.Style>
-                                            <Style TargetType="Ellipse">
-                                                <Setter Property="Fill" Value="Gray" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Pitch.AutopilotOn}" Value="True">
-                                                        <Setter Property="Fill" Value="LimeGreen" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Ellipse.Style>
-                                    </Ellipse>
-                                    <TextBlock Text="Auto Pilot" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
-                                    <Ellipse Width="12" Height="12">
-                                        <Ellipse.Style>
-                                            <Style TargetType="Ellipse">
-                                                <Setter Property="Fill" Value="Gray" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Pitch.MotorIsMoving}" Value="True">
-                                                        <Setter Property="Fill" Value="Orange" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Ellipse.Style>
-                                    </Ellipse>
-                                    <TextBlock Text="Moving" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </StackPanel>
-                        </Grid>
-                    </StackPanel>
-                </Border>
-                <!-- Pitch centering overlay -->
-                <Border Margin="8,43,8,69" Background="#CC000000" CornerRadius="6"
-                    Visibility="{Binding Pitch.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}"
-                    IsHitTestVisible="True">
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <TextBlock Text="Finding center" FontSize="18" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" Margin="0,0,0,2" />
-                        <TextBlock Text="Do not touch controls - Simulator Paused" FontSize="13" Foreground="#FFC107" HorizontalAlignment="Center" Margin="0,0,0,4" />
-                        <Button Content="Cancel" Width="80" Height="28" Command="{Binding CancelCenteringCommand}" CommandParameter="Pitch" Background="#d13438" Foreground="White" BorderThickness="0" Cursor="Hand" />
-                    </StackPanel>
-                </Border>
-            </Grid>
-
-            <!-- Roll axis panel -->
-            <Grid>
-                <Border Margin="8" Background="#252525" CornerRadius="6" Padding="12">
-                    <StackPanel VerticalAlignment="Top">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-
-                            <TextBlock Text="Roll" FontSize="16" FontWeight="Bold" Grid.Column="0" />
-
-                            <StackPanel Orientation="Horizontal" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0">
-                                <CheckBox IsChecked="{Binding Roll.Enabled, Mode=TwoWay}" Content="Enable" VerticalAlignment="Center" Margin="0,0,8,0" Background="White" Foreground="White" />
-                                <Button Content="Setup" Command="{Binding SetupCommand}" CommandParameter="Roll" Click="Button_Click" IsEnabled="{Binding Roll.Enabled}" />
-                            </StackPanel>
-                        </Grid>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                            <TextBlock Text="Encoder:" />
-                            <TextBlock Text="{Binding Roll.EncoderPosition, StringFormat={}{0:F0}}" Margin="8,0,0,0" />
-                        </StackPanel>
-                        <ProgressBar Minimum="0" Maximum="1" Height="14" Value="{Binding Roll.EncoderNormalized}" IsEnabled="{Binding Roll.Enabled}" Foreground="#FF00DFB6">
-                            <ProgressBar.Style>
-                                <Style TargetType="ProgressBar">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Roll.Enabled}" Value="False">
-                                            <Setter Property="Value" Value="0" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ProgressBar.Style>
-                        </ProgressBar>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                            <TextBlock Text="Torque:" VerticalAlignment="Center" />
-                            <TextBlock Margin="8,0,0,0" VerticalAlignment="Center">
-                            <Run Text="{Binding Roll.CurrentTorque, StringFormat={}{0:F0}, Mode=OneWay}" FontWeight="SemiBold" Foreground="#00D9FF" />
-                            <Run Text=" (" />
-                            <Run Text="{Binding Roll.EncoderPercentage, StringFormat={}{0:F0}, Mode=OneWay}" FontWeight="SemiBold" Foreground="LightGreen" />
-                            <Run Text="% from center)" />
+                            <TextBlock Text="Torque" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock HorizontalAlignment="Right" FontSize="11.5">
+                                <Run Text="{Binding Pitch.CurrentTorque, StringFormat={}{0:F0}, Mode=OneWay}" FontWeight="SemiBold" Foreground="#22D3EE"/>
+                                <Run Text="·" Foreground="{StaticResource TextMutedBrush}"/>
+                                <Run Text="{Binding Pitch.EncoderPercentage, StringFormat={}{0:F0}%, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource SuccessBrush}"/>
+                                <Run Text="from center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <Run Text="·" Foreground="{StaticResource TextMutedBrush}"/>
+                                <Run Text="{Binding Pitch.AirspeedAdditionalTorqueAppliedPercent, StringFormat=+{0:F1}%, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource WarningBrush}"/>
+                                <Run Text="airspeed" Foreground="{StaticResource TextSecondaryBrush}"/>
                             </TextBlock>
-                        </StackPanel>
-                        <ProgressBar Minimum="0" Maximum="100" Height="14" Value="{Binding Roll.EncoderPercentage, Mode=OneWay}" IsEnabled="{Binding Roll.Enabled}" Foreground="#FF00DFB6">
-                            <ProgressBar.Style>
-                                <Style TargetType="ProgressBar">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Roll.Enabled}" Value="False">
-                                            <Setter Property="Value" Value="0" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ProgressBar.Style>
-                        </ProgressBar>
-                        <Grid Margin="0,8,0,0">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal" Grid.Row="0" Grid.Column="0" VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                                    <TextBlock Text="Prosim Axis:" Margin="0,0,4,0" FontSize="11" VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding RollProSimAxis, StringFormat={}{0:F0}}" Width="28" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="LightBlue" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="Flight Ctrl:" Margin="0,0,4,0" FontSize="11" VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding RollFlightControl, StringFormat={}{0:F2}}" Width="32" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="LightGreen" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                                    <TextBlock Text="Trim:" Margin="0,0,4,0" FontSize="11" VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding RollTrim, StringFormat={}{0:F2}}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="#FFC107" />
-                                </StackPanel>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
-                                    <Ellipse Width="12" Height="12" Fill="{Binding Roll.ConnectionBrush}" />
-                                    <TextBlock Text="RS485" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Grid.Row="1" Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,6,0,0">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
-                                    <Ellipse Width="12" Height="12">
-                                        <Ellipse.Style>
-                                            <Style TargetType="Ellipse">
-                                                <Setter Property="Fill" Value="Red" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Roll.HydraulicsOn}" Value="True">
-                                                        <Setter Property="Fill" Value="LimeGreen" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Ellipse.Style>
-                                    </Ellipse>
-                                    <TextBlock Text="Hydraulics" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
-                                    <Ellipse Width="12" Height="12">
-                                        <Ellipse.Style>
-                                            <Style TargetType="Ellipse">
-                                                <Setter Property="Fill" Value="Gray" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Roll.AutopilotOn}" Value="True">
-                                                        <Setter Property="Fill" Value="LimeGreen" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Ellipse.Style>
-                                    </Ellipse>
-                                    <TextBlock Text="Auto Pilot" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
-                                    <Ellipse Width="12" Height="12">
-                                        <Ellipse.Style>
-                                            <Style TargetType="Ellipse">
-                                                <Setter Property="Fill" Value="Gray" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Roll.MotorIsMoving}" Value="True">
-                                                        <Setter Property="Fill" Value="Orange" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Ellipse.Style>
-                                    </Ellipse>
-                                    <TextBlock Text="Moving" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </StackPanel>
                         </Grid>
-                    </StackPanel>
-                </Border>
-                <!-- Roll centering overlay -->
-                <Border Margin="8,43,8,69" Background="#CC000000" CornerRadius="6"
-                    Visibility="{Binding Roll.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}"
-                    IsHitTestVisible="True">
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <TextBlock Text="Finding center" FontSize="18" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" Margin="0,0,0,2" />
-                        <TextBlock Text="Do not touch controls - Simulator Paused" FontSize="13" Foreground="#FFC107" HorizontalAlignment="Center" Margin="0,0,0,4" />
-                        <Button Content="Cancel" Width="80" Height="28" Command="{Binding CancelCenteringCommand}" CommandParameter="Roll" Background="#d13438" Foreground="White" BorderThickness="0" Cursor="Hand" />
-                    </StackPanel>
-                </Border>
-            </Grid>
+                        <ProgressBar Style="{StaticResource ModernProgressBar}" Margin="0,3,0,0" Minimum="0" Maximum="100"
+                                     Value="{Binding Pitch.EncoderPercentage, Mode=OneWay}" IsEnabled="{Binding Pitch.Enabled}"/>
 
-            <!-- Rudder axis panel -->
-            <Grid>
-                <Border Margin="8" Background="#252525" CornerRadius="6" Padding="12">
-                    <StackPanel VerticalAlignment="Top">
+                    </StackPanel>
+
+                    <!-- ProSim values + status lights -->
+                    <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="0,10,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="ProSim axis" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock Text="{Binding PitchProSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
+                            <TextBlock Text="Flight ctrl" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock Text="{Binding PitchFlightControl, StringFormat={}{0:F2}}" MinWidth="30" Style="{StaticResource MetricValue}" Foreground="{StaticResource SuccessBrush}"/>
+                            <TextBlock Text="Trim" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock Text="{Binding PitchTrim, StringFormat={}{0:F2}}" Style="{StaticResource MetricValue}" Foreground="{StaticResource WarningBrush}"/>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0" DataContext="{Binding Pitch}">
+                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource Rs485Dot}"/><TextBlock Text="RS485" Style="{StaticResource StatusText}"/></StackPanel>
+                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource HydraulicsDot}"/><TextBlock Text="Hydraulics" Style="{StaticResource StatusText}"/></StackPanel>
+                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource AutopilotDot}"/><TextBlock Text="Autopilot" Style="{StaticResource StatusText}"/></StackPanel>
+                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource MovingDot}"/><TextBlock Text="Moving" Style="{StaticResource StatusText}"/></StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="1" Style="{StaticResource CenteringOverlay}"
+                            Visibility="{Binding Pitch.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock Text="Finding center" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Do not touch controls - Simulator Paused" FontSize="12" Foreground="{StaticResource WarningBrush}" HorizontalAlignment="Center" Margin="0,2,0,8"/>
+                            <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" HorizontalAlignment="Center"
+                                    Command="{Binding CancelCenteringCommand}" CommandParameter="Pitch"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Roll -->
+            <Border Style="{StaticResource AxisCard}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Roll" Style="{StaticResource AxisTitle}"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <CheckBox Content="Enabled" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" Margin="0,0,12,0"
+                                      IsChecked="{Binding Roll.Enabled, Mode=TwoWay}"/>
+                            <Button Content="Setup" Style="{StaticResource CompactButton}"
+                                    Command="{Binding SetupCommand}" CommandParameter="Roll" IsEnabled="{Binding Roll.Enabled}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Grid.Row="1" Margin="0,8,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel>
                         <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-
-                            <TextBlock Text="Rudder" FontSize="16" FontWeight="Bold" Grid.Column="0" />
-
-                            <StackPanel Orientation="Horizontal" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0">
-                                <CheckBox IsChecked="{Binding Rudder.Enabled, Mode=TwoWay}" Content="Enable" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="White" />
-                                <Button Content="Setup" Command="{Binding SetupCommand}" CommandParameter="Rudder" IsEnabled="{Binding Rudder.Enabled}" />
-                            </StackPanel>
+                            <TextBlock Text="Encoder" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock Text="{Binding Roll.EncoderPosition, StringFormat={}{0:F0}}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Right"/>
                         </Grid>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                            <TextBlock Text="Encoder:" />
-                            <TextBlock Text="{Binding Rudder.EncoderPosition, StringFormat={}{0:F0}}" Margin="8,0,0,0" />
-                        </StackPanel>
-                        <ProgressBar Minimum="0" Maximum="1" Height="14" Value="{Binding Rudder.EncoderNormalized}" IsEnabled="{Binding Rudder.Enabled}" Foreground="#FF00DFB6">
-                            <ProgressBar.Style>
-                                <Style TargetType="ProgressBar">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Rudder.Enabled}" Value="False">
-                                            <Setter Property="Value" Value="0" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ProgressBar.Style>
-                        </ProgressBar>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                            <TextBlock Text="Torque:" VerticalAlignment="Center" />
-                            <TextBlock Margin="8,0,0,0" VerticalAlignment="Center">
-                            <Run Text="{Binding Rudder.CurrentTorque, StringFormat={}{0:F0}, Mode=OneWay}" FontWeight="SemiBold" Foreground="#00D9FF" />
-                            <Run Text=" (" />
-                            <Run Text="{Binding Rudder.EncoderPercentage, StringFormat={}{0:F0}, Mode=OneWay}" FontWeight="SemiBold" Foreground="LightGreen" />
-                            <Run Text="% from center)" />
-                            </TextBlock>
-                        </StackPanel>
-                        <ProgressBar Minimum="0" Maximum="100" Height="14" Value="{Binding Rudder.EncoderPercentage, Mode=OneWay}" IsEnabled="{Binding Rudder.Enabled}" Foreground="#FF00DFB6">
-                            <ProgressBar.Style>
-                                <Style TargetType="ProgressBar">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Rudder.Enabled}" Value="False">
-                                            <Setter Property="Value" Value="0" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ProgressBar.Style>
-                        </ProgressBar>
+                        <ProgressBar Style="{StaticResource ModernProgressBar}" Margin="0,3,0,0" Minimum="0" Maximum="1"
+                                     Value="{Binding Roll.EncoderNormalized, Mode=OneWay}" IsEnabled="{Binding Roll.Enabled}"/>
+
                         <Grid Margin="0,8,0,0">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal" Grid.Row="0" Grid.Column="0" VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                                    <TextBlock Text="Prosim Axis:" Margin="0,0,4,0" FontSize="11" VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding RudderProSimAxis, StringFormat={}{0:F0}}" Width="24" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="LightBlue" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="Trim:" Margin="0,0,4,0" FontSize="11" VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding RudderTrim, StringFormat={}{0:F2}}" FontSize="11" Width="26" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="#FFC107" />
-                                </StackPanel>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
-                                    <Ellipse Width="12" Height="12" Fill="{Binding Rudder.ConnectionBrush}" />
-                                    <TextBlock Text="RS485" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Grid.Row="1" Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,6,0,0">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
-                                    <Ellipse Width="12" Height="12">
-                                        <Ellipse.Style>
-                                            <Style TargetType="Ellipse">
-                                                <Setter Property="Fill" Value="Red" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Rudder.HydraulicsOn}" Value="True">
-                                                        <Setter Property="Fill" Value="LimeGreen" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Ellipse.Style>
-                                    </Ellipse>
-                                    <TextBlock Text="Hydraulics" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
-                                    <Ellipse Width="12" Height="12">
-                                        <Ellipse.Style>
-                                            <Style TargetType="Ellipse">
-                                                <Setter Property="Fill" Value="Gray" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Rudder.MotorIsMoving}" Value="True">
-                                                        <Setter Property="Fill" Value="Orange" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Ellipse.Style>
-                                    </Ellipse>
-                                    <TextBlock Text="Moving" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </StackPanel>
+                            <TextBlock Text="Torque" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock HorizontalAlignment="Right" FontSize="11.5">
+                                <Run Text="{Binding Roll.CurrentTorque, StringFormat={}{0:F0}, Mode=OneWay}" FontWeight="SemiBold" Foreground="#22D3EE"/>
+                                <Run Text="·" Foreground="{StaticResource TextMutedBrush}"/>
+                                <Run Text="{Binding Roll.EncoderPercentage, StringFormat={}{0:F0}%, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource SuccessBrush}"/>
+                                <Run Text="from center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </TextBlock>
                         </Grid>
-                    </StackPanel>
-                </Border>
-                <!-- Rudder centering overlay -->
-                <Border Margin="8,43,8,71" Background="#CC000000" CornerRadius="6"
-                    Visibility="{Binding Rudder.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}"
-                    IsHitTestVisible="True">
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <TextBlock Text="Finding center" FontSize="18" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" Margin="0,0,0,2" />
-                        <TextBlock Text="Do not touch controls - Simulator Paused" FontSize="13" Foreground="#FFC107" HorizontalAlignment="Center" Margin="0,0,0,4" />
-                        <Button Content="Cancel" Width="80" Height="28" Command="{Binding CancelCenteringCommand}" CommandParameter="Rudder" Background="#d13438" Foreground="White" BorderThickness="0" Cursor="Hand" />
-                    </StackPanel>
-                </Border>
-            </Grid>
+                        <ProgressBar Style="{StaticResource ModernProgressBar}" Margin="0,3,0,0" Minimum="0" Maximum="100"
+                                     Value="{Binding Roll.EncoderPercentage, Mode=OneWay}" IsEnabled="{Binding Roll.Enabled}"/>
 
-            <!-- Tiller axis panel -->
-            <Grid>
-                <Border Margin="8" Background="#252525" CornerRadius="6" Padding="12">
-                    <StackPanel VerticalAlignment="Top">
+                    </StackPanel>
+
+                    <!-- ProSim values + status lights -->
+                    <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="0,10,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="ProSim axis" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock Text="{Binding RollProSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
+                            <TextBlock Text="Flight ctrl" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock Text="{Binding RollFlightControl, StringFormat={}{0:F2}}" MinWidth="30" Style="{StaticResource MetricValue}" Foreground="{StaticResource SuccessBrush}"/>
+                            <TextBlock Text="Trim" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock Text="{Binding RollTrim, StringFormat={}{0:F2}}" Style="{StaticResource MetricValue}" Foreground="{StaticResource WarningBrush}"/>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0" DataContext="{Binding Roll}">
+                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource Rs485Dot}"/><TextBlock Text="RS485" Style="{StaticResource StatusText}"/></StackPanel>
+                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource HydraulicsDot}"/><TextBlock Text="Hydraulics" Style="{StaticResource StatusText}"/></StackPanel>
+                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource AutopilotDot}"/><TextBlock Text="Autopilot" Style="{StaticResource StatusText}"/></StackPanel>
+                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource MovingDot}"/><TextBlock Text="Moving" Style="{StaticResource StatusText}"/></StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="1" Style="{StaticResource CenteringOverlay}"
+                            Visibility="{Binding Roll.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock Text="Finding center" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Do not touch controls - Simulator Paused" FontSize="12" Foreground="{StaticResource WarningBrush}" HorizontalAlignment="Center" Margin="0,2,0,8"/>
+                            <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" HorizontalAlignment="Center"
+                                    Command="{Binding CancelCenteringCommand}" CommandParameter="Roll"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Rudder -->
+            <Border Style="{StaticResource AxisCard}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Rudder" Style="{StaticResource AxisTitle}"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <CheckBox Content="Enabled" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" Margin="0,0,12,0"
+                                      IsChecked="{Binding Rudder.Enabled, Mode=TwoWay}"/>
+                            <Button Content="Setup" Style="{StaticResource CompactButton}"
+                                    Command="{Binding SetupCommand}" CommandParameter="Rudder" IsEnabled="{Binding Rudder.Enabled}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Grid.Row="1" Margin="0,8,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel>
                         <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-
-                            <TextBlock Text="Tiller" FontSize="16" FontWeight="Bold" Grid.Column="0" />
-
-                            <StackPanel Orientation="Horizontal" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0">
-                                <CheckBox IsChecked="{Binding Tiller.Enabled, Mode=TwoWay}" Content="Enable" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="White" />
-                                <Button Content="Setup" Command="{Binding SetupCommand}" CommandParameter="Tiller" IsEnabled="{Binding Tiller.Enabled}" />
-                            </StackPanel>
+                            <TextBlock Text="Encoder" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock Text="{Binding Rudder.EncoderPosition, StringFormat={}{0:F0}}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Right"/>
                         </Grid>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                            <TextBlock Text="Encoder:" />
-                            <TextBlock Text="{Binding Tiller.EncoderPosition, StringFormat={}{0:F0}}" Margin="8,0,0,0" />
-                        </StackPanel>
-                        <ProgressBar Minimum="0" Maximum="1" Height="14" Value="{Binding Tiller.EncoderNormalized}" IsEnabled="{Binding Tiller.Enabled}" Foreground="#FF00DFB6">
-                            <ProgressBar.Style>
-                                <Style TargetType="ProgressBar">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Tiller.Enabled}" Value="False">
-                                            <Setter Property="Value" Value="0" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ProgressBar.Style>
-                        </ProgressBar>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                            <TextBlock Text="Torque:" VerticalAlignment="Center" />
-                            <TextBlock Margin="8,0,0,0" VerticalAlignment="Center">
-                            <Run Text="{Binding Tiller.CurrentTorque, StringFormat={}{0:F0}, Mode=OneWay}" FontWeight="SemiBold" Foreground="#00D9FF" />
-                            <Run Text=" (" />
-                            <Run Text="{Binding Tiller.EncoderPercentage, StringFormat={}{0:F0}, Mode=OneWay}" FontWeight="SemiBold" Foreground="LightGreen" />
-                            <Run Text="% from center)" />
-                            </TextBlock>
-                        </StackPanel>
-                        <ProgressBar Minimum="0" Maximum="100" Height="14" Value="{Binding Tiller.EncoderPercentage, Mode=OneWay}" IsEnabled="{Binding Tiller.Enabled}" Foreground="#FF00DFB6">
-                            <ProgressBar.Style>
-                                <Style TargetType="ProgressBar">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Tiller.Enabled}" Value="False">
-                                            <Setter Property="Value" Value="0" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ProgressBar.Style>
-                        </ProgressBar>
+                        <ProgressBar Style="{StaticResource ModernProgressBar}" Margin="0,3,0,0" Minimum="0" Maximum="1"
+                                     Value="{Binding Rudder.EncoderNormalized, Mode=OneWay}" IsEnabled="{Binding Rudder.Enabled}"/>
+
                         <Grid Margin="0,8,0,0">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal" Grid.Row="0" Grid.Column="0" VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                                    <TextBlock Text="Prosim Axis:" Margin="0,0,4,0" FontSize="11" VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding TillerProSimAxis, StringFormat={}{0:F0}}" Width="24" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="LightBlue" />
-                                </StackPanel>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
-                                    <Ellipse Width="12" Height="12" Fill="{Binding Tiller.ConnectionBrush}" />
-                                    <TextBlock Text="RS485" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Grid.Row="1" Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,6,0,0">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
-                                    <Ellipse Width="12" Height="12">
-                                        <Ellipse.Style>
-                                            <Style TargetType="Ellipse">
-                                                <Setter Property="Fill" Value="Red" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Tiller.HydraulicsOn}" Value="True">
-                                                        <Setter Property="Fill" Value="LimeGreen" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Ellipse.Style>
-                                    </Ellipse>
-                                    <TextBlock Text="Hydraulics" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
-                                    <Ellipse Width="12" Height="12">
-                                        <Ellipse.Style>
-                                            <Style TargetType="Ellipse">
-                                                <Setter Property="Fill" Value="Gray" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Tiller.MotorIsMoving}" Value="True">
-                                                        <Setter Property="Fill" Value="Orange" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Ellipse.Style>
-                                    </Ellipse>
-                                    <TextBlock Text="Moving" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </StackPanel>
+                            <TextBlock Text="Torque" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock HorizontalAlignment="Right" FontSize="11.5">
+                                <Run Text="{Binding Rudder.CurrentTorque, StringFormat={}{0:F0}, Mode=OneWay}" FontWeight="SemiBold" Foreground="#22D3EE"/>
+                                <Run Text="·" Foreground="{StaticResource TextMutedBrush}"/>
+                                <Run Text="{Binding Rudder.EncoderPercentage, StringFormat={}{0:F0}%, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource SuccessBrush}"/>
+                                <Run Text="from center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </TextBlock>
                         </Grid>
+                        <ProgressBar Style="{StaticResource ModernProgressBar}" Margin="0,3,0,0" Minimum="0" Maximum="100"
+                                     Value="{Binding Rudder.EncoderPercentage, Mode=OneWay}" IsEnabled="{Binding Rudder.Enabled}"/>
+
                     </StackPanel>
-                </Border>
-                <!-- Tiller centering overlay -->
-                <Border Margin="8,43,8,70" Background="#CC000000" CornerRadius="6"
-                    Visibility="{Binding Tiller.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}"
-                    IsHitTestVisible="True">
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <TextBlock Text="Finding center" FontSize="18" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" Margin="0,0,0,2" />
-                        <TextBlock Text="Do not touch controls - Simulator Paused" FontSize="13" Foreground="#FFC107" HorizontalAlignment="Center" Margin="0,0,0,4" />
-                        <Button Content="Cancel" Width="80" Height="28" Command="{Binding CancelCenteringCommand}" CommandParameter="Tiller" Background="#d13438" Foreground="White" BorderThickness="0" Cursor="Hand" />
+
+                    <!-- ProSim values + status lights -->
+                    <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="0,10,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="ProSim axis" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock Text="{Binding RudderProSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
+                            <TextBlock Text="Trim" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock Text="{Binding RudderTrim, StringFormat={}{0:F2}}" Style="{StaticResource MetricValue}" Foreground="{StaticResource WarningBrush}"/>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0" DataContext="{Binding Rudder}">
+                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource Rs485Dot}"/><TextBlock Text="RS485" Style="{StaticResource StatusText}"/></StackPanel>
+                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource HydraulicsDot}"/><TextBlock Text="Hydraulics" Style="{StaticResource StatusText}"/></StackPanel>
+                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource MovingDot}"/><TextBlock Text="Moving" Style="{StaticResource StatusText}"/></StackPanel>
+                        </StackPanel>
                     </StackPanel>
-                </Border>
-            </Grid>
+                    </Grid>
+
+                    <Border Grid.Row="1" Style="{StaticResource CenteringOverlay}"
+                            Visibility="{Binding Rudder.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock Text="Finding center" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Do not touch controls - Simulator Paused" FontSize="12" Foreground="{StaticResource WarningBrush}" HorizontalAlignment="Center" Margin="0,2,0,8"/>
+                            <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" HorizontalAlignment="Center"
+                                    Command="{Binding CancelCenteringCommand}" CommandParameter="Rudder"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Tiller -->
+            <Border Style="{StaticResource AxisCard}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Tiller" Style="{StaticResource AxisTitle}"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <CheckBox Content="Enabled" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" Margin="0,0,12,0"
+                                      IsChecked="{Binding Tiller.Enabled, Mode=TwoWay}"/>
+                            <Button Content="Setup" Style="{StaticResource CompactButton}"
+                                    Command="{Binding SetupCommand}" CommandParameter="Tiller" IsEnabled="{Binding Tiller.Enabled}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Grid.Row="1" Margin="0,8,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel>
+                        <Grid>
+                            <TextBlock Text="Encoder" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock Text="{Binding Tiller.EncoderPosition, StringFormat={}{0:F0}}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <ProgressBar Style="{StaticResource ModernProgressBar}" Margin="0,3,0,0" Minimum="0" Maximum="1"
+                                     Value="{Binding Tiller.EncoderNormalized, Mode=OneWay}" IsEnabled="{Binding Tiller.Enabled}"/>
+
+                        <Grid Margin="0,8,0,0">
+                            <TextBlock Text="Torque" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock HorizontalAlignment="Right" FontSize="11.5">
+                                <Run Text="{Binding Tiller.CurrentTorque, StringFormat={}{0:F0}, Mode=OneWay}" FontWeight="SemiBold" Foreground="#22D3EE"/>
+                                <Run Text="·" Foreground="{StaticResource TextMutedBrush}"/>
+                                <Run Text="{Binding Tiller.EncoderPercentage, StringFormat={}{0:F0}%, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource SuccessBrush}"/>
+                                <Run Text="from center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </TextBlock>
+                        </Grid>
+                        <ProgressBar Style="{StaticResource ModernProgressBar}" Margin="0,3,0,0" Minimum="0" Maximum="100"
+                                     Value="{Binding Tiller.EncoderPercentage, Mode=OneWay}" IsEnabled="{Binding Tiller.Enabled}"/>
+
+                    </StackPanel>
+
+                    <!-- ProSim values + status lights -->
+                    <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="0,10,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="ProSim axis" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock Text="{Binding TillerProSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0" DataContext="{Binding Tiller}">
+                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource Rs485Dot}"/><TextBlock Text="RS485" Style="{StaticResource StatusText}"/></StackPanel>
+                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource HydraulicsDot}"/><TextBlock Text="Hydraulics" Style="{StaticResource StatusText}"/></StackPanel>
+                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource MovingDot}"/><TextBlock Text="Moving" Style="{StaticResource StatusText}"/></StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="1" Style="{StaticResource CenteringOverlay}"
+                            Visibility="{Binding Tiller.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock Text="Finding center" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Do not touch controls - Simulator Paused" FontSize="12" Foreground="{StaticResource WarningBrush}" HorizontalAlignment="Center" Margin="0,2,0,8"/>
+                            <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" HorizontalAlignment="Center"
+                                    Command="{Binding CancelCenteringCommand}" CommandParameter="Tiller"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
         </UniformGrid>
 
-        <!-- Error Log Area -->
-        <Border Grid.Row="3" Background="#1a1a1a" CornerRadius="4" Padding="8" Margin="0,8,0,0">
+        <!-- ============================ Status log ============================ -->
+        <Border Grid.Row="2" Style="{StaticResource CardBorder}" Background="{StaticResource InsetBackgroundBrush}"
+                Margin="4,6,4,0" Padding="12,8">
             <DockPanel>
                 <Grid DockPanel.Dock="Top" Margin="0,0,0,4">
-                    <TextBlock Text="Status Log" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Left" />
-                    <Button Content="Clear" FontSize="10" Padding="4,2" HorizontalAlignment="Right" Command="{Binding ClearErrorLogCommand}" />
+                    <TextBlock Text="Status Log" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Button Content="Clear" Style="{StaticResource GhostButton}" Height="22" MinWidth="0" Padding="10,0" FontSize="11"
+                            HorizontalAlignment="Right" Command="{Binding ClearErrorLogCommand}"/>
                 </Grid>
-                <TextBox Text="{Binding ErrorLogText, Mode=OneWay}" 
-                         IsReadOnly="True" 
-                         TextWrapping="Wrap" 
-                         VerticalScrollBarVisibility="Auto" 
+                <TextBox Text="{Binding ErrorLogText, Mode=OneWay}"
+                         IsReadOnly="True"
+                         TextWrapping="Wrap"
+                         VerticalScrollBarVisibility="Auto"
                          HorizontalScrollBarVisibility="Disabled"
-                         FontSize="10" 
-                         Foreground="#FFE6E6E6" 
-                         Background="Transparent" 
+                         FontFamily="Cascadia Mono, Consolas"
+                         FontSize="10.5"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         SelectionBrush="{StaticResource AccentBrush}"
+                         Background="Transparent"
                          BorderThickness="0"
                          Padding="0"
-                         IsReadOnlyCaretVisible="True" />
+                         IsReadOnlyCaretVisible="True"/>
             </DockPanel>
         </Border>
     </Grid>
