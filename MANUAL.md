@@ -231,11 +231,14 @@ When the motor's measured external torque exceeds the Moving Torque plus this ov
 
 The maximum RPM the servo motor uses when moving to an autopilot target or trim position. The software ramp accelerates from 1 RPM up to this value.
 
-**Low (1–10 RPM):**
-- ✅ Very smooth, slow movement
-- ❌ May be too slow to keep up with fast autopilot corrections or large trim changes and won't be at a realistic accurate position.
+**Low (1–14 RPM):**
+- ✅ Smoother, slower movement
+- ❌ Can fall behind the autopilot target or large trim changes, so the control may not reach an accurate position.
 
-**High (10–50 RPM):**
+**Recommended (15–25 RPM):**
+- ✅ Good balance of smoothness and tracking.
+
+**High (26–50 RPM):**
 - ✅ Fast tracking of large autopilot change commands.
 - ❌ Abrupt movement; the acceleration ramp helps but fast RPM still feels less smooth.
 - ❌ The motor may overshoot the target and oscillate if speed is much higher than needed.

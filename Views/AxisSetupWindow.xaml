@@ -369,7 +369,7 @@
                                 Value="{Binding MotorSpeedRpm}"/>
                             <Button Grid.Column="3" Content="+" Width="25" Height="25" Margin="4,0,0,0" Command="{Binding IncrementMotorSpeedCommand}"/>
                         </Grid>
-                        <TextBlock Text="Best smooth range is usually between 2 and 5 RPM."
+                        <TextBlock Text="Best range is usually between 15 and 25 RPM. Slower is smoother but can fall behind the target."
                                Margin="0,2,0,0"
                                Foreground="LightGray"
                                TextWrapping="Wrap"/>

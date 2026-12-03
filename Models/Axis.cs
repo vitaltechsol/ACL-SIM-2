@@ -67,7 +67,7 @@ namespace ACL_SIM_2.Models
 
         /// <summary>
         /// Motor speed in RPM for position movements.
-        /// Setup UI exposes a low-speed tuning range of 1-15 RPM for smoother motion.
+        /// Valid range is 1-50 RPM. A good range is usually 15-25 RPM; slower is smoother but can fall behind the target.
         /// </summary>
         public int MotorSpeedRpm { get; set; } = 8;
 
