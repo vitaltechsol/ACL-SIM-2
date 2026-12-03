@@ -14,6 +14,11 @@ public class AxisEncoderModbusTests : IDisposable
     private readonly AxisEncoder _encoder;
     private static int _nextPort = 15020;
 
+    // AxisEncoder starts a background probe on the same connection; like production code,
+    // every direct read must hold the shared Modbus lock or replies can interleave.
+    private readonly object _lock = new object();
+    private T Locked<T>(Func<T> read) { lock (_lock) return read(); }
+
     public AxisEncoderModbusTests()
     {
         var port = Interlocked.Increment(ref _nextPort);
@@ -21,7 +26,7 @@ public class AxisEncoderModbusTests : IDisposable
         _server.Listen();
         _client = new ModbusClient("127.0.0.1", port);
         _client.Connect();
-        _encoder = new AxisEncoder(_client, "Test", () => false, new object(), 10000); // slow poll: tests call Read directly
+        _encoder = new AxisEncoder(_client, "Test", () => false, _lock, 10000); // slow poll: tests call Read directly
     }
 
     public void Dispose()
@@ -45,14 +50,14 @@ public class AxisEncoderModbusTests : IDisposable
     public void ReadFeedbackPosition_PositiveValues_UseBase10000(int low, int high, int expected)
     {
         SetFeedback(low, high);
-        Assert.Equal(expected, _encoder.ReadFeedbackPosition());
+        Assert.Equal(expected, Locked(_encoder.ReadFeedbackPosition));
     }
 
     [Fact]
     public void ReadPositionDeviation_IsSignedSingleRegister()
     {
         _server.holdingRegisters[371 + 1] = -250;
-        Assert.Equal(-250, _encoder.ReadPositionDeviation());
+        Assert.Equal(-250, Locked(_encoder.ReadPositionDeviation));
     }
 
     /// <summary>
@@ -64,6 +69,6 @@ public class AxisEncoderModbusTests : IDisposable
     public void ReadFeedbackPosition_NegativeValue_IsDecodedAsNegative()
     {
         SetFeedback(low: 7500, high: -1);
-        Assert.Equal(-2500, _encoder.ReadFeedbackPosition());
+        Assert.Equal(-2500, Locked(_encoder.ReadFeedbackPosition));
     }
 }

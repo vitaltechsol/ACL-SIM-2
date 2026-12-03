@@ -20,7 +20,7 @@ namespace ACL_SIM_2.Services
     /// Uses AxisSettings for all configuration (OutputIntervalMs, SpeedRateLimitPercent, InputIntervalMs, TargetFilterAlpha, DeadbandDegrees).
     /// Includes integrated AASD servo control via RS-485 Modbus.
     /// </summary>
-    public class AxisMovement
+    public class AxisMovement : IServoAxis
     {
         private readonly Axis _axis;
         private readonly ModbusClient? _modbusClient;
@@ -103,9 +103,10 @@ namespace ACL_SIM_2.Services
 
         /// <summary>
         /// Move the axis to a target position immediately at the specified or configured RPM.
-        /// Stops any active movement first. No acceleration ramp is applied.
-        /// Uses the motor's command position counter (base-10000 units) for both current position
-        /// and target, so the delta is purely in motor-native units — independent of the external encoder.
+        /// No acceleration ramp is applied.
+        /// The move is computed from the drive's <b>command</b> position (feedback + deviation, read fresh
+        /// in one locked transaction), because relative pulses are applied to the command, not to where
+        /// the control physically is. This stays correct while a hand holds the control off position.
         /// </summary>
         /// <param name="targetPercent">Target position as percentage (-100 to +100).</param>
         /// <param name="rpmOverride">Optional RPM override. When null, MotorSpeedRpm is used.</param>
@@ -122,40 +123,70 @@ namespace ACL_SIM_2.Services
             if (!ValidateMotorSettings()) return;
             EnsureServoInitialized();
 
-            // Convert to a command-unit target by computing the delta from the stored home position
-            // in encoder units, then offsetting from the command-unit home value.
-            // This avoids mixing the incompatible absolute-value scales of the external encoder
-            // counter and the motor's internal base-10000 command counter.
-            //var encoderDeltaFromHome = encoderTarget - _axis.EncoderCenterOffsetAtHome;
-
-            // var absoluteTarget = (int)Math.Round(_axis.EncoderCommandHomeValue);
             int absoluteTarget = PercentToEncoderPosition(targetPercent);
-            absoluteTarget = (int)ClampToAxisRange(absoluteTarget);
+            absoluteTarget = ClampToAxisRange(absoluteTarget);
 
-            // Use the cached encoder position (already reversal-corrected by the background poll loop)
-            // and the motor's live deviation register (command − feedback) to determine remaining pulses.
-            // This avoids a concurrent raw Modbus read on the encoder connection that would race
-            // with the background poll loop.
-            var feedbackPos = _axis.EncoderPosition;
-            int deviation = 0;
-            try
+            var snapshot = ReadPositionOrCached();
+            var delta = ComputeCommandPulses(absoluteTarget, snapshot);
+
+            _logger?.Log($"[{_axis.Name}] GoToPosition - absTarget={absoluteTarget}, feedback={snapshot.Feedback:F0}, deviation={snapshot.Deviation:F0}, delta={delta}");
+
+            MoveRelative(delta, rpmOverride ?? _axis.Settings.MotorSpeedRpm);
+        }
+
+        /// <summary>
+        /// Encoder units to move so the drive's command lands on <paramref name="targetEncoder"/>.
+        /// Uses the command position (feedback + deviation), not the feedback alone.
+        /// </summary>
+        public static int ComputeCommandPulses(double targetEncoder, ServoPositionSnapshot snapshot)
+            => (int)Math.Round(targetEncoder - snapshot.Command);
+
+        // ---------------- IServoAxis ----------------
+
+        /// <inheritdoc />
+        public bool IsAvailable => _modbusClient != null && _modbusClient.Connected && _axisEncoder != null;
+
+        /// <inheritdoc />
+        public ServoPositionSnapshot ReadPosition()
+        {
+            if (_axisEncoder == null)
+                throw new InvalidOperationException($"[{_axis.Name}] AxisEncoder not available for ReadPosition");
+            if (_modbusClient == null || !_modbusClient.Connected)
+                throw new InvalidOperationException($"[{_axis.Name}] ModbusClient is not connected");
+
+            int feedback, deviation;
+            lock (_modbusLock ?? _servoLock)
             {
-                deviation = ReadPositionDeviation() * (_axis.Settings.ReversedMotor ? -1 : 1);
+                _modbusClient.UnitIdentifier = (byte)_axis.Settings.DriverId;
+                feedback = _axisEncoder.ReadFeedbackPosition();
+                deviation = _axisEncoder.ReadPositionDeviation();
             }
-            catch (Exception ex)
+
+            var sign = _axis.Settings.ReversedMotor ? -1 : 1;
+            return new ServoPositionSnapshot(feedback * sign, deviation * sign);
+        }
+
+        /// <inheritdoc />
+        public void MoveRelative(int encoderUnits, int rpm)
+        {
+            if (encoderUnits == 0) return;
+            if (!ValidateMotorSettings()) return;
+            EnsureServoInitialized();
+            ServoMoveTo(_axis.Settings.ReversedMotor ? -encoderUnits : encoderUnits, rpm);
+        }
+
+        /// <summary>
+        /// Fresh position from the drive; falls back to the cached poll value (deviation assumed 0)
+        /// when no encoder is attached or the read fails.
+        /// </summary>
+        private ServoPositionSnapshot ReadPositionOrCached()
+        {
+            if (_axisEncoder != null)
             {
-                _logger?.Log($"[{_axis.Name}] GoToPosition: ReadPositionDeviation failed ({ex.Message}), assuming 0");
+                try { return ReadPosition(); }
+                catch (Exception ex) { _logger?.Log($"[{_axis.Name}] ReadPosition failed ({ex.Message}), using cached encoder"); }
             }
-            var delta = (int)Math.Round((absoluteTarget - feedbackPos) - deviation);
-
-            _logger?.Log($"[{_axis.Name}] GoToPosition - absTarget={absoluteTarget}, feedbackPos={feedbackPos}, deviation={deviation}, delta={delta}");
-
-            int pulses = delta;
-            if (_axis.Settings.ReversedMotor)
-                pulses = -pulses;
-
-            int rpm = rpmOverride ?? _axis.Settings.MotorSpeedRpm;
-            ServoMoveTo(pulses, rpm);
+            return new ServoPositionSnapshot(_axis.EncoderPosition, 0);
         }
 
         /// <summary>
@@ -206,7 +237,10 @@ namespace ACL_SIM_2.Services
             var targetEncoder = PercentToEncoderPosition(targetPercent);
             targetEncoder = ClampToAxisRange(targetEncoder);
 
-            var currentEncoder = _axis.EncoderPosition;
+            // Physical position drives "reached", stall, overshoot and deceleration decisions;
+            // the command position drives how many pulses to issue (pulses are added to the command).
+            var snapshot = ReadPositionOrCached();
+            var currentEncoder = snapshot.Feedback;
             var delta = targetEncoder - currentEncoder;
 
             lock (_targetLock)
@@ -265,10 +299,13 @@ namespace ACL_SIM_2.Services
             }
             _prevDeltaSign = currentDeltaSign;
 
-            var pulses = (int)Math.Round(delta);
-            if (pulses == 0) return true;
-
-
+            var pulses = ComputeCommandPulses(targetEncoder, snapshot);
+            if (Math.Abs(pulses) < POSITION_TOLERANCE_UNITS)
+            {
+                // Command is already at the target; the control is catching up or being held.
+                // Re-issuing would wind the command past the target.
+                return false;
+            }
 
             // Software RPM ramp: 1 → maxRpm over accelMs, with optional S-curve blend
             var maxRpm = _axis.Settings.MotorSpeedRpm;
@@ -640,36 +677,6 @@ namespace ACL_SIM_2.Services
         }
 
         private static int Clamp(int v, int lo, int hi) => Math.Clamp(v, lo, hi);
-
-        /// <summary>
-        /// Reads the motor feedback (actual) accumulated position in base-10000 units via <see cref="AxisEncoder"/>.
-        /// </summary>
-        private int ReadFeedbackPosition()
-        {
-            if (_axisEncoder == null)
-                throw new InvalidOperationException($"[{_axis.Name}] AxisEncoder not available for ReadFeedbackPosition");
-            return _axisEncoder.ReadFeedbackPosition();
-        }
-
-        /// <summary>
-        /// Reads the position deviation (command − feedback) via <see cref="AxisEncoder"/>.
-        /// Acquires the shared Modbus lock so this read is serialised with the encoder poll loop
-        /// and servo writes that share the same connection.
-        /// </summary>
-        private int ReadPositionDeviation()
-        {
-            if (_axisEncoder == null)
-                throw new InvalidOperationException($"[{_axis.Name}] AxisEncoder not available for ReadPositionDeviation");
-
-            if (_modbusLock != null)
-            {
-                lock (_modbusLock)
-                {
-                    return _axisEncoder.ReadPositionDeviation();
-                }
-            }
-            return _axisEncoder.ReadPositionDeviation();
-        }
 
         #endregion
     }

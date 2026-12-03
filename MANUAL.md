@@ -208,7 +208,7 @@ Configures how the motor moves when following autopilot commands or trim changes
 
 When the autopilot is engaged, the motor actively holds the controls at the commanded position. If the pilot physically pushes against the control with enough force, the autopilot should disengage.
 
-When the motor's measured external torque exceeds the Moving Torque plus this override value, the autopilot is disengaged via ProSim and the control returns to center.
+When the motor's measured external torque exceeds the Moving Torque plus this override value, the motor stops, the autopilot is disengaged via ProSim, and the control returns to center (Roll: to the current aileron trim position). The return uses Moving Torque and is checked against the drive's position until it lands within tolerance; if you are still holding the control, it settles there as soon as you let go.
 
 **Low (1–10%):**
 - ✅ Very light touch disengages autopilot.
@@ -514,7 +514,7 @@ This table shows which settings and automatic behaviors are active for each axis
 - Full autopilot wheel movement driven by ProSim `B_ROLL_CMD` and aileron position.
 - Trim changes from ProSim (`TrimAileron`) drive the wheel to the trimmed position when autopilot is off. Trim range: ProSim `0..9` maps to `0..75%` wheel travel.
 - After **Center Controls** completes for roll, the current trim value is immediately re-applied using the new center as the base.
-- Manual override detection works the same as Pitch.
+- Manual override detection works the same as Pitch. When the autopilot disengages, the wheel returns to the current aileron trim position (calibrated center when trim is 0).
 
 ### Rudder
 

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -60,9 +60,20 @@ namespace ACL_SIM_2.Services
         private double _autopilotTorqueRampFromTorque = 0.0;
 
         private volatile bool _isPositionTestActive;
-        private long _autopilotEngagedAtTick;
-        private const int AUTOPILOT_GRACE_PERIOD_MS = 1000;
         private readonly AxisEncoder? _axisEncoder;
+
+        // Autopilot override / return-to-trim
+        private const int RETURN_TO_CENTER_RPM = 1500;
+        private readonly AutopilotOverrideDetector _overrideDetector = new AutopilotOverrideDetector();
+        private readonly object _overrideLock = new object();
+        private readonly ReturnToCenterController _returnController;
+        private CancellationTokenSource? _returnCts;
+        private Task? _returnTask;
+        private readonly object _returnLock = new object();
+        private long _overrideTriggeredAtTick;
+
+        /// <summary>Result of the most recent autopilot return-to-trim (for diagnostics and tests).</summary>
+        public ReturnToCenterResult? LastReturnResult { get; private set; }
 
         /// <summary>
         /// Notifies this axis manager that the simulator has been paused or unpaused.
@@ -137,6 +148,7 @@ namespace ACL_SIM_2.Services
 
             // Create axis movement controller with ModbusClient, TorqueControl and shared lock for servo control
             _axisMovement = new AxisMovement(axisVm.Underlying, modbusClient, _torqueControl, modbusLock, _logger, axisEncoder);
+            _returnController = new ReturnToCenterController(_axisMovement, new ReturnToCenterOptions { Rpm = RETURN_TO_CENTER_RPM });
 
             // Subscribe to encoder position changes
             _axisVm.PropertyChanged += OnAxisPropertyChanged;
@@ -256,12 +268,16 @@ namespace ACL_SIM_2.Services
             {
                 _axisVm.Underlying.AutopilotOn = autopilotOn;
 
-                // MotorIsMoving follows autopilot state; actual movement is driven by
-                // ProSimManager_OnFlightControlChanged (elevator / aileron events).
-                _axisVm.Underlying.MotorIsMoving = autopilotOn;
-
                 if (autopilotOn)
                 {
+                    // A return-to-trim from a previous disengage must not fight the new engagement.
+                    CancelReturnToCenter();
+                    lock (_overrideLock) _overrideDetector.Arm(Environment.TickCount64);
+                    Interlocked.Exchange(ref _overrideTriggeredAtTick, 0);
+
+                    // Actual movement is driven by ProSimManager_OnFlightControlChanged (elevator / aileron events).
+                    _axisVm.Underlying.MotorIsMoving = true;
+
                     _autopilotTorqueRampStartTick = Environment.TickCount64;
                     _autopilotTorqueRampFromTorque = _axisVm.CurrentTorque;
                     _ = Task.Run(RunAutopilotTorqueRampAsync);
@@ -271,10 +287,15 @@ namespace ACL_SIM_2.Services
                 }
                 else
                 {
-                    // Normal AP disengage -- stop loop and return to center.
-                    // Awaiting the loop ensures its final MoveToward call cannot
-                    // race with and override the GoToPosition(0) center command.
-                    _ = StopAndReturnToCenterAsync();
+                    lock (_overrideLock) _overrideDetector.Disarm();
+
+                    var overrideTick = Interlocked.Exchange(ref _overrideTriggeredAtTick, 0);
+                    if (overrideTick != 0)
+                        _logger?.Log($"[{_name}] ProSim reported AP off {Environment.TickCount64 - overrideTick} ms after manual override");
+
+                    // AP disengaged: stop the loop and return to the trimmed center (or keep the return already
+                    // started by a manual override). MotorIsMoving stays true (moving torque) until the return finishes.
+                    StartReturnToCenter(fromOverride: false);
                 }
 
                 // Notify the ViewModel to update UI bindings
@@ -339,25 +360,7 @@ namespace ACL_SIM_2.Services
         }
 
 
-        private double ScaleTrimToPercent(double trimValue)
-        {
-            var sign = Math.Sign(trimValue);
-            var magnitude = Math.Abs(trimValue);
-
-            // Roll: ProSim range -9..9 maps to -50%..50% of axis range
-            if (string.Equals(_name, "Roll", StringComparison.OrdinalIgnoreCase))
-            {
-                return sign * Math.Min(50.0, (magnitude / 9.0) * 50.0);
-            }
-
-            // Rudder: ProSim range -15..15 maps to -50%..50% of axis range
-            if (string.Equals(_name, "Rudder", StringComparison.OrdinalIgnoreCase))
-            {
-                return sign * Math.Min(50.0, (magnitude / 15.0) * 50.0);
-            }
-
-            return trimValue;
-        }
+        private double ScaleTrimToPercent(double trimValue) => TrimMath.ScaleTrimToPercent(_name, trimValue);
 
         private void ScheduleTrimMove(double trimPercent)
         {
@@ -404,7 +407,7 @@ namespace ACL_SIM_2.Services
                     // even while ProSim is still sending new values.
                     if (!_isSimPaused && (double.IsNaN(lastIssuedTrimPercent) || Math.Abs(latestTrimPercent - lastIssuedTrimPercent) > 0.01))
                     {
-                        // Calculate new home from the ORIGINAL base center � never from current encoder,
+                        // Calculate new home from the ORIGINAL base center — never from current encoder,
                         // so manual displacement of the axis does not corrupt the trim target.
                         var encoderOffset = ConvertTrimPercentToEncoderOffset(latestTrimPercent);
                         var targetEncoderCenter = _trimBaseCenterOffset + encoderOffset;
@@ -430,11 +433,11 @@ namespace ACL_SIM_2.Services
                         currentPending = _pendingTrimPercent;
                     }
 
-                    // Trim unchanged for a full poll interval � motor will reach target on its own
+                    // Trim unchanged for a full poll interval — motor will reach target on its own
                     if (Math.Abs(currentPending - lastIssuedTrimPercent) <= 0.01)
                         return;
 
-                    // Trim has changed � loop to apply the latest value
+                    // Trim has changed — loop to apply the latest value
                 }
             }
             catch (Exception ex)
@@ -483,14 +486,7 @@ namespace ACL_SIM_2.Services
         }
 
         private double ConvertTrimPercentToEncoderOffset(double trimPercent)
-        {
-            if (trimPercent >= 0)
-            {
-                return (trimPercent / 100.0) * _axisVm.Underlying.Settings.FullRightPosition;
-            }
-
-            return (trimPercent / 100.0) * Math.Abs(_axisVm.Underlying.Settings.FullLeftPosition);
-        }
+            => TrimMath.TrimPercentToEncoderOffset(trimPercent, _axisVm.Underlying.Settings);
 
         private void RequestAirspeedTorqueUpdate()
         {
@@ -581,7 +577,6 @@ namespace ACL_SIM_2.Services
         {
             StopAutopilotTrackingLoop();
             _axisMovement.Reset();
-            Interlocked.Exchange(ref _autopilotEngagedAtTick, Environment.TickCount64);
             _autopilotLoopCts = new CancellationTokenSource();
             var token = _autopilotLoopCts.Token;
 
@@ -598,6 +593,18 @@ namespace ACL_SIM_2.Services
                     {
                         if (_isSimPaused)
                         {
+                            await Task.Delay(AUTOPILOT_LOOP_INTERVAL_MS, token);
+                            continue;
+                        }
+
+                        // After a manual override the motor is stopped and must not be commanded again:
+                        // every further move would wind the command up against the pilot's hand.
+                        // Only re-send the disengage request (slowly) until ProSim reports AP off.
+                        bool overrideTriggered;
+                        lock (_overrideLock) overrideTriggered = _overrideDetector.IsTriggered;
+                        if (overrideTriggered)
+                        {
+                            RetryDisengageIfDue();
                             await Task.Delay(AUTOPILOT_LOOP_INTERVAL_MS, token);
                             continue;
                         }
@@ -657,17 +664,18 @@ namespace ACL_SIM_2.Services
         /// <summary>
         /// Checks whether the pilot has manually overridden the autopilot by measuring the
         /// external (physical) torque reported by the motor driver (register 370, Dn002).
-        /// When the absolute external torque percentage exceeds MovingTorquePercentage by
-        /// more than AutopilotOverridePercent, autopilot is disengaged and the axis returns
-        /// to center.
+        /// When the absolute external torque exceeds MovingTorquePercentage + AutopilotOverridePercent
+        /// (after the grace period), the motor is stopped once and ProSim is asked to disengage.
+        /// The AP-off event then triggers the return to the trimmed center.
         /// </summary>
         private void CheckAutopilotManualOverride()
         {
             if (_torqueControl == null) return;
 
-            // Ignore override inputs for the first 2 seconds after autopilot engages
-            if (Environment.TickCount64 - Interlocked.Read(ref _autopilotEngagedAtTick) < AUTOPILOT_GRACE_PERIOD_MS)
-                return;
+            lock (_overrideLock)
+            {
+                if (_overrideDetector.IsTriggered) return;
+            }
 
             int rawTorque;
             try
@@ -683,31 +691,50 @@ namespace ACL_SIM_2.Services
             }
 
             var settings = _axisVm.Underlying.Settings;
-            var threshold = settings.MovingTorquePercentage + settings.AutopilotOverridePercent;
-            if (Math.Abs(rawTorque) <= threshold) return;
+            bool fired;
+            lock (_overrideLock)
+            {
+                fired = _overrideDetector.Evaluate(Environment.TickCount64, rawTorque, settings.MovingTorquePercentage, settings.AutopilotOverridePercent);
+            }
+            if (!fired) return;
 
+            var threshold = AutopilotOverrideDetector.Threshold(settings.MovingTorquePercentage, settings.AutopilotOverridePercent);
             _logger?.Log(
                 $"[{_name}] MANUAL OVERRIDE TRIGGERED " +
                 $"externalTorque={rawTorque:F1}% threshold={threshold:F1}% " +
                 $"(movingTorque={settings.MovingTorquePercentage:F1}% + override={settings.AutopilotOverridePercent:F1}%)");
 
-
-            // Signal ProSim to disengage autopilot
-            if (_proSimManager != null)
-            {
-                try
-                {
-                    _proSimManager.DisengageAP();
-                }
-                catch (Exception ex) { Debug.WriteLine($"[{_name}] DisengageAP failed: {ex.Message}"); }
-            }
+            // Ask ProSim to disengage and start returning right away, without waiting for ProSim's AP-off
+            // event. The return stops the drive first, so nothing further is commanded against the hand.
+            Interlocked.Exchange(ref _overrideTriggeredAtTick, Environment.TickCount64);
+            RequestDisengage();
+            StartReturnToCenter(fromOverride: true);
         }
-        /// <summary>
-        /// Stops the autopilot tracking loop and clears the stored target.
-        /// </summary>
-        private double StopAutopilotTrackingLoop()
+
+        private void RetryDisengageIfDue()
         {
-            var lastEncoderPosition = _axisVm.EncoderPosition; 
+            bool retry;
+            lock (_overrideLock) retry = _overrideDetector.ShouldRetryDisengage(Environment.TickCount64);
+            if (!retry) return;
+
+            _logger?.Log($"[{_name}] Autopilot still engaged after override, re-sending disengage");
+            RequestDisengage();
+        }
+
+        private void RequestDisengage()
+        {
+            if (_proSimManager == null) return;
+            try { _proSimManager.DisengageAP(); }
+            catch (Exception ex) { Debug.WriteLine($"[{_name}] DisengageAP failed: {ex.Message}"); }
+        }
+
+        /// <summary>
+        /// Cancels the autopilot tracking loop and clears the stored target without touching the servo.
+        /// Returns the loop task so the caller can wait for it to exit (it may be mid Modbus write).
+        /// </summary>
+        private Task? CancelAutopilotTrackingLoop()
+        {
+            var loopTask = _autopilotLoopTask;
             if (_autopilotLoopCts != null)
             {
                 _autopilotLoopCts.Cancel();
@@ -716,68 +743,129 @@ namespace ACL_SIM_2.Services
             }
             _autopilotLoopTask = null;
             LatestAutopilotTarget = double.NaN;
-            // Stop the servo hardware. The autopilot loop exits via OperationCanceledException
-            // without issuing a stop command, so the servo may still be physically executing
-            // its last incremental pulse command. If we read the encoder and call ServoMoveTo
-            // without stopping first, the new relative pulses are added on top of the in-flight
-            // move, causing a large overshoot.
-            _axisMovement.Stop();
-            return lastEncoderPosition;
+            return loopTask;
         }
 
         /// <summary>
-        /// Cancels and awaits the autopilot tracking loop, then issues a center command.
-        /// Awaiting the loop before calling GoToPosition(0) prevents the loop's final
-        /// MoveToward call from racing with and overriding the center command.
-        /// meaning a manual override already issued the center command while we were awaiting.
+        /// Cancels the autopilot tracking loop and stops the servo immediately.
         /// </summary>
-        private async Task StopAndReturnToCenterAsync()
+        private void StopAutopilotTrackingLoop()
         {
-            _isReturningToCenter = true;
-            var loopTask = _autopilotLoopTask;
-            var capturedEncoder = StopAutopilotTrackingLoop();
+            CancelAutopilotTrackingLoop();
+            _axisMovement.Stop();
+        }
 
-            await UpdateTorqueAsync();
+        private void CancelReturnToCenter()
+        {
+            lock (_returnLock) _returnCts?.Cancel();
+        }
 
-        
+        /// <summary>
+        /// Starts the return to the trimmed center (calibrated center + current ProSim trim).
+        /// <para>
+        /// <paramref name="fromOverride"/> = true: started the moment a manual override is detected, without
+        /// waiting for ProSim to report AP off. The tracking loop is left running (it is idle in the override
+        /// state and only re-sends the disengage request).
+        /// </para>
+        /// <para>
+        /// <paramref name="fromOverride"/> = false: ProSim reported AP off. The tracking loop is cancelled and,
+        /// if an override-initiated return is already under way, that return is kept rather than restarted.
+        /// </para>
+        /// </summary>
+        private void StartReturnToCenter(bool fromOverride)
+        {
+            var loopTask = fromOverride ? null : CancelAutopilotTrackingLoop();
 
-            // Wait for the servo to physically decelerate and come to rest before reading
-            // the encoder position. Without this delay the encoder value is still mid-motion
-            // and the calculated delta will be wrong.
-           // await Task.Delay(500);
-
-            // Capture the encoder position NOW, right after the motor has stopped.
-            // This is the true "stopped" position we must move from. Do NOT use
-            // the live encoder later � the user may have moved the axis by then.
-    
-            _logger?.Log($"[{_name}] StopAndReturnToCenterAsync: decel wait complete, encoder={capturedEncoder}");
-
-            if (!_isDisposed && _centeringPerformed)
+            lock (_returnLock)
             {
-                var centerOffset = _axisVm.Underlying.EncoderCenterOffset;
-                _logger?.Log($"[{_name}] Stopping and returning to center");
+                // _returnCts is non-null exactly while a return is active (cleared in its finally under this lock).
+                if (_returnCts != null && !_returnCts.IsCancellationRequested)
+                {
+                    _logger?.Log($"[{_name}] Return to trim already in progress ({(fromOverride ? "override" : "AP off")}), not restarting");
+                    return;
+                }
 
-                try
-                {
-                    _axisMovement.GoToPosition(0, 1500);
-                    await Task.Delay(500);
-                    _axisMovement.GoToPosition(0, 1500);
-                    await Task.Delay(500);
-                    _axisMovement.GoToPosition(0, 1500);
-                }
-                catch
-                {
-                    _logger?.Log($"[{_name}] Forced return to center failed");
-                }
-                finally
-                {
-                    _isReturningToCenter = false;
-                }
+                var previous = _returnTask;
+                var cts = new CancellationTokenSource();
+                _returnCts = cts;
+                _isReturningToCenter = true;
+                _returnTask = Task.Run(() => RunReturnToCenterAsync(previous, loopTask, cts, fromOverride));
             }
-            else
+        }
+
+        /// <summary>
+        /// Runs the closed-loop <see cref="ReturnToCenterController"/>. Moving torque stays active for the
+        /// duration of the return. A trim change that arrives during the return is applied afterwards.
+        /// </summary>
+        private async Task RunReturnToCenterAsync(Task? previousReturn, Task? loopTask, CancellationTokenSource cts, bool fromOverride)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            var usedRawTrim = _lastRawTrimValue;
+
+            try
             {
-                _isReturningToCenter = false;
-                _logger?.Log($"[{_name}] StopAndReturnToCenterAsync: skipped GoToPosition (disposed={_isDisposed}, centeringPerformed={_centeringPerformed})");
+                // A previous (cancelled) return may still be finishing a Modbus call.
+                if (previousReturn != null)
+                {
+                    try { await previousReturn.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+                }
+
+                if (_isDisposed || !_centeringPerformed)
+                {
+                    _logger?.Log($"[{_name}] Return to trim skipped (disposed={_isDisposed}, centeringPerformed={_centeringPerformed})");
+                    if (loopTask != null)
+                    {
+                        try { await loopTask.WaitAsync(TimeSpan.FromSeconds(1)); } catch { }
+                    }
+                    _axisMovement.Stop();
+                    return;
+                }
+
+                // Keep moving torque while returning (position torque is near its minimum at center).
+                _axisVm.Underlying.MotorIsMoving = true;
+                await UpdateTorqueAsync();
+
+                var target = TrimMath.TrimmedCenter(_trimBaseCenterOffset, _name, usedRawTrim, _axisVm.Underlying.Settings);
+                ApplyRuntimeCenterOffset(target);
+                _logger?.Log($"[{_name}] Returning to trimmed center ({(fromOverride ? "override" : "AP off")}): target={target:F0} " +
+                             $"(calibrated center={_trimBaseCenterOffset:F0}, trim={usedRawTrim:F2}), setup {stopwatch.ElapsedMilliseconds} ms");
+
+                var result = await _returnController.RunAsync(target, loopTask, cts.Token);
+                LastReturnResult = result;
+
+                _logger?.Log($"[{_name}] Return to trim: {result.Outcome} in {stopwatch.ElapsedMilliseconds} ms " +
+                             $"(feedbackErr={result.FeedbackError:F0}, commandErr={result.CommandError:F0}, moves={result.MovesIssued})");
+            }
+            catch (Exception ex)
+            {
+                _logger?.Log($"[{_name}] Return to trim failed: {ex.Message}");
+            }
+            finally
+            {
+                // Read AutopilotOn under the same lock StartReturnToCenter uses: either an AP-off that arrives now
+                // sees no active return and starts its own, or it saw this one active and we see AutopilotOn=false here.
+                bool autopilotOn;
+                lock (_returnLock)
+                {
+                    if (ReferenceEquals(_returnCts, cts))
+                    {
+                        _returnCts = null;
+                        _isReturningToCenter = false;
+                    }
+                    autopilotOn = _axisVm.Underlying.AutopilotOn;
+                }
+                cts.Dispose();
+
+                if (!_isDisposed && !autopilotOn)
+                {
+                    _axisVm.Underlying.MotorIsMoving = false;
+                    System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+                        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.MotorIsMoving)));
+                    _ = UpdateTorqueAsync();
+
+                    if (_centeringPerformed && _lastRawTrimValue != usedRawTrim)
+                        ScheduleTrimMove(ScaleTrimToPercent(_lastRawTrimValue));
+                }
             }
         }
 
@@ -1192,7 +1280,7 @@ namespace ACL_SIM_2.Services
                                 return;
                             }
 
-                            // Averaged error still too large ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â make a small correction
+                            // Averaged error still too large - make a small correction
                             // Use calibrated gain; if gain isn't calibrated yet, use magnitude with sign guess
                             double correction = gain * (-avgError);
                             int correctionUnits = (int)Math.Round(correction * 0.5); // Conservative 50% of estimated
@@ -1219,7 +1307,7 @@ namespace ACL_SIM_2.Services
                             }
                         }
 
-                        // Max fine adjustments exhausted,� accept last average
+                        // Max fine adjustments exhausted, accept last average
                         log($"[{_name}] Fine-centering: max adjustments reached, accepting current position");
                         _axisMovement.Stop();
                         await Task.Delay(300, cancellationToken);
@@ -1276,7 +1364,7 @@ namespace ACL_SIM_2.Services
                     double actualEncoderDelta = postMoveEncoder - preMoveEncoder;
                     double actualProSimDelta = currentProSim - preMoveProSim;
 
-                    log($"[{_name}] Result �Enc={actualEncoderDelta:F0}, �ProSim={actualProSimDelta:F1}");
+                    log($"[{_name}] Result ΔEnc={actualEncoderDelta:F0}, ΔProSim={actualProSimDelta:F1}");
 
                     if (Math.Abs(actualEncoderDelta) <= MIN_VALID_ENCODER_DELTA)
                     {
@@ -1381,6 +1469,7 @@ namespace ACL_SIM_2.Services
             }
             catch { }
 
+            try { CancelReturnToCenter(); } catch { }
             try { StopAutopilotTrackingLoop(); } catch { }
 
 
