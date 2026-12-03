@@ -39,18 +39,17 @@
 
 Follow these steps to get up and running for the first time:
 
-1. Make sure all your axis are fully calibrated in Windows USB Joysticks and Prosim Flight controls.
+1. Make sure all your axes are fully calibrated in Windows USB Joysticks and ProSim Flight controls.
 2. Click **Settings** in the top-left of the main window, enter the ProSim IP address, then click **Save**.
 3. Click **Connect** to establish a connection to ProSim.
 4. On the main window, check the **Enable** checkbox next to the axis you want to configure (Pitch, Roll, Rudder, or Tiller).
 5. Click **Setup** for that axis, enter the **RS485 IP** address of the gateway adapter and select the correct **Driver ID** for the motor driver.
 6. Click **Calibrate** and follow the on-screen steps to define the center, full-left, and full-right positions.
 7. Review the remaining settings (Torque, Self Centering, Autopilot, etc.) and click **Save** when finished.
-8. Repeat steps 3–6 for each additional axis.
+8. Repeat steps 4–7 for each additional axis.
 9. Click **Center All** on the main window to home all enabled axes.
 10. The system is ready to use.
-	1. 
-> **Tip:** Enable **Auto Connect** and **Auto Center on Startup** in Settings for a fully automated startup routine on subsequent sessions. **All Axis must be auto-centered after every restart**
+> **Tip:** Enable **Auto Connect** and **Auto Center on Startup** in Settings for a fully automated startup routine on subsequent sessions. **All axes must be auto-centered after every restart**
 
 ---
 
@@ -113,7 +112,7 @@ These settings tell ACL-SIM how to communicate with the motor driver for this sp
 
 | Setting | Range | Description |
 |---|---|---|
-| **RS485 IP** | Any valid IP | IP address of the RS-485 to Ethernet gateway. Each axis should have it's own adapter/IP. |
+| **RS485 IP** | Any valid IP | IP address of the RS-485 to Ethernet gateway. Each axis should have its own adapter/IP. |
 | **Driver ID** | 1 – 10 | Modbus unit identifier (slave address) for this axis's AASD servo driver. Each driver on the bus must have a unique ID. Typically: Pitch=1, Roll=2, Rudder=3, Tiller=4. |
 | **Motor Reversed** | On/Off | Flips the encoder sign and all movement directions. Enable if the motor is wired or physically mounted in reverse — the encoder bar and all percentages will still read correctly after enabling this. |
 
@@ -175,7 +174,7 @@ Controls the motor's built-in self-centering behavior (the return-to-center spri
 
 | Setting | Default | Range | Internal Scale | Description |
 |---|---|---|---|---|
-| **Self Centering Speed** | 50 | 1 – 100 | 0 – 250 (actual) | How quickly the motor returns the control to center when released. Sent directly to the motor's centering speed register. |
+| **Self Centering Speed** | 50 | 1 – 100 | 0 – 1000 (actual) | How quickly the motor returns the control to center when released. Sent directly to the motor's centering speed register. |
 | **Dampening** | 10 | 0 – 100 | 5 – 1000 (actual) | The motor's built-in damping coefficient. Higher values resist rapid control movements more. |
 
 ### Self Centering Speed – Pros and Cons
@@ -191,7 +190,7 @@ Controls the motor's built-in self-centering behavior (the return-to-center spri
 
 ### Dampening – Pros and Cons
 
-Adjust to remove oscillations when releasiing the controls.
+Adjust to remove oscillations when releasing the controls.
 
 ---
 
@@ -209,7 +208,7 @@ Configures how the motor moves when following autopilot commands or trim changes
 
 When the autopilot is engaged, the motor actively holds the controls at the commanded position. If the pilot physically pushes against the control with enough force, the autopilot should disengage.
 
-When the motor's measured external torque, autopilot is disengaged via ProSim and the control returns to center.
+When the motor's measured external torque exceeds the Moving Torque plus this override value, the autopilot is disengaged via ProSim and the control returns to center.
 
 **Low (1–10%):**
 - ✅ Very light touch disengages autopilot.
@@ -220,7 +219,7 @@ When the motor's measured external torque, autopilot is disengaged via ProSim an
 - ❌ The pilot must exert significant force before override triggers.
 - ❌ If set too high the pilot may not be able to overcome it at all.
 
-> **Tip:** Start around 25–25%. Increase gradually if false overrides occur during turbulence.
+> **Tip:** Start around 25–35%. Increase gradually if false overrides occur during turbulence.
 
 ---
 

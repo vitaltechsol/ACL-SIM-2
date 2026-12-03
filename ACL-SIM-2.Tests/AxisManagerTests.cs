@@ -29,7 +29,7 @@ public class AxisManagerTests : IDisposable
         var axis = new Axis("Pitch", settings);
         _vm = new AxisViewModel(axis);
         _manager = new AxisManager("Pitch", _vm, modbusClient: null, modbusLock: null,
-                                   proSimManager: null!, logger: null!);
+                                   proSimManager: null, logger: null);
     }
 
     public void Dispose()
@@ -47,14 +47,14 @@ public class AxisManagerTests : IDisposable
         var axis = new Axis("Roll", new AxisSettings());
         var vm = new AxisViewModel(axis);
         Assert.Throws<ArgumentNullException>(() =>
-            new AxisManager(null!, vm, null, null, null!, null!));
+            new AxisManager(null!, vm, null, null, null, null));
     }
 
     [Fact]
     public void Constructor_NullAxisViewModel_ThrowsArgumentNullException()
     {
         Assert.Throws<ArgumentNullException>(() =>
-            new AxisManager("Pitch", null!, null, null, null!, null!));
+            new AxisManager("Pitch", null!, null, null, null, null));
     }
 
     // ------------------------------------------------------------------
@@ -131,7 +131,7 @@ public class AxisManagerTests : IDisposable
     {
         var axis = new Axis("Rudder", new AxisSettings());
         var vm = new AxisViewModel(axis);
-        var mgr = new AxisManager("Rudder", vm, null, null, null!, null!);
+        var mgr = new AxisManager("Rudder", vm, null, null, null, null);
         mgr.Dispose();
         mgr.Dispose(); // second call must be safe
     }

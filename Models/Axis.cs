@@ -20,8 +20,8 @@ namespace ACL_SIM_2.Models
         public double MovingTorquePercentage { get; set; } = 20; // 0..100 (display value for UI slider)
         public double SelfCenteringSpeed { get; set; } = 50; // 1..100
         public double Dampening { get; set; } = 10; // 0..100
-        public double HydraulicOffTorquePercent { get; set; } = 50; // 0..100
-        public double AutopilotOverridePercent { get; set; } = 50; // 1..100 (only meaningful for pitch/roll)
+        public double HydraulicOffTorquePercent { get; set; } = 80; // 0..100
+        public double AutopilotOverridePercent { get; set; } = 5;  // 1..100 (only meaningful for pitch/roll)
 
         // Advanced motion tweak settings - used by Axis
         //

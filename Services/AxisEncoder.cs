@@ -32,12 +32,6 @@ namespace ACL_SIM_2.Services
 
 
         /// <summary>
-        /// Raised when a new encoder value is read (may be raised on background thread).
-        /// </summary>
-        public event Action<int>? CommandValueUpdated;
-
-
-        /// <summary>
         /// Raised when connection state changes. Argument is true when connected.
         /// </summary>
         public event Action<bool>? ConnectionChanged;

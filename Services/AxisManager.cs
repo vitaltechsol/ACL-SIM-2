@@ -99,7 +99,7 @@ namespace ACL_SIM_2.Services
             set => Interlocked.Exchange(ref _latestAutopilotTargetBits, BitConverter.DoubleToInt64Bits(value));
         }
 
-        public AxisManager(string name, AxisViewModel axisVm, ModbusClient modbusClient, object? modbusLock, IAircraftManager proSimManager, IAppLogger logger, AxisEncoder? axisEncoder = null)
+        public AxisManager(string name, AxisViewModel axisVm, ModbusClient? modbusClient, object? modbusLock, IAircraftManager? proSimManager, IAppLogger? logger, AxisEncoder? axisEncoder = null)
         {
             _name = name ?? throw new ArgumentNullException(nameof(name));
             _axisVm = axisVm ?? throw new ArgumentNullException(nameof(axisVm));
@@ -755,7 +755,7 @@ namespace ACL_SIM_2.Services
             if (!_isDisposed && _centeringPerformed)
             {
                 var centerOffset = _axisVm.Underlying.EncoderCenterOffset;
-                _logger.Log($"[{_name}] Stopping and returning to center");
+                _logger?.Log($"[{_name}] Stopping and returning to center");
 
                 try
                 {
@@ -767,7 +767,7 @@ namespace ACL_SIM_2.Services
                 }
                 catch
                 {
-                    _logger.Log($"[{_name}] Forced return to center failed");
+                    _logger?.Log($"[{_name}] Forced return to center failed");
                 }
                 finally
                 {

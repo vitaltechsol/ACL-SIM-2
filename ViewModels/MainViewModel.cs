@@ -16,7 +16,7 @@ namespace ACL_SIM_2.ViewModels
     {
         private Services.AxisModbusRegistry? _modbusRegistry;
         private readonly Dictionary<string, Services.AxisEncoder> _axisEncoders = new Dictionary<string, Services.AxisEncoder>();
-        private readonly IAircraftManager? _proSimManager;
+        private readonly IAircraftManager _proSimManager;
         private readonly IAppLogger _appLogger;
         private readonly Dictionary<string, Services.AxisManager?> _axisManagers = new Dictionary<string, Services.AxisManager?>();
         private readonly Dictionary<string, AxisViewModel> _axes = new Dictionary<string, AxisViewModel>();
@@ -428,7 +428,7 @@ namespace ACL_SIM_2.ViewModels
             // Send initial centering speed and dampening values to all enabled axes
             foreach (var axisName in AxisNames)
             {
-                if (_axisManagers.TryGetValue(axisName, out var mgr) && _axisSettings.TryGetValue(axisName, out var s))
+                if (_axisManagers.TryGetValue(axisName, out var mgr) && mgr != null && _axisSettings.TryGetValue(axisName, out var s))
                 {
                     mgr.SendCenteringSpeed(AxisSettings.ConvertCenteringSpeedToActual(s.SelfCenteringSpeed));
                     mgr.SendDampening(AxisSettings.ConvertDampeningToActual(s.Dampening));

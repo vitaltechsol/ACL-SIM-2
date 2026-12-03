@@ -76,9 +76,6 @@ namespace ACL_SIM_2.Services
 
         // Acceleration ramp state
         private long _moveStartTick = 0;
-        private AccelMode _lastConfiguredAccelMode = AccelMode.None;
-        private int _lastConfiguredAccelParam1 = 0;
-        private int _lastConfiguredAccelParam2 = 0;
 
         // Stall / timeout detection
         private double _prevMoveEncoder = double.NaN;
@@ -378,28 +375,6 @@ namespace ACL_SIM_2.Services
         }
 
         /// <summary>
-        /// Convert absolute encoder position to percentage (-100 to +100).
-        /// </summary>
-        private double EncoderPositionToPercent(double encoderPosition)
-        {
-            // Relative position: 0 at center
-            var relativePos = encoderPosition - _axis.EncoderCenterOffset;
-
-            if (relativePos >= 0)
-            {
-                var range = Math.Max(1e-6, _axis.Settings.FullRightPosition);
-                var normalized = Math.Min(1.0, relativePos / range);
-                return normalized * 100.0;
-            }
-            else
-            {
-                var range = Math.Max(1e-6, Math.Abs(_axis.Settings.FullLeftPosition));
-                var normalized = Math.Min(1.0, Math.Abs(relativePos) / range);
-                return -normalized * 100.0;
-            }
-        }
-
-        /// <summary>
         /// Reset motion control state. Clears the current target and ramp timer.
         /// </summary>
         public void Reset()
@@ -408,9 +383,6 @@ namespace ACL_SIM_2.Services
             _prevMoveEncoder = double.NaN;
             _stallCount = 0;
             _prevDeltaSign = 0;
-            _lastConfiguredAccelMode = AccelMode.None;
-            _lastConfiguredAccelParam1 = 0;
-            _lastConfiguredAccelParam2 = 0;
 
             lock (_targetLock)
             {

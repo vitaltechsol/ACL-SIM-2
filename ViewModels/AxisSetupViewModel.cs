@@ -36,7 +36,6 @@ namespace ACL_SIM_2.ViewModels
         private AxisSettings _savedSettingsSnapshot = new AxisSettings();
         private DispatcherTimer? _proSimTimer;
         private EventHandler? _proSimTimerTickHandler;
-        private double _lastProSimRaw = double.NaN;
         private PropertyChangedEventHandler? _axisVmPropertyChangedHandler;
 
         public AxisSetupViewModel(AxisViewModel axisVm, AxisManager? axisManager = null, Func<double>? getProSimValue = null, IAircraftManager? proSimManager = null)
