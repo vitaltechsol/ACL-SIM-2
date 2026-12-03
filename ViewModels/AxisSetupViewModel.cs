@@ -669,6 +669,8 @@ namespace ACL_SIM_2.ViewModels
                 Settings.DriverId = loaded.DriverId;
                 Settings.AirspeedAdditionalTorquePercent = Math.Max(1.0, Math.Min(50.0, loaded.AirspeedAdditionalTorquePercent));
                 Settings.StallAdditionalTorquePercent = loaded.StallAdditionalTorquePercent;
+                Settings.CenteringGain = loaded.CenteringGain;
+                Settings.CenteringGainReversedMotor = loaded.CenteringGainReversedMotor;
 
                 OnPropertyChanged(string.Empty);
             }
@@ -919,7 +921,15 @@ namespace ACL_SIM_2.ViewModels
 
         private void RestoreSavedSettingsSnapshot()
         {
+            // The centering gain is learned (and saved to disk) by Center Controls, not edited in this window:
+            // keep the current value instead of reverting it to what it was when the window opened.
+            var centeringGain = Settings.CenteringGain;
+            var centeringGainReversed = Settings.CenteringGainReversedMotor;
+
             Settings.CopyFrom(_savedSettingsSnapshot);
+
+            Settings.CenteringGain = centeringGain;
+            Settings.CenteringGainReversedMotor = centeringGainReversed;
 
             OnPropertyChanged(string.Empty);
 

@@ -175,6 +175,64 @@ namespace ACL_SIM_2.Services
             ServoMoveTo(_axis.Settings.ReversedMotor ? -encoderUnits : encoderUnits, rpm);
         }
 
+        /// <inheritdoc />
+        public IDisposable UseAccelRamp(int rampMs)
+        {
+            if (!IsAvailable) return NoOpDisposable.Instance;
+
+            ushort previousMode, previousTime;
+            try
+            {
+                previousMode = ReadPn(Pn109);
+                previousTime = ReadPn(Pn110);
+            }
+            catch (Exception ex)
+            {
+                _logger?.Log($"[{_axis.Name}] Could not read drive accel filter (Pn109/Pn110): {ex.Message}");
+                return NoOpDisposable.Instance;
+            }
+
+            void Restore()
+            {
+                try
+                {
+                    WritePn(Pn110, previousTime);
+                    WritePn(Pn109, previousMode);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.Log($"[{_axis.Name}] Could not restore drive accel filter (Pn109={previousMode}, Pn110={previousTime}): {ex.Message}");
+                }
+            }
+
+            try
+            {
+                WritePn(Pn110, Clamp(rampMs, 5, 500));
+                WritePn(Pn109, (int)AccelMode.Linear);
+            }
+            catch (Exception ex)
+            {
+                _logger?.Log($"[{_axis.Name}] Could not enable drive accel filter: {ex.Message}");
+                Restore();
+                return NoOpDisposable.Instance;
+            }
+
+            return new ActionDisposable(Restore);
+        }
+
+        private sealed class NoOpDisposable : IDisposable
+        {
+            public static readonly NoOpDisposable Instance = new();
+            public void Dispose() { }
+        }
+
+        private sealed class ActionDisposable : IDisposable
+        {
+            private Action? _action;
+            public ActionDisposable(Action action) => _action = action;
+            public void Dispose() => Interlocked.Exchange(ref _action, null)?.Invoke();
+        }
+
         /// <summary>
         /// Fresh position from the drive; falls back to the cached poll value (deviation assumed 0)
         /// when no encoder is attached or the read fails.
@@ -449,53 +507,6 @@ namespace ACL_SIM_2.Services
             }
         }
 
-        /// <summary>
-        /// Move the axis by a specified number of encoder units relative to its current position.
-        /// Unlike <see cref="GoToPosition"/>, this does not depend on <c>EncoderCenterOffset</c>
-        /// or the calibrated <c>FullLeftPosition</c>/<c>FullRightPosition</c> range, making it
-        /// suitable for the initial centering phase before those values are known.
-        /// Positive values increase the raw encoder reading; negative values decrease it.
-        /// The <c>ReversedMotor</c> setting is applied internally.
-        /// </summary>
-        /// <param name="encoderUnits">Signed number of encoder units to move.</param>
-        public void MoveByUnits(int encoderUnits)
-        {
-            if (encoderUnits == 0) return;
-
-            if (_modbusClient == null)
-            {
-                _logger?.Log($"[{_axis.Name}] MoveByUnits: ModbusClient is null");
-                return;
-            }
-
-            if (!_modbusClient.Connected)
-            {
-                _logger?.Log($"[{_axis.Name}] MoveByUnits: ModbusClient not connected");
-                return;
-            }
-
-            if (!ValidateMotorSettings()) return;
-
-            Stop();
-            EnsureServoInitialized();
-
-            var pulses = encoderUnits;
-            if (_axis.Settings.ReversedMotor)
-                pulses = -pulses;
-
-            var requestedRpm = _axis.Settings.MotorSpeedRpm;
-
-            Debug.WriteLine($"[{_axis.Name}] MoveByUnits: {encoderUnits} enc → {pulses} pulses @ {requestedRpm} RPM");
-
-            try
-            {
-                ServoMoveTo(pulses, requestedRpm);
-            }
-            catch (Exception ex)
-            {
-                _logger?.Log($"[{_axis.Name}] MoveByUnits error: {ex.Message}");
-            }
-        }
 
         /// <summary>
         /// Validates motor settings before attempting control.

@@ -1,3 +1,5 @@
+using System;
+
 namespace ACL_SIM_2.Services
 {
     /// <summary>
@@ -33,5 +35,12 @@ namespace ACL_SIM_2.Services
 
         /// <summary>Stops any in-flight move.</summary>
         void Stop();
+
+        /// <summary>
+        /// Turns on the drive's own linear acceleration/deceleration filter (AASD Pn109 = 1, Pn110 = ramp time) so a
+        /// single move starts and stops gently instead of jumping straight to its speed. Disposing the result puts
+        /// the previous drive setting back. Returns a handle that does nothing when the drive cannot be configured.
+        /// </summary>
+        IDisposable UseAccelRamp(int rampMs);
     }
 }

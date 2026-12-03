@@ -231,8 +231,8 @@ namespace ACL_SIM_2.Services
                 // Update the underlying axis model
                 _axisVm.Underlying.HydraulicsOn = hydraulicsAvailable;
 
-                // Notify the ViewModel to update UI bindings
-                System.Windows.Application.Current?.Dispatcher.Invoke(() =>
+                // Notify the ViewModel to update UI bindings (BeginInvoke: never block the ProSim SDK thread on the UI)
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
                 {
                     _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.HydraulicsOn));
                 });
@@ -298,8 +298,8 @@ namespace ACL_SIM_2.Services
                     StartReturnToCenter(fromOverride: false);
                 }
 
-                // Notify the ViewModel to update UI bindings
-                System.Windows.Application.Current?.Dispatcher.Invoke(() =>
+                // Notify the ViewModel to update UI bindings (BeginInvoke: never block the ProSim SDK thread on the UI)
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
                 {
                     _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.AutopilotOn));
                     _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.MotorIsMoving));
@@ -1113,6 +1113,9 @@ namespace ACL_SIM_2.Services
         /// </summary>
         public AxisMovement Movement => _axisMovement;
 
+        /// <summary>True when the motor driver is connected and has answered at least one register read.</summary>
+        public bool IsServoReady => _axisEncoder != null && _axisEncoder.HasResponded && _axisMovement.IsAvailable;
+
         /// <summary>
         /// Sends a centering speed value to the motor via Modbus register 51.
         /// </summary>
@@ -1136,309 +1139,70 @@ namespace ACL_SIM_2.Services
         }
 
         /// <summary>
-        /// Centers the axis to ProSim position 512 using closed-loop feedback.
-        /// Uses <see cref="AxisMovement.MoveByUnits"/> to move in raw encoder units,
-        /// avoiding any dependency on <c>EncoderCenterOffset</c> or the calibrated
-        /// <c>FullLeft/FullRight</c> range (which are not yet known at centering time).
-        /// After the first measured move, the encoder-to-ProSim gain is computed
-        /// adaptively so subsequent moves converge quickly without overshooting.
-        /// Once within tolerance the motor is stopped and a 2-second averaging window
-        /// determines the final <c>EncoderCenterOffset</c>.
+        /// Centers the axis so ProSim reads it at 512 (Center Controls), using <see cref="CenteringController"/>:
+        /// smooth approach, a slow two-direction sweep through center with a line fit (cancels ProSim lag and
+        /// backlash), then park at the computed center. The learned encoder-per-ProSim gain is saved so the next
+        /// centering skips the direction probe.
         /// </summary>
         /// <param name="getProSimValue">Function to get the current ProSim axis value (0-1024 range, 512 = center)</param>
         /// <param name="log">Action to log status messages</param>
         /// <param name="cancellationToken">Token to cancel centering early</param>
-        /// <returns>Task that completes when centering is done, cancelled, or fails</returns>
-        public async Task CenterToProSimPositionAsync(Func<double> getProSimValue, Action<string> log, CancellationToken cancellationToken = default)
+        /// <returns>True when a center was found and applied; false when centering failed or was cancelled.</returns>
+        public async Task<bool> CenterToProSimPositionAsync(Func<double> getProSimValue, Action<string> log, CancellationToken cancellationToken = default)
         {
-            const double TARGET_CENTER = 512.0;      // Center target in {roSim units (0-1024 scale). Coarse tolerance gets us into the right neighborhood for gain calculation, fine tolerance is the final target for stopping and averaging.
-            const double COARSE_TOLERANCE = 15.0;    // Enter fine-centering phase
-            const double FINE_TOLERANCE = 2.0;       // Final accuracy target (ProSim units, averaged)
-            const int MAX_ITERATIONS = 200;
-            const int SETTLE_MS = 100;
-            const int MAX_FINE_ADJUSTMENTS = 10;     // Max correction cycles in fine phase
-
-            // Per-read averaging to smooth 
-            const int SAMPLES_PER_READ = 3;
-            const int SAMPLE_INTERVAL_MS = 25;
-
-            // Final averaging constants
-            const int AVERAGING_DURATION_MS = 1000; // How long to check final position stability before settling on center offset
-            const int AVERAGING_SAMPLE_INTERVAL_MS = 50; // how often to sample ProSim and encoder during the final averaging window
-
-            // Movement limits (encoder units)
-            const int MAX_MOVE_UNITS = 600;
-            const int MIN_MOVE_UNITS = 15;
-            const int PROBE_UNITS = 80;
-            const double PROSIM_PEGGED_THRESHOLD = 20.0; // ProSim is clamped at rail if within this distance from 0 or 1024
-
             if (_isDisposed)
             {
                 log($"[{_name}] ERROR: AxisManager is disposed");
-                return;
+                return false;
             }
 
-            log($"[{_name}] Centering started - EncoderCenterOffset = {_axisVm.Underlying.EncoderCenterOffset:F2}");
-
-            // Helper: read averaged ProSim value to reduce noise impact
-            async Task<double> ReadAveragedProSimAsync()
-            {
-                double sum = 0;
-                for (int i = 0; i < SAMPLES_PER_READ; i++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    sum += getProSimValue();
-                    if (i < SAMPLES_PER_READ - 1)
-                        await Task.Delay(SAMPLE_INTERVAL_MS, cancellationToken);
-                }
-                return sum / SAMPLES_PER_READ;
-            }
-
-            // Helper: average ProSim and encoder over 2 seconds
-            async Task<(double avgProSim, double avgEncoder)> AverageOverWindowAsync()
-            {
-                int sampleCount = AVERAGING_DURATION_MS / AVERAGING_SAMPLE_INTERVAL_MS;
-                double proSimSum = 0;
-                double encoderSum = 0;
-
-                for (int s = 0; s < sampleCount; s++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    proSimSum += getProSimValue();
-                    encoderSum += _axisVm.EncoderPosition;
-                    await Task.Delay(AVERAGING_SAMPLE_INTERVAL_MS, cancellationToken);
-                }
-
-                return (proSimSum / sampleCount, encoderSum / sampleCount);
-            }
-
-            // Signed gain: encoder units to move per ProSim unit of desired change.
             var settings = _axisVm.Underlying.Settings;
-            double totalEncoderRange = Math.Abs(settings.FullRightPosition) + Math.Abs(settings.FullLeftPosition);
-            double gain = totalEncoderRange / 1024.0; // magnitude only sign unknown
-            bool gainSignKnown = false;
-            int probeDirection = 1;
-            int noMotionCount = 0;
-            int pegEscapeCount = 0;
-            /// <summary>
-            /// Minimum observed encoder movement required to treat a commanded centering move as real motion.
-            /// Smaller changes are considered noise or insufficient movement.
-            /// </summary>
-            const double MIN_VALID_ENCODER_DELTA = 5.0;
-
-            log($"[{_name}] Initial gain magnitude: {gain:F2} enc/ProSim (sign TBD)");
+            var magnitude = CenteringController.EstimateGainMagnitude(settings);
+            var savedGain = CenteringController.UsableSavedGain(settings, magnitude);
+            log($"[{_name}] Centering started - EncoderCenterOffset = {_axisVm.Underlying.EncoderCenterOffset:F2}" +
+                (savedGain != 0 ? $", saved gain {savedGain:F3}" : settings.CenteringGain != 0 ? ", saved gain ignored (Motor Reversed changed or out of range)" : ""));
 
             var isPitch = string.Equals(_name, "Pitch", StringComparison.OrdinalIgnoreCase);
-            var configuredCenteringSpeed = AxisSettings.ConvertCenteringSpeedToActual(_axisVm.Underlying.Settings.SelfCenteringSpeed);
+            var configuredCenteringSpeed = AxisSettings.ConvertCenteringSpeedToActual(settings.SelfCenteringSpeed);
             _isCenteringActive = true;
             if (isPitch)
             {
                 SendCenteringSpeed(configuredCenteringSpeed);
             }
 
+            var stopwatch = Stopwatch.StartNew();
             try
             {
-                // Read initial state
-                double currentProSim = await ReadAveragedProSimAsync();
+                var options = CenteringOptions.ForAxis(settings);
+                log($"[{_name}] Approach cruise speed {options.ApproachMaxRpm} RPM (Motor Max Speed)");
+                var controller = new CenteringController(_axisMovement, getProSimValue, options, log: m => log($"[{_name}] {m}"));
+                // Run entirely on the thread pool: every step does blocking Modbus I/O (and sleeps), which must not
+                // run on the UI thread.
+                var result = await Task.Run(() => controller.RunAsync(magnitude, savedGain, cancellationToken));
 
-                for (int iteration = 0; iteration < MAX_ITERATIONS; iteration++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    double error = currentProSim - TARGET_CENTER;
-                    double errorMag = Math.Abs(error);
-                    double currentEncoder = _axisVm.EncoderPosition;
+                log($"[{_name}] Centering {result.Outcome} in {stopwatch.ElapsedMilliseconds} ms: center={result.CenterEncoder:F1}, " +
+                    $"ProSim={result.FinalProSim:F1}, gain={result.Gain:F3}, moves={result.Moves} ({result.Detail})");
 
-                    log($"[{_name}] Iter {iteration + 1}: ProSim={currentProSim:F1}, Error={error:F1}, Enc={currentEncoder:F0}");
+                if (!result.Succeeded)
+                    return false;
 
-                    // Within coarse tolerance
-                    if (errorMag <= COARSE_TOLERANCE)
-                    {
-                        log($"[{_name}] Within coarse tolerance ({COARSE_TOLERANCE}), entering fine-centering phase...");
+                var center = result.CenterEncoder;
+                _trimBaseCenterOffset = center;
+                _centeringPerformed = true;
+                _axisVm.Underlying.EncoderCenterOffsetAtHome = center;
+                ApplyRuntimeCenterOffset(center);
 
-                        for (int fineIter = 0; fineIter < MAX_FINE_ADJUSTMENTS; fineIter++)
-                        {
-                            // Stop motor and let it settle
-                            _axisMovement.Stop();
-                            await Task.Delay(SETTLE_MS, cancellationToken);
+                SaveCenteringGain(result.Gain, log);
 
-                            // Average ProSim and encoder over 2 seconds
-                            var (avgProSim, avgEncoder) = await AverageOverWindowAsync();
-                            double avgError = avgProSim - TARGET_CENTER;
+                if (_lastRawTrimValue != 0.0)
+                    ScheduleTrimMove(ScaleTrimToPercent(_lastRawTrimValue));
 
-                            log($"[{_name}] Fine iter {fineIter + 1}: Avg ProSim={avgProSim:F1}, Avg Error={avgError:F1}, Avg Enc={avgEncoder:F2}");
-
-                            // Check if averaged position is within fine tolerance
-                            if (Math.Abs(avgError) <= FINE_TOLERANCE)
-                            {
-                                _trimBaseCenterOffset = avgEncoder;
-                                _centeringPerformed = true;
-                                _axisVm.Underlying.EncoderCenterOffsetAtHome = avgEncoder;
-                                ApplyRuntimeCenterOffset(avgEncoder);
-                                log($"[{_name}] Centered successfully (\u00b1{FINE_TOLERANCE}). Avg ProSim={avgProSim:F1}, Encoder center offset set to {avgEncoder:F2}");
-                                if (_lastRawTrimValue != 0.0)
-                                    ScheduleTrimMove(ScaleTrimToPercent(_lastRawTrimValue));
-                                return;
-                            }
-
-                            // Averaged error still too large - make a small correction
-                            // Use calibrated gain; if gain isn't calibrated yet, use magnitude with sign guess
-                            double correction = gain * (-avgError);
-                            int correctionUnits = (int)Math.Round(correction * 0.5); // Conservative 50% of estimated
-                            if (Math.Abs(correctionUnits) < 5)
-                                correctionUnits = correctionUnits >= 0 ? 5 : -5;
-                            correctionUnits = Math.Max(-200, Math.Min(200, correctionUnits));
-
-                            log($"[{_name}] Fine correction: {correctionUnits} encoder units (avg error={avgError:F1})");
-
-                            double preCorrEncoder = _axisVm.EncoderPosition;
-                            _axisMovement.MoveByUnits(correctionUnits);
-                            await Task.Delay(SETTLE_MS, cancellationToken);
-
-                            // Update gain from the correction move if possible
-                            double postCorrProSim = await ReadAveragedProSimAsync();
-                            double postCorrEncoder = _axisVm.EncoderPosition;
-                            double corrEncDelta = postCorrEncoder - preCorrEncoder;
-                            double corrProSimDelta = postCorrProSim - avgProSim;
-
-                            if (Math.Abs(corrProSimDelta) > 1.0 && Math.Abs(corrEncDelta) > 3.0)
-                            {
-                                gain = corrEncDelta / corrProSimDelta;
-                                gainSignKnown = true;
-                            }
-                        }
-
-                        // Max fine adjustments exhausted, accept last average
-                        log($"[{_name}] Fine-centering: max adjustments reached, accepting current position");
-                        _axisMovement.Stop();
-                        await Task.Delay(300, cancellationToken);
-                        var (finalProSim, finalEncoder) = await AverageOverWindowAsync();
-                        _trimBaseCenterOffset = finalEncoder;
-                        _centeringPerformed = true;
-                        _axisVm.Underlying.EncoderCenterOffsetAtHome = finalEncoder;
-                        ApplyRuntimeCenterOffset(finalEncoder);
-                        log($"[{_name}] Centered (best effort). Avg ProSim={finalProSim:F1}, Encoder center offset set to {finalEncoder:F2}");
-                        if (_lastRawTrimValue != 0.0)
-                            ScheduleTrimMove(ScaleTrimToPercent(_lastRawTrimValue));
-                        return;
-                    }
-
-                    // --- Coarse approach phase (unchanged) ---
-
-                    double desiredProSimChange = -error;
-
-                    int moveUnits;
-
-                    if (!gainSignKnown)
-                    {
-                        int probeMagnitude = Math.Min(MAX_MOVE_UNITS, PROBE_UNITS * Math.Max(1, Math.Max(noMotionCount + 1, pegEscapeCount + 1)));
-                        moveUnits = probeDirection * probeMagnitude;
-                        log($"[{_name}] Probe move: {moveUnits} encoder units (gain sign unknown)");
-                    }
-                    else
-                    {
-                        double estimatedMove = gain * desiredProSimChange;
-
-                        double fraction;
-                        if (errorMag > 200) fraction = 0.5;
-                        else if (errorMag > 100) fraction = 0.4;
-                        else if (errorMag > 50) fraction = 0.35;
-                        else fraction = 0.3;
-
-                        moveUnits = (int)Math.Round(estimatedMove * fraction);
-
-                        if (Math.Abs(moveUnits) < MIN_MOVE_UNITS)
-                            moveUnits = moveUnits >= 0 ? MIN_MOVE_UNITS : -MIN_MOVE_UNITS;
-                        moveUnits = Math.Max(-MAX_MOVE_UNITS, Math.Min(MAX_MOVE_UNITS, moveUnits));
-                    }
-
-                    double preMoveEncoder = _axisVm.EncoderPosition;
-                    double preMoveProSim = currentProSim;
-
-                    log($"[{_name}] Moving {moveUnits} encoder units");
-                    _axisMovement.MoveByUnits(moveUnits);
-                    await Task.Delay(SETTLE_MS, cancellationToken);
-
-                    currentProSim = await ReadAveragedProSimAsync();
-                    double postMoveEncoder = _axisVm.EncoderPosition;
-
-                    double actualEncoderDelta = postMoveEncoder - preMoveEncoder;
-                    double actualProSimDelta = currentProSim - preMoveProSim;
-
-                    log($"[{_name}] Result ΔEnc={actualEncoderDelta:F0}, ΔProSim={actualProSimDelta:F1}");
-
-                    if (Math.Abs(actualEncoderDelta) <= MIN_VALID_ENCODER_DELTA)
-                    {
-                        noMotionCount++;
-                        _axisMovement.Stop();
-
-                        if (gainSignKnown)
-                        {
-                            log($"[{_name}] No encoder movement detected; discarding learned gain and retrying probe");
-                            gainSignKnown = false;
-                            probeDirection = gain < 0 ? -1 : 1;
-                        }
-                        else
-                        {
-                            probeDirection = -probeDirection;
-                            gain = probeDirection < 0 ? -Math.Abs(gain) : Math.Abs(gain);
-                            pegEscapeCount = 0;
-                            log($"[{_name}] Probe inconclusive (no encoder movement), retrying with opposite sign: {gain:F2}");
-                        }
-
-                        continue;
-                    }
-
-                    noMotionCount = 0;
-
-                    if (Math.Abs(actualProSimDelta) > 2.0 && Math.Abs(actualEncoderDelta) > MIN_VALID_ENCODER_DELTA)
-                    {
-                        gain = actualEncoderDelta / actualProSimDelta;
-                        gainSignKnown = true;
-                        pegEscapeCount = 0;
-                        probeDirection = gain < 0 ? -1 : 1;
-                        log($"[{_name}] Gain updated: {gain:F2} enc/ProSim");
-                    }
-                    else if (!gainSignKnown && Math.Abs(actualProSimDelta) > 0.5)
-                    {
-                        if (actualProSimDelta < 0)
-                            gain = -Math.Abs(gain);
-                        gainSignKnown = true;
-                        pegEscapeCount = 0;
-                        probeDirection = gain < 0 ? -1 : 1;
-                        log($"[{_name}] Gain sign determined: {gain:F2} enc/ProSim");
-                    }
-                    else if (!gainSignKnown)
-                    {
-                        bool proSimPegged = currentProSim < PROSIM_PEGGED_THRESHOLD || currentProSim > (1024.0 - PROSIM_PEGGED_THRESHOLD);
-                        if (proSimPegged)
-                        {
-                            // Encoder moved but ProSim is clamped at an extreme - axis is in the dead zone.
-                            // Keep going in the same direction; the noMotionCount path (physical-limit
-                            // detection) is the only correct trigger for a direction flip. A count-based
-                            // flip causes symmetric oscillation that never converges.
-                            pegEscapeCount++;
-                            log($"[{_name}] ProSim pegged at extreme ({currentProSim:F0}), continuing same direction (attempt {pegEscapeCount})");
-                        }
-                        else
-                        {
-                            pegEscapeCount = 0;
-                            gain = -Math.Abs(gain);
-                            probeDirection = gain < 0 ? -1 : 1;
-                            log($"[{_name}] Probe inconclusive, flipping sign: {gain:F2}");
-                        }
-                    }
-                }
-
-                log($"[{_name}] WARNING: Max iterations reached. Final position: {getProSimValue():F1}");
-            }
-            catch (OperationCanceledException)
-            {
-                _axisMovement.Stop();
-                log($"[{_name}] Centering cancelled");
+                return true;
             }
             catch (Exception ex)
             {
                 log($"[{_name}] Error: {ex.Message}");
+                return false;
             }
             finally
             {
@@ -1448,6 +1212,32 @@ namespace ACL_SIM_2.Services
                     var restoredSpeed = _axisVm.Underlying.HydraulicsOn ? configuredCenteringSpeed : 0;
                     SendCenteringSpeed(restoredSpeed);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Stores the learned centering gain in memory and in the axis settings file. Only the gain fields are
+        /// written to the file, so unsaved edits in an open Axis Setup window are not persisted by this.
+        /// </summary>
+        private void SaveCenteringGain(double gain, Action<string> log)
+        {
+            if (gain == 0 || double.IsNaN(gain) || double.IsInfinity(gain)) return;
+
+            var settings = _axisVm.Underlying.Settings;
+            settings.CenteringGain = gain;
+            settings.CenteringGainReversedMotor = settings.ReversedMotor;
+
+            try
+            {
+                var onDisk = SettingsService.LoadAxisSettings(_name);
+                if (onDisk == null) return;
+                onDisk.CenteringGain = gain;
+                onDisk.CenteringGainReversedMotor = settings.ReversedMotor;
+                SettingsService.SaveAxisSettings(_name, onDisk);
+            }
+            catch (Exception ex)
+            {
+                log($"[{_name}] Could not save centering gain: {ex.Message}");
             }
         }
 

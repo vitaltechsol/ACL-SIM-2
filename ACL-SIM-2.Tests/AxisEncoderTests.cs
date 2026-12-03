@@ -61,6 +61,14 @@ public class AxisEncoderTests : IDisposable
     }
 
     [Fact]
+    public async Task HasResponded_StaysFalse_WhenDriverNeverAnswers()
+    {
+        var enc = CreateEncoder();
+        await Task.Delay(300);
+        Assert.False(enc.HasResponded);
+    }
+
+    [Fact]
     public void IsConnected_WhenClientNotConnected_ReturnsFalse()
     {
         var enc = CreateEncoder();

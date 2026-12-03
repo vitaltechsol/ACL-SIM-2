@@ -47,6 +47,11 @@ namespace ACL_SIM_2.Services
         /// </summary>
         public event Action? FirstReadSucceeded;
 
+        private volatile bool _hasResponded;
+
+        /// <summary>True once at least one register read has succeeded (the motor driver is answering on RS485).</summary>
+        public bool HasResponded => _hasResponded;
+
         public AxisEncoder(ModbusClient modbusClient, string name, Func<bool> isReversedFunc, object modbusLock, int pollIntervalMs = 200)
         {
             _mbc = modbusClient ?? throw new ArgumentNullException(nameof(modbusClient));
@@ -120,6 +125,7 @@ namespace ACL_SIM_2.Services
                                     {
                                         _currentValue = absolutePosition;
                                     }
+                                    _hasResponded = true;
 
                                     try { ValueUpdated?.Invoke(absolutePosition); } catch { }
                                 }
@@ -166,6 +172,7 @@ namespace ACL_SIM_2.Services
 
                 if (success)
                 {
+                    _hasResponded = true;
                     try { FirstReadSucceeded?.Invoke(); } catch { }
                     return;
                 }

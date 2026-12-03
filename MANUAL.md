@@ -60,7 +60,7 @@ The main window shows a live dashboard for all four axes: **Pitch**, **Roll**, *
 | Element | Description |
 |---|---|
 | **Settings** | Opens the global settings window. |
-| **Center All** | Commands all enabled axes to find their physical center point simultaneously. The simulator is paused during centering. |
+| **Center All** | Commands all enabled axes to find their physical center point simultaneously. The simulator is paused during centering. Each axis moves smoothly toward center, then sweeps slowly through center once in each direction to find exactly where ProSim reads it as centered, and parks there. Keep hands off the controls while this runs (a few seconds). The first run on an axis also makes a small test move to learn its direction; this is remembered for later runs. |
 | **Connect / Disconnect** | Connects or disconnects from ProSim. |
 | **Enable checkbox** | Enables or disables an axis. Disabled axes send no motor commands. |
 | **Setup button** | Opens the Axis Setup window for that axis. |
@@ -83,7 +83,7 @@ Open by clicking **Settings** in the top-left of the main window.
 |---|---|---|
 | **ProSim IP** | `127.0.0.1` | IP address of the machine running ProSim-AR. Use `127.0.0.1` if on the same PC. |
 | **Auto connect to ProSim** | Off | When enabled, ACL-SIM automatically connects to ProSim when the application starts. Saves one manual click per session. |
-| **Auto center axis on startup** | Off | When enabled, *Center Controls* runs automatically after ProSim connects on startup. Useful for a fully automated startup routine. Requires hydraulics to be available and ProSim to be running. |
+| **Auto center axis on startup** | Off | When enabled, *Center Controls* runs automatically on startup as soon as ProSim is connected, every enabled axis's motor driver is responding, and ProSim has sent the axis positions (it waits up to 30 seconds, logging what it is waiting for, then centers the axes that are ready). Useful for a fully automated startup routine. Requires hydraulics to be available and ProSim to be running. |
 
 > **Tip – Auto Connect + Auto Center:** Enable both for a hands-off startup. The application will connect to ProSim and immediately center all axes without any interaction.
 
@@ -230,6 +230,8 @@ When the motor's measured external torque exceeds the Moving Torque plus this ov
 | 8 RPM | 1 – 50 RPM | Whole numbers only |
 
 The maximum RPM the servo motor uses when moving to an autopilot target or trim position. The software ramp accelerates from 1 RPM up to this value.
+
+**Center All** also uses this value as its top speed when the control starts far from center: each move toward center is a single motor command whose speed depends on the distance (5 RPM for short moves, up to this value for long ones). The final slow sweep through center is not affected.
 
 **Low (1–14 RPM):**
 - ✅ Smoother, slower movement

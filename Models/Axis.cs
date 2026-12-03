@@ -116,6 +116,15 @@ namespace ACL_SIM_2.Models
         public double AirspeedAdditionalTorquePercent { get; set; } = 10.0; // 1..50
         public double StallAdditionalTorquePercent { get; set; } = 30.0; // 30..120
 
+        /// <summary>
+        /// Learned by Center Controls: encoder units per ProSim axis unit (signed). 0 = not learned yet.
+        /// Lets the next centering skip the direction probe.
+        /// </summary>
+        public double CenteringGain { get; set; } = 0.0;
+
+        /// <summary>The <see cref="ReversedMotor"/> value when <see cref="CenteringGain"/> was learned; a change invalidates the gain.</summary>
+        public bool CenteringGainReversedMotor { get; set; } = false;
+
         public double ConvertTorqueDisplayToActual(double display)
         {
             const double TorqueDisplayMax = 100.0;
@@ -157,6 +166,8 @@ namespace ACL_SIM_2.Models
             DriverId = other.DriverId;
             AirspeedAdditionalTorquePercent = other.AirspeedAdditionalTorquePercent;
             StallAdditionalTorquePercent = other.StallAdditionalTorquePercent;
+            CenteringGain = other.CenteringGain;
+            CenteringGainReversedMotor = other.CenteringGainReversedMotor;
 
             return this;
         }

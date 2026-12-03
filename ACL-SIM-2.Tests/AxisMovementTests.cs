@@ -80,19 +80,22 @@ public class AxisMovementTests
     }
 
     [Fact]
-    public void MoveByUnits_Zero_IsNoOp()
+    public void MoveRelative_Zero_IsNoOp()
     {
         var log = new ListLogger();
-        new AxisMovement(MakeAxis(), null, logger: log).MoveByUnits(0);
+        new AxisMovement(MakeAxis(), null, logger: log).MoveRelative(0, 5);
         Assert.Empty(log.Lines);
     }
 
     [Fact]
-    public void MoveByUnits_NoClient_Logs()
+    public void MoveRelative_NoClient_Throws_SoCallersCanReportServoUnavailable()
+        => Assert.Throws<InvalidOperationException>(() => new AxisMovement(MakeAxis()).MoveRelative(100, 5));
+
+    [Fact]
+    public void IsAvailable_FalseWithoutClientOrEncoder()
     {
-        var log = new ListLogger();
-        new AxisMovement(MakeAxis(), null, logger: log).MoveByUnits(100);
-        Assert.Contains(log.Lines, l => l.Contains("null"));
+        Assert.False(new AxisMovement(MakeAxis()).IsAvailable);
+        Assert.False(new AxisMovement(MakeAxis(), new ModbusClient()).IsAvailable);
     }
 
     [Fact]

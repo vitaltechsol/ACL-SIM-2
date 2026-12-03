@@ -54,6 +54,14 @@ public class AxisEncoderModbusTests : IDisposable
     }
 
     [Fact]
+    public async Task HasResponded_BecomesTrue_OnceTheDriverAnswers()
+    {
+        for (var i = 0; i < 40 && !_encoder.HasResponded; i++)
+            await Task.Delay(50);
+        Assert.True(_encoder.HasResponded);
+    }
+
+    [Fact]
     public void ReadPositionDeviation_IsSignedSingleRegister()
     {
         _server.holdingRegisters[371 + 1] = -250;
