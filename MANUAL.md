@@ -164,6 +164,10 @@ Controls how much resistance the motor applies at rest, as a function of how far
 
 Between center and the limits, torque increases linearly from Min to Max proportional to how far the control is displaced.
 
+The torque is recalculated and sent to the motor after every encoder reading (about every 10 ms), and is only re-sent when the value changes. Changes to Min / Max Torque therefore take effect on the motor right away, even before you click Save (Save is still required to keep them).
+
+**While trimming** (Roll and Rudder), position-based torque stays active, measured from the new trimmed center, so the control resists being pushed away from the trim position. Close to the trim position (within 5% of travel), Min Torque is raised to 4× its value (never above Max Torque) so the motor has enough force to finish the trim move.
+
 > **Tip:** A typical realistic setup uses a Min around 5–15 and a Max around 25–50. The difference between Min and Max determines how much the feel changes across travel.
 
 ---
@@ -253,7 +257,9 @@ The maximum RPM the servo motor uses when moving to an autopilot target or trim 
 |---|---|
 | 20% | 0 – 100% |
 
-The torque sent to the motor while it is actively moving — during autopilot tracking, trim movement, centering, or a position test. This replaces the normal position-based torque (Min/Max Torque) for the duration of the movement.
+The torque sent to the motor while it is actively moving — during autopilot tracking, the return to center after the autopilot disengages, centering, or a position test. This replaces the normal position-based torque (Min/Max Torque) for the duration of the movement.
+
+Trim movement is the exception: it keeps the position-based torque (see [Section 8](#8-axis-setup--torque-settings)).
 
 **Low (0–15%):**
 - ❌ Movement will not be as smooth
@@ -439,7 +445,7 @@ An additional torque amount added on top of the normal position-based torque, sc
 
 The scaled addition is: `(IAS / 500) × AirspeedAdditionalTorquePercent` added to the current position torque.
 
-This torque is **only applied** during normal (non-moving, non-hydraulics-off) operation. It does not apply when the motor is moving for autopilot, trim, or during hydraulics-off.
+This torque is **only applied** together with the position-based torque. It does not apply while the motor is moving the column (autopilot, centering, position test) or during hydraulics-off.
 
 Updates are throttled to a maximum of once every 50 ms to avoid flooding the bus with rapid speed changes.
 

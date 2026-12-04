@@ -53,7 +53,12 @@ namespace ACL_SIM_2.Services
         private const int TRIM_MOVE_RPM = 8;
         private const int STALL_TORQUE_DURATION_MS = 2000;
 
-        private long _stallTorqueActiveUntil = 0;
+        // Torque pipeline. _torqueLock is the axis Modbus lock when there is one, so computing and writing torque is one
+        // step relative to every other torque update (an older value can never be written after a newer one), and the
+        // encoder thread, which already holds that lock, enters it again without waiting.
+        private readonly object _torqueLock;
+        private double _latestEncoderPosition = double.NaN; // latest raw reading from the encoder thread
+        private double _appliedTorqueDisplay = double.NaN;  // last torque decided (display scale), for the UI
 
         private const int AUTOPILOT_TORQUE_RAMP_MS = 2000; // Duration of the torque ramp when autopilot engages, in milliseconds
         private long _autopilotTorqueRampStartTick = 0;
@@ -117,13 +122,7 @@ namespace ACL_SIM_2.Services
             _proSimManager = proSimManager;
             _logger = logger;
             _trimBaseCenterOffset = _axisVm.Underlying.EncoderCenterOffset;
-
-            // Subscribe directly to encoder value updates
-            if (axisEncoder != null)
-            {
-                _axisEncoder = axisEncoder;
-                _axisEncoder.ValueUpdated += OnEncoderValueUpdated;
-            }
+            _torqueLock = modbusLock ?? new object();
 
             // Create torque control if ModbusClient is provided
             if (modbusClient != null && !string.IsNullOrWhiteSpace(axisVm.Underlying.Settings.RS485Ip))
@@ -136,7 +135,8 @@ namespace ACL_SIM_2.Services
                             enabled: axisVm.Enabled,
                             driverId: axisVm.Underlying.Settings.DriverId,
                             sharedClient: modbusClient,
-                            modbusLock: modbusLock
+                            modbusLock: modbusLock,
+                            logger: _logger
                         );
                     }
                 }
@@ -149,6 +149,15 @@ namespace ACL_SIM_2.Services
             // Create axis movement controller with ModbusClient, TorqueControl and shared lock for servo control
             _axisMovement = new AxisMovement(axisVm.Underlying, modbusClient, _torqueControl, modbusLock, _logger, axisEncoder);
             _returnController = new ReturnToCenterController(_axisMovement, new ReturnToCenterOptions { Rpm = RETURN_TO_CENTER_RPM });
+
+            // Torque is computed and written on the encoder thread right after each read (ReadHandler);
+            // the UI is updated separately (ValueUpdated), so a busy UI never delays the torque.
+            if (axisEncoder != null)
+            {
+                _axisEncoder = axisEncoder;
+                _axisEncoder.ReadHandler = OnEncoderRead;
+                _axisEncoder.ValueUpdated += OnEncoderValueUpdated;
+            }
 
             // Subscribe to encoder position changes
             _axisVm.PropertyChanged += OnAxisPropertyChanged;
@@ -183,16 +192,27 @@ namespace ACL_SIM_2.Services
 
         private void OnAxisPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(AxisViewModel.EncoderPosition))
+            // With an encoder, torque follows every reading on the encoder thread. Without one (position set from
+            // elsewhere), fall back to updating torque when the position property changes.
+            if (_axisEncoder == null && e.PropertyName == nameof(AxisViewModel.EncoderPosition))
             {
-                // Calculate and update torque asynchronously
                 _ = UpdateTorqueAsync();
             }
         }
 
         /// <summary>
-        /// Receives encoder value updates directly from <see cref="AxisEncoder.ValueUpdated"/>
-        /// and forwards to <see cref="UpdateEncoderPosition"/> on the UI thread.
+        /// Encoder thread, Modbus lock held, right after each read: compute the torque for this position and write it
+        /// (the write is skipped when the drive already has that value). This is the fast path that sets the feel.
+        /// </summary>
+        private void OnEncoderRead(int value)
+        {
+            Volatile.Write(ref _latestEncoderPosition, value);
+            ApplyTorque(value);
+        }
+
+        /// <summary>
+        /// Receives encoder value updates from <see cref="AxisEncoder.ValueUpdated"/> (outside the Modbus lock)
+        /// and forwards the position and the torque already applied to the UI thread.
         /// </summary>
         private void OnEncoderValueUpdated(int value)
         {
@@ -200,7 +220,12 @@ namespace ACL_SIM_2.Services
             {
                 System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    try { UpdateEncoderPosition(value); } catch { }
+                    try
+                    {
+                        UpdateEncoderPosition(value);
+                        PublishTorqueDisplay();
+                    }
+                    catch { }
                 }));
             }
             catch { }
@@ -342,7 +367,7 @@ namespace ACL_SIM_2.Services
             var isStalling = e.Value != 0;
             if (!isStalling) return;
 
-            Interlocked.Exchange(ref _stallTorqueActiveUntil, Environment.TickCount64 + STALL_TORQUE_DURATION_MS);
+            _axisVm.Underlying.ActivateStallTorque(Environment.TickCount64 + STALL_TORQUE_DURATION_MS);
             _ = UpdateTorqueAsync();
             _ = Task.Delay(STALL_TORQUE_DURATION_MS).ContinueWith(_ => UpdateTorqueAsync());
         }
@@ -870,205 +895,96 @@ namespace ACL_SIM_2.Services
         }
 
         /// <summary>
-        /// Calculates dynamic torque based on encoder position relative to center.
-        /// Torque increases as distance from center increases.
-        /// Min torque at center (0), max torque at either limit.
-        /// When MotorIsMoving (centering, position test, or autopilot), uses MovingTorqueDisplay for both directions.
-        /// When HydraulicsOn is false, uses HydraulicOffTorquePercent for both directions.
+        /// Decides the torque for <paramref name="encoderPosition"/> (one rule set, <see cref="Axis.ComputeTorque"/>)
+        /// and writes it to the drive. <see cref="AxisTorqueControl.SetTorqueBoth"/> skips the write when the drive
+        /// already holds the value. Runs under the Modbus lock: called directly by the encoder thread after every
+        /// read, and by <see cref="UpdateTorqueAsync"/> when the axis state changes between reads.
         /// </summary>
-        private async Task UpdateTorqueAsync()
+        private void ApplyTorque(double encoderPosition)
         {
-            if (_isDisposed || _torqueControl == null) return;
+            if (_isDisposed) return;
 
-            // If CalibrationMode is active, set torque to 0 for both directions
-            if (_axisVm.Underlying.CalibrationMode)
+            lock (_torqueLock)
             {
-                await Task.Run(() =>
+                var result = _axisVm.Underlying.ComputeTorque(encoderPosition, Environment.TickCount64);
+                var display = result.Mode == TorqueMode.Moving
+                    ? ApplyAutopilotTorqueRamp(result.DisplayPercent)
+                    : result.DisplayPercent;
+                Volatile.Write(ref _appliedTorqueDisplay, display);
+
+                if (_torqueControl == null) return;
+
+                // Same value in both registers: the drive applies the forward limit when pushed one way and the
+                // backward limit the other way, so the position-based resistance acts in both directions.
+                var registerValue = TorqueMath.ToRegisterValue(display);
+                try
                 {
-                    try
-                    {
-                        _torqueControl.SetTorqueBoth(0, 0);
-                        _axisVm.Underlying.AirspeedAdditionalTorqueAppliedPercent = 0.0;
-                        _axisVm.CurrentTorque = 0.0;
-                        System.Windows.Application.Current?.Dispatcher.Invoke(() =>
-                        {
-                            _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.AirspeedAdditionalTorqueAppliedPercent));
-                        });
-                    }
-                    catch
-                    {
-                        // Motor write failed, continue
-                    }
-                });
-
-                return;
-            }
-
-            // If MotorIsMoving (but NOT trimming), use fixed MovingTorque for both directions.
-            // While trimming, fall through to the dynamic position-based calculation below so
-            // that resistance is always relative to the trim-shifted center.
-            if (_axisVm.Underlying.MotorIsMoving && !_axisVm.Underlying.IsTrimming)
-            {
-                await Task.Run(() =>
+                    _torqueControl.SetTorqueBoth(registerValue, registerValue);
+                }
+                catch
                 {
-                    var settings = _axisVm.Underlying.Settings;
-
-                    // Convert MovingTorquePercentage (0-100) to actual motor torque (0-300)
-                    var targetTorqueDisplay = settings.MovingTorquePercentage;
-
-                    // If autopilot just engaged, ramp torque gradually from the pre-engagement
-                    // value to MovingTorquePercentage over AUTOPILOT_TORQUE_RAMP_MS.
-                    if (_axisVm.Underlying.AutopilotOn && _autopilotTorqueRampStartTick != 0)
-                    {
-                        var elapsed = Environment.TickCount64 - _autopilotTorqueRampStartTick;
-                        if (elapsed < AUTOPILOT_TORQUE_RAMP_MS)
-                        {
-                            var t = Math.Max(0.0, Math.Min(1.0, (double)elapsed / AUTOPILOT_TORQUE_RAMP_MS));
-                            targetTorqueDisplay = _autopilotTorqueRampFromTorque + t * (settings.MovingTorquePercentage - _autopilotTorqueRampFromTorque);
-                        }
-                    }
-
-                    var torqueActual = settings.ConvertTorqueDisplayToActual(targetTorqueDisplay);
-                    var torqueInt = (int)Math.Round(torqueActual);
-
-                    // Clamp to valid range (0-300)
-                    torqueInt = Math.Max(0, Math.Min(300, torqueInt));
-
-                    // Set same torque for both directions during motor movement
-                    try
-                    {
-                        _torqueControl.SetTorqueBoth(torqueInt, torqueInt);
-
-                        // Update ViewModel display value
-                        _axisVm.Underlying.AirspeedAdditionalTorqueAppliedPercent = 0.0;
-                        _axisVm.CurrentTorque = targetTorqueDisplay;
-                        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
-                        {
-                            _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.AirspeedAdditionalTorqueAppliedPercent));
-                        });
-                    }
-                    catch
-                    {
-                        // Motor write failed, continue
-                    }
-                });
-
-                return;
-            }
-
-            // If HydraulicsOn is false, use fixed HydraulicOffTorquePercent for both directions
-            if (!_axisVm.Underlying.HydraulicsOn)
-            {
-                await Task.Run(() =>
-                {
-                    var settings = _axisVm.Underlying.Settings;
-
-                    // Convert HydraulicOffTorquePercent (0-100) to actual motor torque (0-300)
-                    var torqueActual = settings.ConvertTorqueDisplayToActual(settings.HydraulicOffTorquePercent);
-                    var torqueInt = (int)Math.Round(torqueActual);
-
-                    // Clamp to valid range (0-300)
-                    torqueInt = Math.Max(0, Math.Min(300, torqueInt));
-
-                    // Set same torque for both directions when hydraulics are off
-                    try
-                    {
-                        _torqueControl.SetTorqueBoth(torqueInt, torqueInt);
-
-                        // Update ViewModel display value
-                        _axisVm.Underlying.AirspeedAdditionalTorqueAppliedPercent = 0.0;
-                        _axisVm.CurrentTorque = settings.HydraulicOffTorquePercent;
-                        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
-                        {
-                            _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.AirspeedAdditionalTorqueAppliedPercent));
-                        });
-                    }
-                    catch
-                    {
-                        // Motor write failed, continue
-                    }
-                });
-
-                return;
-            }
-
-            // Normal operation: calculate torque based on encoder position and settings
-            try
-            {
-                await Task.Run(() =>
-                {
-                    var settings = _axisVm.Underlying.Settings;
-                    var encoderPosition = _axisVm.EncoderPosition;
-
-                    // Relative position: 0 at center, negative=left, positive=right
-                    var relativePos = encoderPosition - _axisVm.Underlying.EncoderCenterOffset;
-
-                    // Calculate normalized distance based on direction
-                    double normalizedDistance;
-
-                    if (relativePos >= 0)
-                    {
-                        normalizedDistance = Math.Min(1.0, relativePos / Math.Max(1e-6, settings.FullRightPosition));
-                    }
-                    else
-                    {
-                        normalizedDistance = Math.Min(1.0, Math.Abs(relativePos) / Math.Max(1e-6, Math.Abs(settings.FullLeftPosition)));
-                    }
-
-                    // Get torque range from settings (display scale 0-100)
-                    var minTorqueDisplay = settings.MinTorquePercent;
-                    var maxTorqueDisplay = settings.MaxTorquePercent;
-
-                    // While trimming and deviation < 5% (axis is near the trim target, not being held),
-                    // double the minimum torque so the motor has enough force to complete the trim move.
-                    // If deviation >= 5% the pilot is holding the axis and normal torque should resist.
-                    if (_axisVm.Underlying.IsTrimming && normalizedDistance < 0.05)
-                        minTorqueDisplay = Math.Min(maxTorqueDisplay, minTorqueDisplay * 4.0);
-
-                    // Calculate display torque: min at center, max at limits (0-100 scale)
-                    var baseTorqueDisplay = minTorqueDisplay + (normalizedDistance * (maxTorqueDisplay - minTorqueDisplay));
-                    var airspeedAdditionalTorqueDisplay = _axisVm.Underlying.CalculateAirspeedAdditionalTorqueDisplayPercent();
-                    var stallAdditionalTorqueDisplay = Interlocked.Read(ref _stallTorqueActiveUntil) > Environment.TickCount64
-                        ? baseTorqueDisplay * (settings.StallAdditionalTorquePercent / 100.0)
-                        : 0.0;
-                    var targetTorqueDisplay = Math.Max(0.0, Math.Min(100.0, baseTorqueDisplay + airspeedAdditionalTorqueDisplay + stallAdditionalTorqueDisplay));
-
-                    // Update ViewModel with display value for UI
-                    _axisVm.Underlying.AirspeedAdditionalTorqueAppliedPercent = airspeedAdditionalTorqueDisplay;
-                    _axisVm.Underlying.TorqueTarget = settings.ConvertTorqueDisplayToActual(targetTorqueDisplay);
-                    _axisVm.CurrentTorque = targetTorqueDisplay;
-                    System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
-                    {
-                        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.AirspeedAdditionalTorqueAppliedPercent));
-                        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.Torque));
-                        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.TorqueNormalized));
-                    });
-
-                    // Convert to actual motor scale (0-300) and send to motor
-                    try
-                    {
-                        var targetTorqueActual = _axisVm.Underlying.TorqueTarget;
-                        var torqueInt = (int)Math.Round(targetTorqueActual);
-
-                        // Both registers must reflect the positional torque at all times.
-                        // The motor's self-centering force is applied in the direction OPPOSITE
-                        // to displacement: when at right, the motor pushes left (register 9);
-                        // when at left, the motor pushes right (register 8).  Using SetTorqueBoth ensures the full position-based
-                        // resistance is always active in both directions
-                        _torqueControl.SetTorqueBoth(torqueInt, torqueInt);
-                    }
-                    catch
-                    {
-                        // Motor write failed, continue
-                    }
-                });
-            }
-            catch
-            {
-                // Calculation failed, ignore
+                    // Write failed; the next encoder reading writes again.
+                }
             }
         }
 
+        /// <summary>
+        /// When the autopilot has just engaged, ramps the moving torque from the torque felt before engagement
+        /// to <paramref name="movingTorque"/> over AUTOPILOT_TORQUE_RAMP_MS.
+        /// </summary>
+        private double ApplyAutopilotTorqueRamp(double movingTorque)
+        {
+            var rampStart = _autopilotTorqueRampStartTick;
+            if (!_axisVm.Underlying.AutopilotOn || rampStart == 0) return movingTorque;
+
+            var elapsed = Environment.TickCount64 - rampStart;
+            if (elapsed >= AUTOPILOT_TORQUE_RAMP_MS) return movingTorque;
+
+            var t = Math.Max(0.0, (double)elapsed / AUTOPILOT_TORQUE_RAMP_MS);
+            return _autopilotTorqueRampFromTorque + t * (movingTorque - _autopilotTorqueRampFromTorque);
+        }
+
+        /// <summary>Latest raw encoder reading, or the view-model position before the first reading (or without an encoder).</summary>
+        private double LatestEncoderPosition
+        {
+            get
+            {
+                var position = Volatile.Read(ref _latestEncoderPosition);
+                return double.IsNaN(position) ? _axisVm.EncoderPosition : position;
+            }
+        }
+
+        /// <summary>UI thread: shows the torque last applied to the drive.</summary>
+        private void PublishTorqueDisplay()
+        {
+            var display = Volatile.Read(ref _appliedTorqueDisplay);
+            if (!double.IsNaN(display))
+                _axisVm.CurrentTorque = display; // raises PropertyChanged only when the value changed
+        }
+
+        /// <summary>
+        /// Re-applies torque right away after a state change (hydraulics, calibration, moving, trim, airspeed, stall)
+        /// instead of waiting for the next encoder reading, then refreshes the torque display on the UI thread.
+        /// </summary>
+        private Task UpdateTorqueAsync()
+        {
+            if (_isDisposed) return Task.CompletedTask;
+
+            return Task.Run(() =>
+            {
+                try { ApplyTorque(LatestEncoderPosition); } catch { }
+
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+                {
+                    _axisVm.Underlying.RecalculateTorqueTarget();
+                    PublishTorqueDisplay();
+                    _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.AirspeedAdditionalTorqueAppliedPercent));
+                    _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.Torque));
+                    _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.TorqueNormalized));
+                    _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.IsActive));
+                });
+            });
+        }
 
         public void ApplyMotionTuningPreview()
         {
@@ -1255,7 +1171,10 @@ namespace ACL_SIM_2.Services
             try
             {
                 if (_axisEncoder != null)
+                {
+                    _axisEncoder.ReadHandler = null;
                     _axisEncoder.ValueUpdated -= OnEncoderValueUpdated;
+                }
             }
             catch { }
 

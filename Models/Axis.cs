@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace ACL_SIM_2.Models
 {
@@ -193,7 +194,7 @@ namespace ACL_SIM_2.Models
 
         /// <summary>
         /// Indicates the motor is actively being moved (centering, position test, or autopilot movement).
-        /// When true, <see cref="AxisSettings.MovingTorquePercentage"/> is used for torque.
+        /// When true (and not trimming), <see cref="AxisSettings.MovingTorquePercentage"/> is used for torque.
         /// </summary>
         public bool MotorIsMoving { get; set; }
 
@@ -219,9 +220,13 @@ namespace ACL_SIM_2.Models
         /// </summary>
         public double EncoderCenterOffsetAtHome { get; set; } = 0.0;
 
+        private readonly bool _isPitch;
+        private long _stallTorqueActiveUntilTick;
+
         public Axis(string name, AxisSettings? settings = null)
         {
             Name = name;
+            _isPitch = string.Equals(name, "Pitch", StringComparison.OrdinalIgnoreCase);
             Settings = settings ?? new AxisSettings();
             HydraulicsOn = true; // Default to hydraulics on
 
@@ -232,29 +237,14 @@ namespace ACL_SIM_2.Models
 
         public double CalculateEncoderBaseTorqueDisplayPercent()
         {
-            // Relative position: 0 at center, negative=left, positive=right
-            var relativePos = EncoderPosition - EncoderCenterOffset;
-
-            // Direction-aware normalization using relative distances stored in settings
-            double magnitude;
-            if (relativePos >= 0)
-            {
-                magnitude = Math.Min(1.0, relativePos / Math.Max(1e-6, Settings.FullRightPosition));
-            }
-            else
-            {
-                magnitude = Math.Min(1.0, Math.Abs(relativePos) / Math.Max(1e-6, Math.Abs(Settings.FullLeftPosition)));
-            }
-
-            // Interpolate torque display between min and max display settings
-            var minDisp = Settings.MinTorquePercent;
-            var maxDisp = Settings.MaxTorquePercent;
-            return minDisp + (maxDisp - minDisp) * magnitude;
+            // Min Torque at center rising linearly to Max Torque at full travel (no trim assist, airspeed or stall).
+            var normalizedDistance = TorqueMath.NormalizedDistance(EncoderPosition - EncoderCenterOffset, Settings);
+            return Settings.MinTorquePercent + (Settings.MaxTorquePercent - Settings.MinTorquePercent) * normalizedDistance;
         }
 
         public double CalculateAirspeedAdditionalTorqueDisplayPercent()
         {
-            if (!string.Equals(Name, "Pitch", StringComparison.OrdinalIgnoreCase))
+            if (!_isPitch)
             {
                 return 0.0;
             }
@@ -264,45 +254,47 @@ namespace ACL_SIM_2.Models
             return (clampedSpeed / 500.0) * configuredAdditionalPercent;
         }
 
+        /// <summary>Positional torque (display scale 0..100) at the current encoder position, including trim assist, airspeed and stall.</summary>
         public double CalculateTotalEncoderTorqueDisplayPercent()
+            => TorqueMath.PositionalDisplayPercent(
+                EncoderPosition - EncoderCenterOffset, Settings, IsTrimming,
+                CalculateAirspeedAdditionalTorqueDisplayPercent(), IsStallTorqueActive(Environment.TickCount64));
+
+        /// <summary>Applies the stall torque boost (positional mode only) until <paramref name="untilTick"/> (Environment.TickCount64).</summary>
+        public void ActivateStallTorque(long untilTick) => Interlocked.Exchange(ref _stallTorqueActiveUntilTick, untilTick);
+
+        public bool IsStallTorqueActive(long nowTick) => Interlocked.Read(ref _stallTorqueActiveUntilTick) > nowTick;
+
+        /// <summary>
+        /// Decides the torque for <paramref name="encoderPosition"/> using the current axis state. This is the one place
+        /// the torque rules live: the display (<see cref="RecalculateTorqueTarget"/>) and the value AxisManager writes to
+        /// the drive both come from here. Allocation-free and safe to call from the encoder thread.
+        /// </summary>
+        public TorqueResult ComputeTorque(double encoderPosition, long nowTick)
         {
-            var baseDisplayTorque = CalculateEncoderBaseTorqueDisplayPercent();
-            var additionalDisplayTorque = CalculateAirspeedAdditionalTorqueDisplayPercent();
-            return Math.Max(0.0, Math.Min(100.0, baseDisplayTorque + additionalDisplayTorque));
+            var mode = TorqueMath.SelectMode(CalibrationMode, MotorIsMoving, IsTrimming, HydraulicsOn);
+            switch (mode)
+            {
+                case TorqueMode.Calibration:
+                    return new TorqueResult(mode, 0.0, 0.0);
+                case TorqueMode.Moving:
+                    return new TorqueResult(mode, Settings.MovingTorquePercentage, 0.0);
+                case TorqueMode.HydraulicsOff:
+                    return new TorqueResult(mode, Settings.HydraulicOffTorquePercent, 0.0);
+                default:
+                    var airspeed = CalculateAirspeedAdditionalTorqueDisplayPercent();
+                    var display = TorqueMath.PositionalDisplayPercent(
+                        encoderPosition - EncoderCenterOffset, Settings, IsTrimming, airspeed, IsStallTorqueActive(nowTick));
+                    return new TorqueResult(mode, display, airspeed);
+            }
         }
 
         // Update calculation of torque target based on encoder position and settings.
         public void RecalculateTorqueTarget()
         {
-            // If in calibration mode, set torque to 0 and ignore all other calculations
-            if (CalibrationMode)
-            {
-                AirspeedAdditionalTorqueAppliedPercent = 0.0;
-                TorqueTarget = 0.0;
-                return;
-            }
-
-            // If MotorIsMoving or IsTrimming, use MovingTorquePercentage
-            if (MotorIsMoving || IsTrimming)
-            {
-                AirspeedAdditionalTorqueAppliedPercent = 0.0;
-                TorqueTarget = Settings.ConvertTorqueDisplayToActual(Settings.MovingTorquePercentage);
-                return;
-            }
-
-            // If hydraulics are off, use specified hydraulic off torque (fixed value)
-            if (!HydraulicsOn)
-            {
-                AirspeedAdditionalTorqueAppliedPercent = 0.0;
-                TorqueTarget = Settings.ConvertTorqueDisplayToActual(Settings.HydraulicOffTorquePercent);
-                return;
-            }
-
-            AirspeedAdditionalTorqueAppliedPercent = CalculateAirspeedAdditionalTorqueDisplayPercent();
-            var displayTorque = CalculateTotalEncoderTorqueDisplayPercent();
-
-            // Convert to actual torque scale
-            TorqueTarget = Settings.ConvertTorqueDisplayToActual(displayTorque);
+            var result = ComputeTorque(EncoderPosition, Environment.TickCount64);
+            AirspeedAdditionalTorqueAppliedPercent = result.AirspeedAdditionalPercent;
+            TorqueTarget = Settings.ConvertTorqueDisplayToActual(result.DisplayPercent);
         }
 
         // Update from encoder reading

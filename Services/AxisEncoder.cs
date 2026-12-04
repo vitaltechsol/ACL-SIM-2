@@ -24,6 +24,7 @@ namespace ACL_SIM_2.Services
         private bool _wasConnected;
         private readonly string _name;
         private readonly Func<bool> _isReversedFunc; // Function to check if motor is reversed
+        private readonly TimerResolution _timerResolution;
 
         /// <summary>
         /// Raised when a new encoder value is read (may be raised on background thread).
@@ -60,6 +61,9 @@ namespace ACL_SIM_2.Services
             _modbusLock = modbusLock ?? throw new ArgumentNullException(nameof(modbusLock));
             _pollIntervalMs = Math.Max(10, pollIntervalMs);
 
+            // Without this the poll delay rounds up to the ~15.6 ms Windows timer tick.
+            _timerResolution = TimerResolution.Request1Ms();
+
             // start the read loop and a one-shot initial probe
             _loopTask = Task.Run(() => ReadLoopAsync(_cts.Token));
             Task.Run(() => InitialProbeAsync(_cts.Token));
@@ -78,10 +82,43 @@ namespace ACL_SIM_2.Services
             }
         }
 
+        /// <summary>
+        /// Minimum pause between reads, even when a read took longer than the poll interval, so other users of the
+        /// Modbus lock (movement commands, setting writes) always get a turn.
+        /// </summary>
+        public const int MinReadGapMs = 1;
+
+        private volatile Action<int>? _readHandler;
+
+        /// <summary>
+        /// Called on the encoder thread right after each successful read, while the Modbus lock is still held,
+        /// so it can write to the same drive without waiting for the lock. Keep it short: the next read waits for it.
+        /// Exceptions are swallowed. Set to null to remove.
+        /// </summary>
+        public Action<int>? ReadHandler
+        {
+            get => _readHandler;
+            set => _readHandler = value;
+        }
+
+        /// <summary>
+        /// Wait between reads so reads start every <paramref name="pollIntervalMs"/> (start to start), never less than
+        /// <see cref="MinReadGapMs"/>. <paramref name="elapsedMs"/> is how long the current cycle took.
+        /// </summary>
+        public static int ComputeDelayMs(int pollIntervalMs, long elapsedMs)
+        {
+            var remaining = pollIntervalMs - elapsedMs;
+            return remaining > MinReadGapMs ? (int)remaining : MinReadGapMs;
+        }
+
         private async Task ReadLoopAsync(CancellationToken ct)
         {
+            var cycle = Stopwatch.StartNew();
             while (!ct.IsCancellationRequested)
             {
+                cycle.Restart();
+                var readSucceeded = false;
+                var readValue = 0;
                 try
                 {
                     if (_mbc != null)
@@ -126,8 +163,10 @@ namespace ACL_SIM_2.Services
                                         _currentValue = absolutePosition;
                                     }
                                     _hasResponded = true;
+                                    readSucceeded = true;
+                                    readValue = absolutePosition;
 
-                                    try { ValueUpdated?.Invoke(absolutePosition); } catch { }
+                                    try { _readHandler?.Invoke(absolutePosition); } catch { }
                                 }
                                 catch (Exception ex)
                                 {
@@ -142,9 +181,20 @@ namespace ACL_SIM_2.Services
                     // swallow top-level loop exceptions
                 }
 
+                // Raised outside the Modbus lock so subscribers can never hold up the bus.
+                if (readSucceeded)
+                {
+                    try { ValueUpdated?.Invoke(readValue); } catch { }
+                }
+
                 try
                 {
-                    await Task.Delay(_pollIntervalMs, ct).ConfigureAwait(false);
+                    // Start-to-start pacing: the read time counts toward the interval. When not reading
+                    // (disconnected / read failed) wait the full interval so a failing connection does not spin.
+                    var delayMs = readSucceeded
+                        ? ComputeDelayMs(_pollIntervalMs, cycle.ElapsedMilliseconds)
+                        : _pollIntervalMs;
+                    await Task.Delay(delayMs, ct).ConfigureAwait(false);
                 }
                 catch (TaskCanceledException)
                 {
@@ -265,6 +315,7 @@ namespace ACL_SIM_2.Services
             catch { }
 
             _cts.Dispose();
+            _timerResolution.Dispose();
             GC.SuppressFinalize(this);
         }
     }

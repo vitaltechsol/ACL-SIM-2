@@ -133,4 +133,36 @@ public class AxisEncoderTests : IDisposable
         // Just verify subscription works — actual messages arrive from background loop
         Assert.NotNull(enc);
     }
+
+    // ------------------------------------------------------------------
+    // Read pacing
+    // ------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(10, 0, 10)]  // instant read: wait the full interval
+    [InlineData(10, 4, 6)]   // read time counts toward the interval (start-to-start)
+    [InlineData(10, 9, 1)]
+    [InlineData(10, 10, 1)]  // read took the whole interval: still leave a short gap for other lock users
+    [InlineData(10, 25, 1)]
+    public void ComputeDelayMs_PacesStartToStart_WithMinimumGap(int interval, long elapsed, int expected)
+        => Assert.Equal(expected, AxisEncoder.ComputeDelayMs(interval, elapsed));
+
+    [Fact]
+    public void ReadHandler_CanBeSetAndCleared()
+    {
+        var enc = CreateEncoder();
+        Action<int> handler = _ => { };
+        enc.ReadHandler = handler;
+        Assert.Same(handler, enc.ReadHandler);
+        enc.ReadHandler = null;
+        Assert.Null(enc.ReadHandler);
+    }
+
+    [Fact]
+    public void TimerResolution_DisposeTwice_DoesNotThrow()
+    {
+        var r = TimerResolution.Request1Ms();
+        r.Dispose();
+        r.Dispose();
+    }
 }

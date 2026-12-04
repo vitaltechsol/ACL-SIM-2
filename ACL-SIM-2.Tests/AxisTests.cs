@@ -95,13 +95,76 @@ public class AxisTests
         Assert.Equal(AxisSettings.TorqueActualMax * 0.20, a.TorqueTarget, 6);
     }
 
+    // Trimming keeps position-based torque around the trim-shifted center (what is written to the drive),
+    // with Min Torque x4 (capped at Max) near the trim target so the motor can finish the trim move.
     [Fact]
-    public void Trimming_UsesMovingTorque()
+    public void Trimming_NearCenter_UsesTrimAssistMinTorque()
     {
         var a = Make(cfg: s => s.MovingTorquePercentage = 40);
         a.IsTrimming = true;
-        a.RecalculateTorqueTarget();
-        Assert.Equal(AxisSettings.TorqueActualMax * 0.40, a.TorqueTarget, 6);
+        a.UpdateFromEncoder(0);
+        Assert.Equal(AxisSettings.TorqueActualMax * 0.40, a.TorqueTarget, 6); // min 10% x4
+    }
+
+    [Fact]
+    public void Trimming_WhileMotorMoving_StillUsesPositionTorque()
+    {
+        var a = Make(cfg: s => s.MovingTorquePercentage = 20);
+        a.IsTrimming = true; a.MotorIsMoving = true;
+        a.UpdateFromEncoder(2000);
+        Assert.Equal(AxisSettings.TorqueActualMax * 0.50, a.TorqueTarget, 6);
+    }
+
+    [Fact]
+    public void Trimming_AwayFromCenter_UsesNormalPositionTorque()
+    {
+        var a = Make();
+        a.IsTrimming = true;
+        a.UpdateFromEncoder(1000); // half of right travel
+        Assert.Equal(AxisSettings.TorqueActualMax * 0.30, a.TorqueTarget, 6);
+    }
+
+    [Fact]
+    public void Trimming_HydraulicsOff_UsesHydraulicOffTorque()
+    {
+        var a = Make(cfg: s => s.HydraulicOffTorquePercent = 80);
+        a.IsTrimming = true; a.HydraulicsOn = false;
+        a.UpdateFromEncoder(0);
+        Assert.Equal(AxisSettings.TorqueActualMax * 0.80, a.TorqueTarget, 6);
+    }
+
+    [Fact]
+    public void StallTorque_AddsShareOfPositionTorque_UntilExpiry()
+    {
+        var a = Make("Pitch", s => { s.StallAdditionalTorquePercent = 50; s.AirspeedAdditionalTorquePercent = 1; });
+        var now = Environment.TickCount64;
+        a.ActivateStallTorque(now + 2000);
+
+        var active = a.ComputeTorque(0, now);
+        Assert.Equal(15.0, active.DisplayPercent, 6); // 10% min + 50% of it
+
+        var expired = a.ComputeTorque(0, now + 2000);
+        Assert.Equal(10.0, expired.DisplayPercent, 6);
+    }
+
+    [Fact]
+    public void ComputeTorque_UsesGivenPosition_NotStoredEncoderPosition()
+    {
+        var a = Make();
+        a.UpdateFromEncoder(0);
+        var r = a.ComputeTorque(2000, Environment.TickCount64);
+        Assert.Equal(TorqueMode.Positional, r.Mode);
+        Assert.Equal(50.0, r.DisplayPercent, 6);
+    }
+
+    [Fact]
+    public void ComputeTorque_MatchesTorqueTarget()
+    {
+        var a = Make("Pitch"); a.AirspeedIas = 300;
+        a.UpdateFromEncoder(-400);
+        var r = a.ComputeTorque(-400, Environment.TickCount64);
+        Assert.Equal(a.TorqueTarget, a.Settings.ConvertTorqueDisplayToActual(r.DisplayPercent), 6);
+        Assert.Equal(a.AirspeedAdditionalTorqueAppliedPercent, r.AirspeedAdditionalPercent, 6);
     }
 
     [Fact]
