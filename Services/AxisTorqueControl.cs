@@ -272,18 +272,30 @@ namespace ACL_SIM_2.Services
         }
 
         /// <summary>
-        /// Reads the average torque from the motor driver (Dn002, register 370).
-        /// Returns the signed value in the range -100..+100, or 0 if disabled or disconnected.
+        /// Reads, in one request, the average torque the drive puts out (Dn02, register 370, signed % of rated torque — the
+        /// same scale as the torque limit registers) and its position deviation (Dn03, register 371: command minus feedback,
+        /// drive sign). Used by the autopilot override and the trim trace. False when disabled, disconnected or the read failed.
         /// </summary>
-        public int GetExternalTorque()
+        public bool TryReadDriveTorqueAndDeviation(out int torque, out int deviation)
         {
-            if (!_enabled) return 0;
+            torque = deviation = 0;
+            if (!_enabled) return false;
 
             lock (_modbusLock)
             {
-                if (!_registers.Connected) return 0;
-                int rawTorqueRaw = _registers.ReadHoldingRegisters(_driverId, 370, 1)[0];
-                return unchecked((short)rawTorqueRaw);
+                if (!_registers.Connected) return false;
+                try
+                {
+                    var values = _registers.ReadHoldingRegisters(_driverId, 370, 2);
+                    if (values.Length < 2) return false;
+                    torque = unchecked((short)values[0]);
+                    deviation = unchecked((short)values[1]);
+                    return true;
+                }
+                catch
+                {
+                    return false;
+                }
             }
         }
 

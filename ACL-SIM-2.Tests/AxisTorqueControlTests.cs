@@ -211,10 +211,12 @@ public class AxisTorqueControlTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void GetExternalTorque_ReturnsZero_WhenDisabledOrDisconnected(bool enabled)
+    public void TryReadDriveTorqueAndDeviation_ReadsNothing_WhenDisabledOrDisconnected(bool enabled)
     {
         using var t = Make(enabled);
-        Assert.Equal(0, t.GetExternalTorque());
+        Assert.False(t.TryReadDriveTorqueAndDeviation(out var torque, out var deviation));
+        Assert.Equal(0, torque);
+        Assert.Equal(0, deviation);
     }
 
     [Fact]

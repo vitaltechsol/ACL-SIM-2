@@ -361,3 +361,7 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Other servo drive manuals (other firmware, different parameter units): kept locally, not in git.
+# Driver Docs/servo-manual.pdf is the one that matches the drives.
+Driver Docs/V4.0 Servo driver Technical Manual.pdf
+Driver Docs/servo-manual-csccc.pdf

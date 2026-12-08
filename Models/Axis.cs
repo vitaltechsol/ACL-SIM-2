@@ -19,6 +19,18 @@ namespace ACL_SIM_2.Models
         public double MaxTorquePercent { get; set; } = 30; // 0..100
         public bool ReversedMotor { get; set; } = false;
         public double MovingTorquePercentage { get; set; } = 20; // 0..100 (display value for UI slider)
+
+        /// <summary>
+        /// Torque (0..100) used near the trim center while a trim move runs (Roll, Rudder): enough force to move the control
+        /// against its springs and friction to the new trim position. Null = not set: 4x Min Torque (capped at Max Torque),
+        /// see <see cref="EffectiveTrimTorquePercent"/>.
+        /// </summary>
+        public double? TrimTorquePercent { get; set; }
+
+        /// <summary>Trim Torque in use: the setting, or 4x Min Torque (capped at Max Torque) when it is not set.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public double EffectiveTrimTorquePercent
+            => TrimTorquePercent ?? Math.Min(MaxTorquePercent, MinTorquePercent * TorqueMath.TrimAssistMinTorqueMultiplier);
         public double SelfCenteringSpeed { get; set; } = 50; // 1..100
         public double Dampening { get; set; } = 10; // 0..100
         public double HydraulicOffTorquePercent { get; set; } = 80; // 0..100
@@ -149,6 +161,7 @@ namespace ACL_SIM_2.Models
             MaxTorquePercent = other.MaxTorquePercent;
             ReversedMotor = other.ReversedMotor;
             MovingTorquePercentage = other.MovingTorquePercentage;
+            TrimTorquePercent = other.TrimTorquePercent;
             SelfCenteringSpeed = other.SelfCenteringSpeed;
             Dampening = other.Dampening;
             HydraulicOffTorquePercent = other.HydraulicOffTorquePercent;
@@ -199,6 +212,111 @@ namespace ACL_SIM_2.Models
         public bool MotorIsMoving { get; set; }
 
         public bool IsTrimming { get; set; }
+
+        // Trim assist: strength 0..1 of the raise from Min Torque to Trim Torque. It ramps (TorqueMath.TrimAssistRamp) so the
+        // torque limit never steps. The trim move sets it to 1 while moving the control and back to 0 when the trim is done.
+        private readonly object _trimAssistLock = new object();
+        private double _trimAssistFrom;
+        private double _trimAssistTo;
+        private long _trimAssistStartTick;
+
+        /// <summary>
+        /// Starts ramping the trim assist from its current strength to <paramref name="level"/> (0..1) over
+        /// <see cref="TorqueMath.TrimAssistFadeMs"/>. Setting the level it is already heading to changes nothing.
+        /// </summary>
+        public void SetTrimAssist(double level, long nowTick)
+        {
+            level = Math.Clamp(level, 0.0, 1.0);
+            lock (_trimAssistLock)
+            {
+                if (level == _trimAssistTo) return;
+                _trimAssistFrom = TorqueMath.TrimAssistRamp(_trimAssistFrom, _trimAssistTo, _trimAssistStartTick, nowTick);
+                _trimAssistTo = level;
+                _trimAssistStartTick = nowTick;
+            }
+        }
+
+        /// <summary>Drops the trim assist at once (e.g. after Center Controls).</summary>
+        public void ResetTrimAssist()
+        {
+            lock (_trimAssistLock)
+                _trimAssistFrom = _trimAssistTo = 0.0;
+        }
+
+        /// <summary>
+        /// Direction the trim center last moved (+1 / -1; 0 = not known). Set by the trim move. A change of direction
+        /// clears <see cref="TrimControlHeld"/>.
+        /// </summary>
+        public int TrimDirection
+        {
+            get => Volatile.Read(ref _trimDirection);
+            set
+            {
+                var direction = Math.Sign(value);
+                if (Interlocked.Exchange(ref _trimDirection, direction) != direction)
+                    TrimControlHeld = false;
+            }
+        }
+        private int _trimDirection;
+
+        /// <summary>
+        /// True once the control has been ahead of the moving trim center during this trim: it is being held (by hand), the
+        /// motor is not moving it, so it keeps plain position torque (no trim assist) — a held control the trim center
+        /// reaches gets Min Torque there, and rising position torque as the trim moves on past it, instead of Trim Torque.
+        /// Set by <see cref="NoteTrimControlPosition"/>; cleared at the next trim and when the direction changes.
+        /// </summary>
+        public bool TrimControlHeld
+        {
+            get => Volatile.Read(ref _trimControlHeld);
+            set => Volatile.Write(ref _trimControlHeld, value);
+        }
+        private bool _trimControlHeld;
+
+        /// <summary>
+        /// False while a control that is ahead of the trim center must not count as held: it was left there by the previous
+        /// trim (it stopped short) or by the trim reversing, not put there by a hand. It arms once the moving trim center
+        /// has reached the control. Set by the trim move at the start of a trim and on a reversal.
+        /// </summary>
+        public bool TrimHeldDetectionArmed
+        {
+            get => Volatile.Read(ref _trimHeldDetectionArmed);
+            set => Volatile.Write(ref _trimHeldDetectionArmed, value);
+        }
+        private bool _trimHeldDetectionArmed = true;
+
+        /// <summary>
+        /// Trim move: notes where the control actually is. A control more than <see cref="Services.TrimMath.TrimHeldAheadUnits"/>
+        /// ahead of the moving trim center is being held there, see <see cref="TrimControlHeld"/> — unless detection is not
+        /// armed yet (<see cref="TrimHeldDetectionArmed"/>): then it arms once the control is no longer ahead.
+        /// Measured (2026-12-07): a trim right left the wheel 173 units short; the trim left then counted it as held (156
+        /// units "ahead") and ran the whole trim at Min Torque, too weak to move it.
+        /// </summary>
+        public void NoteTrimControlPosition(double encoderPosition)
+        {
+            var direction = TrimDirection;
+            if (!IsTrimming || direction == 0) return;
+            var lag = Services.TrimMath.TrimLag(encoderPosition - EncoderCenterOffset, direction);
+            if (!TrimHeldDetectionArmed)
+            {
+                if (lag >= 0) TrimHeldDetectionArmed = true;
+                return;
+            }
+            if (lag < -Services.TrimMath.TrimHeldAheadUnits(Settings))
+                TrimControlHeld = true;
+        }
+
+        /// <summary>
+        /// Trim assist applied: the faded level while the motor moves the control (full Trim Torque however closely the
+        /// control follows), none for a control held by hand (<see cref="TrimControlHeld"/>).
+        /// </summary>
+        public double EffectiveTrimAssist(long nowTick) => TrimControlHeld ? 0.0 : TrimAssistLevel(nowTick);
+
+        /// <summary>Trim assist strength 0..1 applied to the positional torque at <paramref name="nowTick"/>.</summary>
+        public double TrimAssistLevel(long nowTick)
+        {
+            lock (_trimAssistLock)
+                return TorqueMath.TrimAssistRamp(_trimAssistFrom, _trimAssistTo, _trimAssistStartTick, nowTick);
+        }
 
         /// <summary>
         /// Encoder offset applied so that (RawEncoder - EncoderCenterOffset) == 0 when the axis is at center.
@@ -257,7 +375,7 @@ namespace ACL_SIM_2.Models
         /// <summary>Positional torque (display scale 0..100) at the current encoder position, including trim assist, airspeed and stall.</summary>
         public double CalculateTotalEncoderTorqueDisplayPercent()
             => TorqueMath.PositionalDisplayPercent(
-                EncoderPosition - EncoderCenterOffset, Settings, IsTrimming,
+                EncoderPosition - EncoderCenterOffset, Settings, EffectiveTrimAssist(Environment.TickCount64),
                 CalculateAirspeedAdditionalTorqueDisplayPercent(), IsStallTorqueActive(Environment.TickCount64));
 
         /// <summary>Applies the stall torque boost (positional mode only) until <paramref name="untilTick"/> (Environment.TickCount64).</summary>
@@ -284,7 +402,8 @@ namespace ACL_SIM_2.Models
                 default:
                     var airspeed = CalculateAirspeedAdditionalTorqueDisplayPercent();
                     var display = TorqueMath.PositionalDisplayPercent(
-                        encoderPosition - EncoderCenterOffset, Settings, IsTrimming, airspeed, IsStallTorqueActive(nowTick));
+                        encoderPosition - EncoderCenterOffset, Settings, EffectiveTrimAssist(nowTick),
+                        airspeed, IsStallTorqueActive(nowTick));
                     return new TorqueResult(mode, display, airspeed);
             }
         }

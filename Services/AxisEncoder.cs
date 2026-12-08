@@ -260,7 +260,7 @@ namespace ACL_SIM_2.Services
             return ReadBase10000Value(379);
         }
         
-        // Dn013 = 371 (single register) = position deviation (command - feedback)
+        // Dn03 = 371 (single register) = position deviation (command - feedback)
         public int ReadPositionDeviation()
         {
             return unchecked((short)_mbc.ReadHoldingRegisters(371, 1)[0]);

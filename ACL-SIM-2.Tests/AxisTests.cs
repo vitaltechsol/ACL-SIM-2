@@ -102,6 +102,7 @@ public class AxisTests
     {
         var a = Make(cfg: s => s.MovingTorquePercentage = 40);
         a.IsTrimming = true;
+        a.SetTrimAssist(1.0, 0); // the trim move ramps the assist in; long done by now
         a.UpdateFromEncoder(0);
         Assert.Equal(AxisSettings.TorqueActualMax * 0.40, a.TorqueTarget, 6); // min 10% x4
     }

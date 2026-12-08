@@ -54,25 +54,25 @@ public class TorqueMathTests
     public void Positional_InterpolatesMinToMax()
     {
         var s = Settings();
-        Assert.Equal(10.0, TorqueMath.PositionalDisplayPercent(0, s, false, 0, false), 9);
-        Assert.Equal(30.0, TorqueMath.PositionalDisplayPercent(1000, s, false, 0, false), 9);
-        Assert.Equal(50.0, TorqueMath.PositionalDisplayPercent(-1000, s, false, 0, false), 9);
+        Assert.Equal(10.0, TorqueMath.PositionalDisplayPercent(0, s, 0.0, 0, false), 9);
+        Assert.Equal(30.0, TorqueMath.PositionalDisplayPercent(1000, s, 0.0, 0, false), 9);
+        Assert.Equal(50.0, TorqueMath.PositionalDisplayPercent(-1000, s, 0.0, 0, false), 9);
     }
 
     [Fact]
-    public void Positional_TrimAssist_OnlyInsideZone()
+    public void Positional_TrimAssist_RaisesMinTorque_AndStillRisesWithDistance()
     {
         var s = Settings();
-        Assert.Equal(40.0, TorqueMath.PositionalDisplayPercent(0, s, true, 0, false), 9);
-        // At the zone edge (5% of 2000 = 100) the assist no longer applies: 10 + 0.05 * 40 = 12
-        Assert.Equal(12.0, TorqueMath.PositionalDisplayPercent(100, s, true, 0, false), 9);
+        Assert.Equal(40.0, TorqueMath.PositionalDisplayPercent(0, s, 1.0, 0, false), 9);
+        // No cut-off zone (it made the torque step): at 5 % of travel 40 + 0.05 * (50 - 40) = 40.5
+        Assert.Equal(40.5, TorqueMath.PositionalDisplayPercent(100, s, 1.0, 0, false), 9);
     }
 
     [Fact]
     public void Positional_TrimAssist_CappedAtMaxTorque()
     {
         var s = Settings(x => { x.MinTorquePercent = 20; x.MaxTorquePercent = 30; });
-        Assert.Equal(30.0, TorqueMath.PositionalDisplayPercent(0, s, true, 0, false), 9);
+        Assert.Equal(30.0, TorqueMath.PositionalDisplayPercent(0, s, 1.0, 0, false), 9);
     }
 
     [Fact]
@@ -80,14 +80,14 @@ public class TorqueMathTests
     {
         var s = Settings(x => x.StallAdditionalTorquePercent = 100);
         // base 30 + airspeed 5 + stall 100% of base 30
-        Assert.Equal(65.0, TorqueMath.PositionalDisplayPercent(1000, s, false, 5, true), 9);
+        Assert.Equal(65.0, TorqueMath.PositionalDisplayPercent(1000, s, 0.0, 5, true), 9);
     }
 
     [Fact]
     public void Positional_ClampsTo100()
     {
         var s = Settings(x => { x.MaxTorquePercent = 100; x.StallAdditionalTorquePercent = 120; });
-        Assert.Equal(100.0, TorqueMath.PositionalDisplayPercent(2000, s, false, 50, true), 9);
+        Assert.Equal(100.0, TorqueMath.PositionalDisplayPercent(2000, s, 0.0, 50, true), 9);
     }
 
     // ---- Register conversion ----

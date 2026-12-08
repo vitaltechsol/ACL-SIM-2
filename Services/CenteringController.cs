@@ -110,7 +110,7 @@ namespace ACL_SIM_2.Services
         public int SettleStableSamples { get; init; } = 3;
 
         /// <summary>Command pulses per motor revolution (used only to estimate move durations).</summary>
-        public double CountsPerRev { get; init; } = 10000;
+        public double CountsPerRev { get; init; } = AxisMovement.CountsPerRev;
         public int MaxFallbackCorrections { get; init; } = 6;
 
         /// <summary>

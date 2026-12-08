@@ -166,7 +166,9 @@ Between center and the limits, torque increases linearly from Min to Max proport
 
 The torque is recalculated and sent to the motor after every encoder reading (about every 10 ms), and is only re-sent when the value changes. Changes to Min / Max Torque therefore take effect on the motor right away, even before you click Save (Save is still required to keep them).
 
-**While trimming** (Roll and Rudder), position-based torque stays active, measured from the new trimmed center, so the control resists being pushed away from the trim position. Close to the trim position (within 5% of travel), Min Torque is raised to 4× its value (never above Max Torque) so the motor has enough force to finish the trim move.
+**While trimming** (Roll and Rudder), position-based torque stays active, measured from the new trimmed center, so the control resists being pushed away from the trim position. While the motor moves the control to the new trim position, the torque is raised to **Trim Torque** (see [Section 10](#10-axis-setup--auto-pilot--trim)) so it has enough force to finish the trim move. The raise does not apply to a control held by hand ahead of the trim (more than 0.5% of travel ahead of the moving trim position): it keeps plain position torque, which falls to Min Torque when the trim position reaches it and rises again as the trim moves on past it. A control that is still where the previous trim left it (it stopped short of the trim position), or that lags behind when you reverse the trim, is not treated as held: the raise waits until the trim position has passed it and then drags it along. When a trim starts (or reverses), the raise waits while the motor is still pulling the control toward its previous position, so the control does not kick toward the opposite side; it then fades in over half a second. Even a short trim gets the full raise before it fades out. As soon as the trim stops changing and the motor has finished its last trim move, it fades back to Min Torque over half a second, so you can take the control by hand right after trimming.
+
+**Smooth starts** (all axes). At rest, friction can stop the control a few units short of where the motor is told to hold it. With the drive's normal speed control, the drive then kept building up its push, and released it as a jerk toward the opposite side when the torque rose (a trim, or airspeed and stall torque on Pitch). So on every axis (Pitch, Roll, Rudder, Tiller) the drive's speed control runs in **proportional-only** mode while you fly and trim: it pushes in proportion to the gap and cannot store anything up, and all controls feel the same. It switches back to its normal mode (with integral action, which lands precisely) whenever the motor positions the control: Center Controls, autopilot, the return to trim after the autopilot disengages, and the position test. It also stays in normal mode while hydraulics are off, so the Pitch hydraulic jam stays rigid. Each switch is logged ("Speed loop: P only" / "Speed loop: PI"). This uses the drive's PC input (function 21) over Modbus and needs the drive's Pn182 at 100 (its default), which the app writes when it sets up the drive.
 
 > **Tip:** A typical realistic setup uses a Min around 5–15 and a Max around 25–50. The difference between Min and Max determines how much the feel changes across travel.
 
@@ -259,7 +261,7 @@ The maximum RPM the servo motor uses when moving to an autopilot target or trim 
 
 The torque sent to the motor while it is actively moving — during autopilot tracking, the return to center after the autopilot disengages, centering, or a position test. This replaces the normal position-based torque (Min/Max Torque) for the duration of the movement.
 
-Trim movement is the exception: it keeps the position-based torque (see [Section 8](#8-axis-setup--torque-settings)).
+Trim movement is the exception: it keeps the position-based torque, raised to Trim Torque near the trim position (see [Section 8](#8-axis-setup--torque-settings) and Trim Torque below).
 
 **Low (0–15%):**
 - ❌ Movement will not be as smooth
@@ -269,6 +271,26 @@ Trim movement is the exception: it keeps the position-based torque (see [Section
 - ✅ Motor holds its position firmly against any hand pressure during autopilot.
 - ❌ Pushing against an engaged autopilot requires significant force.
 - ❌ If set too high will be hard to override by hand.
+
+---
+
+### Trim Torque (Roll and Rudder)
+
+| Default | Range |
+|---|---|
+| 4× Min Torque (never above Max Torque) | 0 – 100% |
+
+The torque near the trim position while a trim move runs: it is what moves the control to the new trim position against its springs and friction, and holds it there. Until you change it, it follows 4× Min Torque.
+
+**Too low:**
+- ❌ Trim stops short of the trim position, especially far from center, or the control moves in jerks (sticks, then slips).
+
+**Too high:**
+- ❌ The control feels stiff around the trim position while trimming.
+
+> **Tip:** Raise it if trim stops short of where it should be. With a very low Min Torque (for a light feel at center), set Trim Torque explicitly — around 7% works on the reference hardware.
+
+**Trim traces (Roll and Rudder):** every trim is recorded to `%APPDATA%\ACL-SIM-2\trim-traces\<date-time>-<axis>.csv`, from 2 seconds before it starts until 1.5 seconds after it ends: control position, the drive's commanded position, the trim position, the torque limit sent to the drive and the torque the drive actually puts out, for every encoder reading (the last 50 traces are kept). The main window log shows the state at the start of each trim, a **JUMP** line whenever the control moves against the trim direction or much faster than a trim moves it (with the torque values at that moment), and a one-line summary with the file name when the trace is saved.
 
 ---
 
@@ -520,14 +542,14 @@ This table shows which settings and automatic behaviors are active for each axis
 ### Roll
 
 - Full autopilot wheel movement driven by ProSim `B_ROLL_CMD` and aileron position.
-- Trim changes from ProSim (`TrimAileron`) drive the wheel to the trimmed position when autopilot is off. Trim range: ProSim `0..9` maps to `0..75%` wheel travel.
+- Trim changes from ProSim (`TrimAileron`) drive the wheel to the trimmed position when autopilot is off, at a steady pace that follows the trim (the move speed is matched to how fast the trim changes, and the drive's own smoothing blends the steps). Trim range: ProSim `0..9` maps to `0..50%` wheel travel.
 - After **Center Controls** completes for roll, the current trim value is immediately re-applied using the new center as the base.
 - Manual override detection works the same as Pitch. When the autopilot disengages, the wheel returns to the current aileron trim position (calibrated center when trim is 0).
 
 ### Rudder
 
 - No autopilot tracking (rudder is not moved by the autopilot in ProSim-AR).
-- Trim changes from ProSim (`TrimRudder`) drive the pedals to the trimmed position when autopilot is off. Trim range: ProSim `0..15` maps to `0..100%` rudder travel.
+- Trim changes from ProSim (`TrimRudder`) drive the pedals to the trimmed position when autopilot is off. Trim range: ProSim `0..15` maps to `0..50%` rudder travel.
 - After **Center Controls** completes for rudder, the current trim value is immediately re-applied.
 - No Autopilot Override slider (not needed without AP tracking).
 

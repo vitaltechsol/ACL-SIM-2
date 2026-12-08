@@ -56,6 +56,7 @@ namespace ACL_SIM_2.Services
         private const int Pn110 = 110; // Linear filter time constant (ms)
         private const int Pn111 = 111; // S-curve Ta (ms)
         private const int Pn112 = 112; // S-curve Ts (ms)
+        private const int Pn182 = 182; // Speed loop PDFF factor: 100 = PI structure (default), 0 = I-P; PC input needs 100
 
         // Internal position slots — pulses (high/low) and speed (rpm)
         private static readonly int[,] SlotPulsePn = new int[,]
@@ -73,6 +74,9 @@ namespace ACL_SIM_2.Services
         private const int BIT_POS2 = 9;     // Pn071 bit9: Position slot bit 2
         private const int BIT_PTRIGER = 10; // Pn071 bit10: Position trigger
         private const int BIT_PSTOP = 11;   // Pn071 bit11: Position stop
+        private const int BIT_PC = 5;       // Pn069/Pn071 bit5: PC, speed loop proportional control (ON = P only)
+
+        private volatile bool _proportionalControl; // speed loop mode last set by SetProportionalControl
 
         // Acceleration ramp state
         private long _moveStartTick = 0;
@@ -87,6 +91,12 @@ namespace ACL_SIM_2.Services
         // Overshoot / deceleration
         private int _prevDeltaSign;
         private const double DECEL_ZONE_UNITS = 2000.0;
+
+        /// <summary>Encoder units per motor revolution (drive feedback scale; relative moves use the same units).</summary>
+        public const double CountsPerRev = 10000;
+
+        /// <summary>Encoder units per millisecond at 1 RPM.</summary>
+        public const double UnitsPerMsAtOneRpm = CountsPerRev / 60000.0;
 
         /// <summary>Minimum RPM the software ramp will issue during acceleration and deceleration.</summary>
         private const int MIN_RAMP_RPM = 1;
@@ -570,18 +580,52 @@ namespace ACL_SIM_2.Services
             }
         }
 
+        // Read-modify-write under the Modbus lock (re-entered by ReadPn/WritePn), so two threads changing different bits of
+        // the same register (e.g. the speed loop mode and a move trigger, both in Pn071) cannot undo each other's bit.
         private void SetBitLow(int pn, int bit)
         {
-            var cur = ReadPn(pn);
-            var next = (ushort)(cur & ~(1 << bit));
-            if (next != cur) WritePn(pn, next);
+            lock (_modbusLock ?? _servoLock)
+            {
+                var cur = ReadPn(pn);
+                var next = (ushort)(cur & ~(1 << bit));
+                if (next != cur) WritePn(pn, next);
+            }
         }
 
         private void SetBitHigh(int pn, int bit)
         {
-            var cur = ReadPn(pn);
-            var next = (ushort)(cur | (1 << bit));
-            if (next != cur) WritePn(pn, next);
+            lock (_modbusLock ?? _servoLock)
+            {
+                var cur = ReadPn(pn);
+                var next = (ushort)(cur | (1 << bit));
+                if (next != cur) WritePn(pn, next);
+            }
+        }
+
+        /// <summary>
+        /// Switches the drive's speed loop between PI (<paramref name="proportionalOnly"/> false, the drive default) and
+        /// P-only (input function 21 "PC", Pn069/Pn071 bit 5; needs Pn182 = 100, which InitServo writes). Without the
+        /// integral the drive cannot store up effort while it pushes at its torque limit against a control that cannot
+        /// move, which a later torque rise released as a jerk; but it no longer closes the last units against friction,
+        /// so it is meant for when the torque limits set the feel, not for positioning. Returns false when the drive
+        /// could not be written (the caller retries).
+        /// </summary>
+        public bool SetProportionalControl(bool proportionalOnly)
+        {
+            if (!IsAvailable) return false;
+            try
+            {
+                EnsureServoInitialized(); // writes Pn182 = 100, without which PC does nothing
+                SetBitHigh(Pn069, BIT_PC); // PC controlled by communication (InitServo sets it too)
+                if (proportionalOnly) SetBitLow(Pn071, BIT_PC); else SetBitHigh(Pn071, BIT_PC); // active-low: 0 = ON
+                _proportionalControl = proportionalOnly;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger?.Log($"[{_axis.Name}] Could not switch the speed loop to {(proportionalOnly ? "P" : "PI")}: {ex.Message}");
+                return false;
+            }
         }
 
         private void InitServo()
@@ -589,7 +633,10 @@ namespace ACL_SIM_2.Services
             WritePn(Pn002, 2);      // Position mode
             WritePn(Pn117, 1);      // Internal position source
             WritePn(Pn068, 0x0001); // Enable comm control for Son
-            WritePn(Pn069, 0x0F00); // Enable comm control for Pos1/Pos2/Ptriger/Pstop
+            WritePn(Pn069, 0x0F00 | (1 << BIT_PC)); // Enable comm control for Pos1/Pos2/Ptriger/Pstop and PC
+            WritePn(Pn182, 100);    // Speed loop PI structure (drive default): the PC input (P only) needs it
+            // Keep the speed loop mode chosen so far (SetProportionalControl may have run before the first move).
+            if (_proportionalControl) SetBitLow(Pn071, BIT_PC); else SetBitHigh(Pn071, BIT_PC);
             SetBitLow(Pn070, BIT_SON); // Enable servo (active-low)
 
             // Set torque limit for position movements using MovingTorqueDisplay

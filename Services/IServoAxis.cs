@@ -7,7 +7,7 @@ namespace ACL_SIM_2.Services
     /// All values are in axis encoder units with motor reversal already applied.
     /// </summary>
     /// <param name="Feedback">Where the motor physically is (Dn011/Dn012).</param>
-    /// <param name="Deviation">Command minus feedback (Dn013). Large when a hand holds the control away from the command.</param>
+    /// <param name="Deviation">Command minus feedback (Dn03, register 371). Large when a hand holds the control away from the command.</param>
     public readonly record struct ServoPositionSnapshot(double Feedback, double Deviation)
     {
         /// <summary>

@@ -15,7 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include=".github\copilot-instructions.md" />
+    <None Include=".github\development-instructions.md" />
     <None Include="ACL-SIM-2.Tests\ACL-SIM-2.Tests.csproj" />
   </ItemGroup>
 

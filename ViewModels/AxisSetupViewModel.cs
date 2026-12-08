@@ -158,6 +158,7 @@ namespace ACL_SIM_2.ViewModels
                 if (Settings.MinTorquePercent == value) return;
                 Settings.MinTorquePercent = value;
                 OnPropertyChanged(nameof(MinTorquePercent));
+                OnPropertyChanged(nameof(TrimTorquePercent)); // the default follows Min Torque
                 PreviewTorque();
             }
         }
@@ -170,6 +171,22 @@ namespace ACL_SIM_2.ViewModels
                 if (Settings.MaxTorquePercent == value) return;
                 Settings.MaxTorquePercent = value;
                 OnPropertyChanged(nameof(MaxTorquePercent));
+                OnPropertyChanged(nameof(TrimTorquePercent)); // the default is capped at Max Torque
+                PreviewTorque();
+            }
+        }
+
+        /// <summary>
+        /// Trim Torque (Roll, Rudder). Until it is set, shows (and follows) the default: 4x Min Torque, capped at Max Torque.
+        /// </summary>
+        public double TrimTorquePercent
+        {
+            get => Settings.EffectiveTrimTorquePercent;
+            set
+            {
+                if (Math.Abs(Settings.EffectiveTrimTorquePercent - value) < 1e-9) return; // also keeps "not set" when the slider echoes the default
+                Settings.TrimTorquePercent = value;
+                OnPropertyChanged(nameof(TrimTorquePercent));
                 PreviewTorque();
             }
         }
@@ -651,6 +668,7 @@ namespace ACL_SIM_2.ViewModels
                 Settings.MaxTorquePercent = loaded.MaxTorquePercent;
                 Settings.ReversedMotor = loaded.ReversedMotor;
                 Settings.MovingTorquePercentage = loaded.MovingTorquePercentage;
+                Settings.TrimTorquePercent = loaded.TrimTorquePercent;
                 Settings.SelfCenteringSpeed = loaded.SelfCenteringSpeed;
                 Settings.Dampening = loaded.Dampening;
                 Settings.HydraulicOffTorquePercent = loaded.HydraulicOffTorquePercent;

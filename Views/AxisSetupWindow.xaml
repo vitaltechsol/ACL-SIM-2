@@ -396,6 +396,26 @@
                                                 Description="Torque used while the motor is driving the control."
                                                 Minimum="0" Maximum="100"
                                                 Value="{Binding MovingTorquePercentage}"/>
+
+                        <!-- Trim torque - Roll and Rudder only -->
+                        <controls:SettingSlider Label="Trim torque" Unit="%"
+                                                Description="Torque that moves the control to a new trim position and holds it there. Raise it if trim stops short of the trim position. Defaults to 4× Min Torque."
+                                                Minimum="0" Maximum="100"
+                                                Value="{Binding TrimTorquePercent}">
+                            <controls:SettingSlider.Style>
+                                <Style TargetType="controls:SettingSlider">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding AxisName}" Value="Roll">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding AxisName}" Value="Rudder">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </controls:SettingSlider.Style>
+                        </controls:SettingSlider>
                     </StackPanel>
                 </Border>
 

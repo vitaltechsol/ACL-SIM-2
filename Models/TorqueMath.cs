@@ -41,11 +41,18 @@ namespace ACL_SIM_2.Models
     /// </summary>
     public static class TorqueMath
     {
-        /// <summary>While trimming, below this normalized distance from the (trim-shifted) center the trim assist applies.</summary>
-        public const double TrimAssistZone = 0.05;
-
-        /// <summary>While trimming near the trim target, Min Torque is multiplied by this (capped at Max Torque) so the motor can finish the trim move.</summary>
+        /// <summary>Trim Torque when the setting is not set: Min Torque times this (capped at Max Torque).</summary>
         public const double TrimAssistMinTorqueMultiplier = 4.0;
+
+        /// <summary>
+        /// Time every trim assist change takes (ms), however small: a quick rise releases the effort the drive has built up
+        /// holding the control (measured: 66% → 100% in 170 ms pushed the wheel 48 units the wrong way; over 500 ms, 5).
+        /// </summary>
+        public const int TrimAssistFadeMs = 500;
+
+        /// <summary>Trim assist level at <paramref name="nowTick"/> while it moves from <paramref name="from"/> (at <paramref name="startTick"/>) to <paramref name="to"/> over <see cref="TrimAssistFadeMs"/>.</summary>
+        public static double TrimAssistRamp(double from, double to, long startTick, long nowTick)
+            => from + (to - from) * Math.Clamp((nowTick - startTick) / (double)TrimAssistFadeMs, 0.0, 1.0);
 
         /// <summary>Largest value the drive's torque registers accept.</summary>
         public const int RegisterMax = (int)AxisSettings.TorqueActualMax;
@@ -78,10 +85,12 @@ namespace ACL_SIM_2.Models
         /// Position-based torque (display scale, clamped 0..100): Min Torque at center rising linearly to Max Torque
         /// at full travel, plus the trim assist, the airspeed share and the stall boost.
         /// </summary>
+        /// <param name="trimAssistLevel">0..1: raises Min Torque toward Trim Torque (the curve then still rises to Max Torque with
+        /// distance), so the trim move can fade the assist in and out instead of stepping the torque.</param>
         public static double PositionalDisplayPercent(
             double relativePosition,
             AxisSettings settings,
-            bool isTrimming,
+            double trimAssistLevel,
             double airspeedAdditionalPercent,
             bool stallActive)
         {
@@ -89,8 +98,12 @@ namespace ACL_SIM_2.Models
             var minTorque = settings.MinTorquePercent;
             var maxTorque = settings.MaxTorquePercent;
 
-            if (isTrimming && normalizedDistance < TrimAssistZone)
-                minTorque = Math.Min(maxTorque, minTorque * TrimAssistMinTorqueMultiplier);
+            var level = trimAssistLevel > 0.0 ? Math.Min(1.0, trimAssistLevel) : 0.0; // also maps NaN to 0
+            if (level > 0.0)
+            {
+                var assisted = Math.Max(minTorque, settings.EffectiveTrimTorquePercent);
+                minTorque += level * (assisted - minTorque);
+            }
 
             var baseTorque = minTorque + normalizedDistance * (maxTorque - minTorque);
             var stallTorque = stallActive ? baseTorque * (settings.StallAdditionalTorquePercent / 100.0) : 0.0;

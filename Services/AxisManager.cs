@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using ACL_SIM_2.Models;
+using ACL_SIM_2.Services.Testing;
 using ACL_SIM_2.ViewModels;
 using EasyModbus;
 
@@ -40,7 +41,7 @@ namespace ACL_SIM_2.Services
         private long _lastAirspeedTorqueUpdateTick;
         private bool _airspeedUpdateScheduled;
         private double _pendingTrimPercent;
-        private long _lastTrimUpdateTick;
+        private long _trimRequestSeq;
         private bool _trimMoveLoopRunning;
         private double _trimBaseCenterOffset;
         private double _lastRawTrimValue;
@@ -49,8 +50,19 @@ namespace ACL_SIM_2.Services
         private volatile bool _isSimPaused;
         private volatile bool _isReturningToCenter;
 
-        private const int TRIM_FILTER_MS = 100;
-        private const int TRIM_MOVE_RPM = 8;
+        /// <summary>How often the trim loop checks for a new trim value.</summary>
+        private const int TRIM_POLL_MS = 100;
+        /// <summary>Expected time between trim moves before it has been measured (100 ms poll + sending the move).</summary>
+        private const int TRIM_EXPECTED_INTERVAL_MS = 220;
+        /// <summary>Drive position smoothing filter (Pn110) while trimming: blends the whole-RPM trim moves.</summary>
+        private const int TRIM_DRIVE_FILTER_MS = 500;
+        /// <summary>Drive command error at the end of a trim move that gets corrected (fraction of the calibrated travel per side).</summary>
+        private const double TRIM_TOLERANCE_TRAVEL = 0.0005;
+        /// <summary>Trim assist gate (TrimMath.TrimAssistMayStart): a drive command this far behind the control (~3 units) counts as behind.</summary>
+        private const double TRIM_ASSIST_GATE_TRAVEL = 0.0003;
+        /// <summary>A control within this fraction of travel (~20 units) of where the last trim left it has not been moved since.</summary>
+        private const double TRIM_LEFT_BY_LAST_TRIM_TRAVEL = 0.002;
+        private double _trimRestPosition = double.NaN; // control position when the last trim finished (trim loop only)
         private const int STALL_TORQUE_DURATION_MS = 2000;
 
         // Torque pipeline. _torqueLock is the axis Modbus lock when there is one, so computing and writing torque is one
@@ -59,6 +71,22 @@ namespace ACL_SIM_2.Services
         private readonly object _torqueLock;
         private double _latestEncoderPosition = double.NaN; // latest raw reading from the encoder thread
         private double _appliedTorqueDisplay = double.NaN;  // last torque decided (display scale), for the UI
+
+        // Trim trace (Roll, Rudder with a drive): every reading around each trim, with the drive torque and command, written
+        // to %APPDATA%\ACL-SIM-2\trim-traces; jumps of the control go to the app log (TrimTraceRecorder).
+        private readonly TrimTraceRecorder? _trimTrace;
+        /// <summary>Movement against the trim direction logged as a jump (fraction of the calibrated travel per side, ~10 units).</summary>
+        private const double TRIM_JUMP_WRONG_WAY_TRAVEL = 0.001;
+        /// <summary>Speed logged as a jump: this fraction of the travel per second (~0.5 units/ms; a held trim moves ~0.17).</summary>
+        private const double TRIM_JUMP_SPEED_TRAVEL_PER_S = 0.05;
+
+        // Speed loop mode (every axis with a drive): P only while the torque limits set the feel (flying, trimming), PI while
+        // the motor positions the control or hydraulics are off (WantsProportionalSpeedLoop). Applied right away at those
+        // transitions (RequestSpeedLoopUpdate) and checked every SPEED_LOOP_POLL_MS for any other change (e.g. a reconnect).
+        private CancellationTokenSource? _speedLoopCts;
+        private const int SPEED_LOOP_POLL_MS = 100;
+        private readonly object _speedLoopLock = new object();
+        private bool? _speedLoopProportional; // last mode written to the drive (null = unknown, write again)
 
         private const int AUTOPILOT_TORQUE_RAMP_MS = 2000; // Duration of the torque ramp when autopilot engages, in milliseconds
         private long _autopilotTorqueRampStartTick = 0;
@@ -101,6 +129,7 @@ namespace ACL_SIM_2.Services
         public void PrepareCentering()
         {
             _isCenteringActive = true;
+            RequestSpeedLoopUpdate(); // PI for positioning
 
             if (string.Equals(_name, "Pitch", StringComparison.OrdinalIgnoreCase))
             {
@@ -157,6 +186,22 @@ namespace ACL_SIM_2.Services
                 _axisEncoder = axisEncoder;
                 _axisEncoder.ReadHandler = OnEncoderRead;
                 _axisEncoder.ValueUpdated += OnEncoderValueUpdated;
+
+                var hasTrim = string.Equals(_name, "Roll", StringComparison.OrdinalIgnoreCase)
+                           || string.Equals(_name, "Rudder", StringComparison.OrdinalIgnoreCase);
+                if (hasTrim)
+                {
+                    var settings = axisVm.Underlying.Settings;
+                    _trimTrace = new TrimTraceRecorder(_name,
+                        wrongWayUnits: TrimMath.TravelUnits(settings, TRIM_JUMP_WRONG_WAY_TRAVEL),
+                        fastUnitsPerMs: TrimMath.TravelUnits(settings, TRIM_JUMP_SPEED_TRAVEL_PER_S) / 1000.0,
+                        log: m => _logger?.Log(m));
+                }
+
+                // Every axis with a drive: the same feel (P-only speed loop while flying), trim or not.
+                var speedLoopCts = new CancellationTokenSource();
+                _speedLoopCts = speedLoopCts;
+                _ = Task.Run(() => RunSpeedLoopModeLoopAsync(speedLoopCts.Token));
             }
 
             // Subscribe to encoder position changes
@@ -208,6 +253,111 @@ namespace ACL_SIM_2.Services
         {
             Volatile.Write(ref _latestEncoderPosition, value);
             ApplyTorque(value);
+            if (_trimTrace != null) RecordTrimTrace(_trimTrace, value);
+        }
+
+        /// <summary>
+        /// Encoder thread, Modbus lock held: adds this reading to the trim trace. The drive torque and deviation are read
+        /// (one extra request) only while a trim is traced; between trims the history keeps positions only.
+        /// </summary>
+        private void RecordTrimTrace(TrimTraceRecorder trace, int value)
+        {
+            try
+            {
+                var ms = TrimTraceRecorder.Now;
+                int? deviation = null, driveTorque = null;
+                if (_torqueControl != null && trace.WantsDriveReadings()
+                    && _torqueControl.TryReadDriveTorqueAndDeviation(out var torque, out var rawDeviation))
+                {
+                    driveTorque = torque;
+                    deviation = _axisVm.Underlying.Settings.ReversedMotor ? -rawDeviation : rawDeviation; // app sign, like ReadPosition
+                }
+
+                var axis = _axisVm.Underlying;
+                trace.AddSample(new TrimTraceSample(ms, value, deviation, driveTorque, axis.EncoderCenterOffset,
+                    axis.IsTrimming, axis.EffectiveTrimAssist(Environment.TickCount64), axis.TrimControlHeld,
+                    Volatile.Read(ref _appliedTorqueDisplay)));
+            }
+            catch
+            {
+                // Tracing must never disturb the torque path.
+            }
+        }
+
+        /// <summary>
+        /// Keeps the speed loop mode up to date (<see cref="UpdateSpeedLoopMode"/>) for changes that do not request it
+        /// themselves (e.g. a drive reconnect, the setup window's hydraulics test). Writes to the drive only on a change.
+        /// </summary>
+        private async Task RunSpeedLoopModeLoopAsync(CancellationToken ct)
+        {
+            while (!ct.IsCancellationRequested && !_isDisposed)
+            {
+                try { await Task.Delay(SPEED_LOOP_POLL_MS, ct); }
+                catch (OperationCanceledException) { break; }
+
+                try { UpdateSpeedLoopMode(); }
+                catch (Exception ex) { Debug.WriteLine($"[{_name}] Speed loop update failed: {ex.Message}"); }
+            }
+        }
+
+        /// <summary>
+        /// Whether the drive's speed loop should be P only (no integral). Measured (trim trace 2026-12-07): with PI, a
+        /// control resting 25 units off the drive command at Min Torque made the integral wind up; when the next trim
+        /// raised the torque the drive kept pushing the old way ~500 ms at its full limit (598-unit jerk) although the
+        /// command was already far the other way. P only cannot store that push. It does not close the last units against
+        /// friction, which only matters while the motor positions the control: before the first centering, centering,
+        /// autopilot (and its moving torque), return to trim and the position test keep PI. So does hydraulics off: Pitch
+        /// then sets the motor speed limit (Pn051) to 0 to jam the column, and only the integral holds it rigid (P only
+        /// would let it creep under a steady push like a damper). All axes, trim or not, so they feel the same.
+        /// </summary>
+        public static bool WantsProportionalSpeedLoop(bool centeringPerformed, bool centering, bool positionTest,
+            bool returningToCenter, bool autopilotOn, bool motorIsMoving, bool isTrimming, bool hydraulicsOn)
+            => centeringPerformed && hydraulicsOn && !centering && !positionTest && !returningToCenter && !autopilotOn
+               && !(motorIsMoving && !isTrimming);
+
+        /// <summary>Writes the speed loop mode (<see cref="WantsProportionalSpeedLoop"/>) to the drive when it changed.</summary>
+        private void UpdateSpeedLoopMode()
+        {
+            if (_speedLoopCts == null || _isDisposed) return; // axes with a drive only
+            lock (_speedLoopLock)
+            {
+                if (!_axisMovement.IsAvailable)
+                {
+                    _speedLoopProportional = null; // after a reconnect the drive may be back to its default
+                    return;
+                }
+
+                var axis = _axisVm.Underlying;
+                var proportional = WantsProportionalSpeedLoop(_centeringPerformed, _isCenteringActive, _isPositionTestActive,
+                    _isReturningToCenter, axis.AutopilotOn, axis.MotorIsMoving, axis.IsTrimming, axis.HydraulicsOn);
+                if (_speedLoopProportional == proportional) return;
+                if (!_axisMovement.SetProportionalControl(proportional)) return; // retried on the next pass
+
+                _speedLoopProportional = proportional;
+                var message = proportional
+                    ? "Speed loop: P only (torque limits set the feel; no stored push)"
+                    : axis.HydraulicsOn ? "Speed loop: PI (the motor positions the control)" : "Speed loop: PI (hydraulics off: held rigid)";
+                _logger?.Log($"[{_name}] {message}");
+                _trimTrace?.AddEvent(TrimTraceRecorder.Now, message);
+            }
+        }
+
+        /// <summary>A transition that changes who owns the motor: switch the speed loop now instead of at the next poll.</summary>
+        private void RequestSpeedLoopUpdate()
+        {
+            if (_speedLoopCts == null) return;
+            _ = Task.Run(() =>
+            {
+                try { UpdateSpeedLoopMode(); }
+                catch (Exception ex) { Debug.WriteLine($"[{_name}] Speed loop update failed: {ex.Message}"); }
+            });
+        }
+
+        /// <summary>Trim loop: an app log line that also goes into the trim trace.</summary>
+        private void TrimLog(string message)
+        {
+            _logger?.Log($"[{_name}] {message}");
+            _trimTrace?.AddEvent(TrimTraceRecorder.Now, message);
         }
 
         /// <summary>
@@ -273,6 +423,7 @@ namespace ACL_SIM_2.Services
 
                 // Trigger immediate torque recalculation with new hydraulics state
                 _ = UpdateTorqueAsync();
+                RequestSpeedLoopUpdate(); // PI while hydraulics are off (held rigid), P only again when they are back
             }
         }
 
@@ -302,6 +453,7 @@ namespace ACL_SIM_2.Services
 
                     // Actual movement is driven by ProSimManager_OnFlightControlChanged (elevator / aileron events).
                     _axisVm.Underlying.MotorIsMoving = true;
+                    RequestSpeedLoopUpdate(); // PI while the autopilot positions the control
 
                     _autopilotTorqueRampStartTick = Environment.TickCount64;
                     _autopilotTorqueRampFromTorque = _axisVm.CurrentTorque;
@@ -394,7 +546,7 @@ namespace ACL_SIM_2.Services
             lock (_trimCommandLock)
             {
                 _pendingTrimPercent = trimPercent;
-                _lastTrimUpdateTick = Environment.TickCount64;
+                _trimRequestSeq++;
 
                 if (!_trimMoveLoopRunning)
                 {
@@ -409,60 +561,245 @@ namespace ACL_SIM_2.Services
             }
         }
 
+        /// <summary>True while something else owns the motor and trim moves must not be issued.</summary>
+        private bool IsTrimMoveBlocked =>
+            _isDisposed || _axisVm.Underlying.CalibrationMode || _axisVm.Underlying.AutopilotOn || _isReturningToCenter;
+
+        /// <summary>
+        /// Follows the ProSim trim (latest value wins). Measured on hardware:
+        /// <list type="bullet">
+        /// <item>One relative move per new trim value (about every 210 ms), at the speed that makes it last until the next one
+        ///       (a held trim needs about 1 RPM). A fixed 8 RPM finished each step in ~30 ms and then stood still.</item>
+        /// <item>The drive's position smoothing filter blends those whole-RPM moves while trimming.</item>
+        /// <item>Moves are sized from where the issued moves end, not from the drive's current command, which lags while
+        ///       moves and the filter are still running (that would add the distance twice).</item>
+        /// <item>The trim assist (Trim Torque near the trim center) ramps in and out over 500 ms instead of switching, so the
+        ///       torque limit never jumps. Once the trim has stopped changing and the issued moves have run, it fades back to
+        ///       Min Torque. That is decided from the trim and the moves only, never from where the control is, so a hand
+        ///       moving the control right after a trim cannot keep the torque up.</item>
+        /// <item>When a trim starts or reverses, the assist waits while the drive command is still behind the control
+        ///       (<see cref="TrimMath.TrimAssistMayStart"/>): more torque then would pull the control the wrong way, toward
+        ///       the command. Once it started, the trim settles no earlier than when it has fully ramped up, so a short trim
+        ///       still gets it.</item>
+        /// </list>
+        /// </summary>
         private async Task RunTrimMoveLoopAsync()
         {
-            double lastIssuedTrimPercent = double.NaN;
-            _axisVm.Underlying.IsTrimming = true;
+            var axis = _axisVm.Underlying;
+            var servo = _axisMovement.IsAvailable;
+            // Scales with the calibrated travel, so it means the same on any gearing.
+            var toleranceUnits = TrimMath.TravelUnits(axis.Settings, TRIM_TOLERANCE_TRAVEL);
+            var gateUnits = TrimMath.TravelUnits(axis.Settings, TRIM_ASSIST_GATE_TRAVEL);
+            var gateDirection = 0;                // trim direction the assist gate is set up for (0 = no move yet)
+            var assistGateOpen = false;           // the assist may ramp up
+            var gateStartTick = 0L;               // when the trim started / reversed
+            var assistFullTick = 0L;              // when the assist is fully up after the gate opened
+            var applied = double.NaN;   // trim percent last sent to the motor
+            var target = double.NaN;    // its trim center (encoder units)
+            var issuedEnd = double.NaN; // where the drive command ends once the issued moves have run
+            var movesDoneTick = 0L;     // when the issued pulses should be finished
+            var lastSendTick = 0L;
+            double intervalMs = TRIM_EXPECTED_INTERVAL_MS;
+            long consumedSeq;
+            var released = false;
+            IDisposable? filter = null;
+
+            lock (_trimCommandLock) consumedSeq = _trimRequestSeq;
+
+            bool TrimChanged()
+            {
+                lock (_trimCommandLock)
+                    return double.IsNaN(applied) || Math.Abs(_pendingTrimPercent - applied) > 0.01;
+            }
+
+            // Waits up to maxMs while keepWaiting() holds; false when the trim changed or trimming must stop.
+            async Task<bool> WaitAsync(long maxMs, Func<bool> keepWaiting, Action? eachStep = null)
+            {
+                var end = Environment.TickCount64 + maxMs;
+                while (Environment.TickCount64 < end && keepWaiting())
+                {
+                    await Task.Delay(20);
+                    if (IsTrimMoveBlocked || TrimChanged()) return false;
+                    eachStep?.Invoke();
+                }
+                return true;
+            }
+
+            void MoveToLatestTrim()
+            {
+                lock (_trimCommandLock)
+                {
+                    applied = _pendingTrimPercent;
+                    consumedSeq = _trimRequestSeq;
+                }
+                // Always from the ORIGINAL base center, never from the current encoder.
+                var previousCenter = axis.EncoderCenterOffset;
+                target = _trimBaseCenterOffset + ConvertTrimPercentToEncoderOffset(applied);
+                // Which way the trim center moves: a control ahead of it is held by hand (Axis.NoteTrimControlPosition).
+                var moveDirection = Math.Abs(target - previousCenter) > 0.5 ? Math.Sign(target - previousCenter) : 0;
+                if (moveDirection != 0)
+                    axis.TrimDirection = moveDirection;
+                // A trim that starts or reverses waits until the drive command is no longer behind the control before
+                // the assist rises (TrimMath.TrimAssistMayStart).
+                if (moveDirection != 0 && moveDirection != gateDirection)
+                {
+                    // A reversal within this trim: the control lagging behind the old direction is now "ahead" of the new
+                    // one. That is the motor's lag, not a hand: held detection arms once the trim center has reached it.
+                    if (gateDirection != 0 && !axis.TrimControlHeld)
+                        axis.TrimHeldDetectionArmed = false;
+                    CloseAssistGate(moveDirection);
+                }
+                if (moveDirection != 0)
+                    _trimTrace?.SetDirection(moveDirection, TrimTraceRecorder.Now); // jumps measured from here
+                ApplyRuntimeCenterOffset(target);
+                _ = UpdateTorqueAsync();
+
+                var units = double.IsNaN(issuedEnd) ? 0 : (int)Math.Round(target - issuedEnd);
+                if (units == 0) return;
+
+                var now = Environment.TickCount64;
+                if (lastSendTick > 0)
+                    intervalMs = 0.7 * intervalMs + 0.3 * Math.Clamp(now - lastSendTick, 50, 1000);
+                var rpm = TrimRpmFor(units, intervalMs, axis.Settings.MotorSpeedRpm);
+                _axisMovement.MoveRelative(units, rpm);
+                issuedEnd += units;
+                lastSendTick = now;
+                movesDoneTick = Math.Max(now, movesDoneTick) + (long)Math.Ceiling(Math.Abs(units) / (rpm * AxisMovement.UnitsPerMsAtOneRpm));
+                TrimLog($"Trim move {units} @ {rpm} RPM (interval {intervalMs:F0} ms)");
+            }
+
+            void CloseAssistGate(int direction)
+            {
+                var now = Environment.TickCount64;
+                gateDirection = direction;
+                // Already fully up (a reversal while the motor moves the control): no rise left that could release anything.
+                if (assistGateOpen && axis.TrimAssistLevel(now) >= 0.99) return;
+                assistGateOpen = false;
+                gateStartTick = now;
+                axis.SetTrimAssist(axis.TrimAssistLevel(now), now); // hold it where it is (normally Min Torque)
+            }
+
+            // Opens the assist gate once the drive command is no longer behind the control (TrimMath.TrimAssistMayStart).
+            void UpdateAssistGate()
+            {
+                if (assistGateOpen || gateDirection == 0) return;
+                if (servo)
+                {
+                    try
+                    {
+                        var snap = _axisMovement.ReadPosition();
+                        if (!TrimMath.TrimAssistMayStart(gateDirection, snap.Command, snap.Feedback, gateUnits)) return;
+                    }
+                    catch
+                    {
+                        // Drive not readable: nothing to wait for that we could see, start as without a drive.
+                    }
+                }
+
+                var now = Environment.TickCount64;
+                assistGateOpen = true;
+                assistFullTick = now + TorqueMath.TrimAssistFadeMs;
+                axis.SetTrimAssist(1.0, now);
+                _ = UpdateTorqueAsync();
+                if (servo && now - gateStartTick > TRIM_POLL_MS)
+                    TrimLog($"Trim assist ramps up {now - gateStartTick} ms after the trim started (the drive command has passed the control)");
+            }
+
+            // The trim is settled when the issued moves (and the drive filter) have run and, if the assist started, it has
+            // fully ramped up, so even a short trim gets Trim Torque. Time-based only, never from where the control is.
+            long SettledTick()
+            {
+                var settled = TrimMovesSettledTick(movesDoneTick);
+                return assistGateOpen ? Math.Max(settled, assistFullTick) : settled;
+            }
+
+            axis.TrimControlHeld = false;
+            // A control still where the last trim left it (it stopped short) is not held by hand, even if the new trim
+            // finds it "ahead": held detection arms once the trim center has reached it. One moved since may be a hand.
+            var startPosition = LatestEncoderPosition;
+            var leftByLastTrim = !double.IsNaN(_trimRestPosition)
+                && Math.Abs(startPosition - _trimRestPosition) <= TrimMath.TravelUnits(axis.Settings, TRIM_LEFT_BY_LAST_TRIM_TRAVEL);
+            axis.TrimHeldDetectionArmed = !leftByLastTrim;
+            axis.IsTrimming = true;
+            _trimTrace?.BeginTrim(TrimTraceRecorder.Now);
+            if (leftByLastTrim && Math.Abs(startPosition - axis.EncoderCenterOffset) > TrimMath.TravelUnits(axis.Settings, TRIM_TOLERANCE_TRAVEL))
+                TrimLog($"Trim: control at {startPosition:F0} is where the last trim left it ({startPosition - axis.EncoderCenterOffset:+0;-0} from the trim center): " +
+                        "not counted as held by hand");
 
             try
             {
-                while (!_isDisposed)
+                if (servo)
                 {
-                    if (_axisVm.Underlying.CalibrationMode || _axisVm.Underlying.AutopilotOn || _isReturningToCenter)
-                        return;
+                    filter = _axisMovement.UseAccelRamp(TRIM_DRIVE_FILTER_MS);
+                    var start = _axisMovement.ReadPosition();
+                    issuedEnd = start.Command;
+                    var driveTorque = _torqueControl != null && _torqueControl.TryReadDriveTorqueAndDeviation(out var t, out _) ? $"{t:+0;-0;0} %" : "?";
+                    // The state the trim starts from: a gap between the drive command and the control is what jerked.
+                    TrimLog($"Trim start: encoder {start.Feedback:F0}, drive command {start.Command:F0} (gap {start.Deviation:+0;-0;0}), " +
+                            $"trim center {axis.EncoderCenterOffset:F0}, torque limit {Volatile.Read(ref _appliedTorqueDisplay):F1} %, drive torque {driveTorque}");
+                }
 
-                    double latestTrimPercent;
+                while (!IsTrimMoveBlocked)
+                {
+                    if (_isSimPaused)
+                    {
+                        // SetSimPaused stopped the drive part-way: once unpaused, start again from where its command is.
+                        while (_isSimPaused && !IsTrimMoveBlocked) await Task.Delay(TRIM_POLL_MS);
+                        await Task.Delay(TRIM_DRIVE_FILTER_MS);
+                        if (servo) issuedEnd = _axisMovement.ReadPosition().Command;
+                        applied = double.NaN;
+                        continue;
+                    }
+
+                    // ---- Follow the trim: one move per new value ----
+                    if (TrimChanged()) MoveToLatestTrim();
+                    UpdateAssistGate();
+                    if (assistGateOpen) axis.SetTrimAssist(1.0, Environment.TickCount64); // (again) after a fade-out
+                    await Task.Delay(TRIM_POLL_MS);
+                    UpdateAssistGate();
+                    // A control ahead of the moving trim center is held by hand: no assist for it (Axis.TrimControlHeld).
+                    var wasHeld = axis.TrimControlHeld;
+                    axis.NoteTrimControlPosition(LatestEncoderPosition);
+                    if (!wasHeld && axis.TrimControlHeld)
+                        TrimLog($"Trim: control at {LatestEncoderPosition:F0} is ahead of the trim center {axis.EncoderCenterOffset:F0}: " +
+                                "counted as held by hand, no Trim Torque for the rest of this trim");
+                    if (TrimChanged() || _isSimPaused) continue;
+
+                    // ---- The trim stopped: let the last move, the drive filter and the assist ramp finish ----
+                    if (!await WaitAsync(10_000, () => Environment.TickCount64 < SettledTick(), UpdateAssistGate)) continue;
+
+                    // ---- Make sure the drive holds exactly the trim center (a safety net; normally already there) ----
+                    if (servo)
+                    {
+                        var command = _axisMovement.ReadPosition().Command;
+                        var error = (int)Math.Round(target - command);
+                        if (Math.Abs(error) > toleranceUnits)
+                        {
+                            TrimLog($"Trim: drive command {command:F0} is {error} from the trim center {target:F0}, correcting");
+                            _axisMovement.MoveRelative(error, 1);
+                            issuedEnd = target;
+                            movesDoneTick = Environment.TickCount64 + (long)Math.Ceiling(Math.Abs(error) / AxisMovement.UnitsPerMsAtOneRpm);
+                            continue;
+                        }
+                    }
+
+                    // ---- Trim done: fade the assist out, back to Min Torque ----
+                    // Decided from the trim and the issued moves only, never from where the control is: a hand moving
+                    // the control right after a trim must not keep the torque up.
+                    axis.SetTrimAssist(0.0, Environment.TickCount64);
+                    _trimTrace?.AddEvent(TrimTraceRecorder.Now, "trim settled: assist fading out");
+                    if (!await WaitAsync(TorqueMath.TrimAssistFadeMs, () => true)) continue;
+
                     lock (_trimCommandLock)
                     {
-                        latestTrimPercent = _pendingTrimPercent;
+                        if (Math.Abs(_pendingTrimPercent - applied) <= 0.01)
+                        {
+                            _trimMoveLoopRunning = false;
+                            axis.IsTrimming = false;
+                            released = true;
+                        }
                     }
-
-                    // Issue a motor command on the first iteration or whenever trim has changed.
-                    // This ensures the motor moves immediately on every trim value update,
-                    // even while ProSim is still sending new values.
-                    if (!_isSimPaused && (double.IsNaN(lastIssuedTrimPercent) || Math.Abs(latestTrimPercent - lastIssuedTrimPercent) > 0.01))
-                    {
-                        // Calculate new home from the ORIGINAL base center — never from current encoder,
-                        // so manual displacement of the axis does not corrupt the trim target.
-                        var encoderOffset = ConvertTrimPercentToEncoderOffset(latestTrimPercent);
-                        var targetEncoderCenter = _trimBaseCenterOffset + encoderOffset;
-
-                        // Update EncoderCenterOffset immediately so dynamic torque uses new home position
-                        ApplyRuntimeCenterOffset(targetEncoderCenter);
-                        _ = UpdateTorqueAsync();
-
-                        // Move to new center at fixed trim RPM
-                        _axisMovement.GoToPosition(0, TRIM_MOVE_RPM);
-                        lastIssuedTrimPercent = latestTrimPercent;
-                    }
-
-                    // Poll interval: wait, then check whether a newer trim value has arrived
-                    await Task.Delay(TRIM_FILTER_MS);
-
-                    if (_isDisposed || _axisVm.Underlying.CalibrationMode || _axisVm.Underlying.AutopilotOn || _isReturningToCenter)
-                        return;
-
-                    double currentPending;
-                    lock (_trimCommandLock)
-                    {
-                        currentPending = _pendingTrimPercent;
-                    }
-
-                    // Trim unchanged for a full poll interval — motor will reach target on its own
-                    if (Math.Abs(currentPending - lastIssuedTrimPercent) <= 0.01)
-                        return;
-
-                    // Trim has changed — loop to apply the latest value
+                    if (released) break;
                 }
             }
             catch (Exception ex)
@@ -471,29 +808,62 @@ namespace ACL_SIM_2.Services
             }
             finally
             {
-                var shouldRestart = false;
-                lock (_trimCommandLock)
-                {
-                    // If a new trim command arrived while this loop was exiting, restart so it is not lost
-                    if (!_isDisposed &&
-                        !_axisVm.Underlying.CalibrationMode &&
-                        !_axisVm.Underlying.AutopilotOn &&
-                        !_isReturningToCenter &&
-                        Environment.TickCount64 - _lastTrimUpdateTick < TRIM_FILTER_MS)
-                    {
-                        shouldRestart = true;
-                    }
-                            else
-                                {
-                                    _trimMoveLoopRunning = false;
-                                    _axisVm.Underlying.IsTrimming = false;
-                                }
-                            }
+                filter?.Dispose();
+                // Before a possible restart below, whose BeginTrim then carries the same trace on.
+                _trimTrace?.EndTrim(TrimTraceRecorder.Now);
+                _trimRestPosition = LatestEncoderPosition; // where this trim left the control
 
-                            if (shouldRestart)
-                                _ = Task.Run(RunTrimMoveLoopAsync);
+                if (!released)
+                {
+                    var shouldRestart = false;
+                    lock (_trimCommandLock)
+                    {
+                        // A trim value that arrived while this loop was exiting must not be lost.
+                        if (!IsTrimMoveBlocked && _trimRequestSeq != consumedSeq)
+                        {
+                            shouldRestart = true;
+                        }
+                        else
+                        {
+                            _trimMoveLoopRunning = false;
+                            axis.IsTrimming = false;
                         }
                     }
+
+                    if (shouldRestart)
+                        _ = Task.Run(RunTrimMoveLoopAsync);
+                    else
+                        axis.SetTrimAssist(0.0, Environment.TickCount64); // interrupted: never leave the assist up
+                }
+
+                _ = UpdateTorqueAsync();
+            }
+        }
+
+        /// <summary>When the issued trim moves, including the drive's smoothing filter, have run (the trim is then settled).</summary>
+        public static long TrimMovesSettledTick(long movesDoneTick) => movesDoneTick + TRIM_DRIVE_FILTER_MS + 50;
+
+        /// <summary>Test hook: as if Center Controls had found the center at <paramref name="center"/> (trim moves are then allowed).</summary>
+        internal void SetCenteredForTests(double center)
+        {
+            _trimBaseCenterOffset = center;
+            _centeringPerformed = true;
+            ApplyRuntimeCenterOffset(center);
+        }
+
+        /// <summary>Test hook: a ProSim trim value, as if received from the simulator.</summary>
+        internal void ReceiveTrimForTests(double rawTrim)
+            => ProSimManager_OnTrimChanged(this, new DataRefValueChangedEventArgs("trim", rawTrim));
+
+        /// <summary>
+        /// Whole RPM (1..max) at which <paramref name="units"/> take about <paramref name="intervalMs"/>, so a move lasts
+        /// until the next one is expected instead of sprinting and stopping.
+        /// </summary>
+        public static int TrimRpmFor(int units, double intervalMs, int maxRpm)
+        {
+            var rpm = Math.Abs(units) / (Math.Max(1, intervalMs) * AxisMovement.UnitsPerMsAtOneRpm);
+            return (int)Math.Clamp(Math.Round(rpm), 1, Math.Max(1, maxRpm));
+        }
 
 
         private void ApplyRuntimeCenterOffset(double encoderCenterOffset)
@@ -702,18 +1072,8 @@ namespace ACL_SIM_2.Services
                 if (_overrideDetector.IsTriggered) return;
             }
 
-            int rawTorque;
-            try
-            {
-                // Register 370 (Dn002) reports average torque already in percentage units (0-100),
-                rawTorque = _torqueControl.GetExternalTorque();
-                //  Debug.WriteLine($"[{_name}] rawTorque: {rawTorque}");
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[{_name}] GetExternalTorque failed: {ex.Message}");
-                return;
-            }
+            // Register 370 (Dn02) reports the average torque the drive puts out, in percent. Not readable: check next time.
+            if (!_torqueControl.TryReadDriveTorqueAndDeviation(out var rawTorque, out _)) return;
 
             var settings = _axisVm.Underlying.Settings;
             bool fired;
@@ -814,6 +1174,7 @@ namespace ACL_SIM_2.Services
                 var cts = new CancellationTokenSource();
                 _returnCts = cts;
                 _isReturningToCenter = true;
+                RequestSpeedLoopUpdate(); // PI for the return
                 _returnTask = Task.Run(() => RunReturnToCenterAsync(previous, loopTask, cts, fromOverride));
             }
         }
@@ -887,6 +1248,7 @@ namespace ACL_SIM_2.Services
                     System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
                         _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.MotorIsMoving)));
                     _ = UpdateTorqueAsync();
+                    RequestSpeedLoopUpdate(); // back to P only
 
                     if (_centeringPerformed && _lastRawTrimValue != usedRawTrim)
                         ScheduleTrimMove(ScaleTrimToPercent(_lastRawTrimValue));
@@ -1013,6 +1375,7 @@ namespace ACL_SIM_2.Services
         {
             _isPositionTestActive = true;
             StopAutopilotTrackingLoop();
+            RequestSpeedLoopUpdate(); // PI for the test moves
         }
 
         /// <summary>
@@ -1022,6 +1385,7 @@ namespace ACL_SIM_2.Services
         public void ResumeAfterPositionTest()
         {
             _isPositionTestActive = false;
+            RequestSpeedLoopUpdate();
         }
 
         /// <summary>
@@ -1031,6 +1395,9 @@ namespace ACL_SIM_2.Services
 
         /// <summary>True when the motor driver is connected and has answered at least one register read.</summary>
         public bool IsServoReady => _axisEncoder != null && _axisEncoder.HasResponded && _axisMovement.IsAvailable;
+
+        /// <summary>Torque last written to the drive (display scale 0..100), NaN before the first write.</summary>
+        public double AppliedTorqueDisplay => Volatile.Read(ref _appliedTorqueDisplay);
 
         /// <summary>
         /// Sends a centering speed value to the motor via Modbus register 51.
@@ -1085,6 +1452,8 @@ namespace ACL_SIM_2.Services
             {
                 SendCenteringSpeed(configuredCenteringSpeed);
             }
+            // PI before the first centering move (centering needs the integral to land exactly).
+            await Task.Run(UpdateSpeedLoopMode);
 
             var stopwatch = Stopwatch.StartNew();
             try
@@ -1104,6 +1473,7 @@ namespace ACL_SIM_2.Services
 
                 var center = result.CenterEncoder;
                 _trimBaseCenterOffset = center;
+                _axisVm.Underlying.ResetTrimAssist();
                 _centeringPerformed = true;
                 _axisVm.Underlying.EncoderCenterOffsetAtHome = center;
                 ApplyRuntimeCenterOffset(center);
@@ -1123,6 +1493,7 @@ namespace ACL_SIM_2.Services
             finally
             {
                 _isCenteringActive = false;
+                RequestSpeedLoopUpdate(); // P only again once centered
                 if (isPitch)
                 {
                     var restoredSpeed = _axisVm.Underlying.HydraulicsOn ? configuredCenteringSpeed : 0;
@@ -1180,6 +1551,7 @@ namespace ACL_SIM_2.Services
 
             try { CancelReturnToCenter(); } catch { }
             try { StopAutopilotTrackingLoop(); } catch { }
+            try { _speedLoopCts?.Cancel(); } catch { }
 
 
             try
