@@ -50,6 +50,11 @@ namespace ACL_SIM_2.Services
         private volatile bool _isSimPaused;
         private volatile bool _isReturningToCenter;
 
+        // Hydraulics (HYDRAULICS.md): per-axis power from the ProSim pressures and switches (HydraulicsMath).
+        private readonly object _hydraulicsLock = new object();
+        private volatile bool _hydraulicTestActive;      // setup window "Test Hydraulics Off": no power whatever ProSim says
+        private volatile bool _returnSkippedUnpowered;   // a return to trim was skipped while the control could not self-center
+
         /// <summary>How often the trim loop checks for a new trim value.</summary>
         private const int TRIM_POLL_MS = 100;
         /// <summary>Expected time between trim moves before it has been measured (100 ms poll + sending the move).</summary>
@@ -72,13 +77,16 @@ namespace ACL_SIM_2.Services
         private double _latestEncoderPosition = double.NaN; // latest raw reading from the encoder thread
         private double _appliedTorqueDisplay = double.NaN;  // last torque decided (display scale), for the UI
 
-        // Trim trace (Roll, Rudder with a drive): every reading around each trim, with the drive torque and command, written
-        // to %APPDATA%\ACL-SIM-2\trim-traces; jumps of the control go to the app log (TrimTraceRecorder).
+        // Trace (every axis with a drive): every reading around each trim (Roll, Rudder) and each hydraulic power change, with
+        // the drive torque and command, written to %APPDATA%\ACL-SIM-2\trim-traces; jumps of the control during trims go to
+        // the app log (TrimTraceRecorder).
         private readonly TrimTraceRecorder? _trimTrace;
         /// <summary>Movement against the trim direction logged as a jump (fraction of the calibrated travel per side, ~10 units).</summary>
         private const double TRIM_JUMP_WRONG_WAY_TRAVEL = 0.001;
         /// <summary>Speed logged as a jump: this fraction of the travel per second (~0.5 units/ms; a held trim moves ~0.17).</summary>
         private const double TRIM_JUMP_SPEED_TRAVEL_PER_S = 0.05;
+        /// <summary>How long a hydraulic power change is traced (the level ramp takes up to ~5 s, then the control settles).</summary>
+        private const int HYDRAULICS_TRACE_MS = 12_000;
 
         // Speed loop mode (every axis with a drive): P only while the torque limits set the feel (flying, trimming), PI while
         // the motor positions the control or hydraulics are off (WantsProportionalSpeedLoop). Applied right away at those
@@ -86,7 +94,6 @@ namespace ACL_SIM_2.Services
         private CancellationTokenSource? _speedLoopCts;
         private const int SPEED_LOOP_POLL_MS = 100;
         private readonly object _speedLoopLock = new object();
-        private bool? _speedLoopProportional; // last mode written to the drive (null = unknown, write again)
 
         private const int AUTOPILOT_TORQUE_RAMP_MS = 2000; // Duration of the torque ramp when autopilot engages, in milliseconds
         private long _autopilotTorqueRampStartTick = 0;
@@ -121,20 +128,78 @@ namespace ACL_SIM_2.Services
 
         /// <summary>
         /// Pre-activates the centering state before the async centering task begins executing.
-        /// Sets <c>_isCenteringActive</c> to <c>true</c> and, for the Pitch axis, immediately
-        /// sends the configured centering speed so that a hydraulics-off event arriving in the
-        /// small window between <see cref="CenterAllControls"/> setup and the task start cannot
-        /// override the centering speed to 0.
+        /// Sets <c>_isCenteringActive</c> to <c>true</c> and immediately sends the configured centering speed
+        /// (<see cref="ApplyCenteringSpeed"/>), so that a hydraulics-off event arriving in the small window between
+        /// <see cref="CenterAllControls"/> setup and the task start cannot set the speed to 0.
         /// </summary>
         public void PrepareCentering()
         {
             _isCenteringActive = true;
             RequestSpeedLoopUpdate(); // PI for positioning
+            ApplyCenteringSpeed();
+        }
 
-            if (string.Equals(_name, "Pitch", StringComparison.OrdinalIgnoreCase))
+        /// <summary>
+        /// True while the control does not self-center: Pitch or Rudder without hydraulic power
+        /// (<see cref="HydraulicsMath.StopsSelfCenteringWhenUnpowered"/>), except while centering or the position test
+        /// need the motor to move.
+        /// </summary>
+        private bool SelfCenteringStopped
+            => HydraulicsMath.StopsSelfCenteringWhenUnpowered(_name) && !_axisVm.Underlying.HydraulicsOn
+               && !_isCenteringActive && !_isPositionTestActive;
+
+        // Pitch / Rudder after the hydraulic power came back: the centering speed rises with the power level
+        // (HydraulicsMath.CenteringSpeedFraction) and never goes down again until the power is full (or lost again).
+        // Guarded by _centeringSpeedLock with _lastCenteringSpeed.
+        private readonly object _centeringSpeedLock = new object();
+        private bool _centeringSpeedRising;
+        private double _centeringSpeedFraction;
+        private int _lastCenteringSpeed = -1;
+
+        /// <summary>
+        /// Writes the centering speed the axis needs now: 0 while <see cref="SelfCenteringStopped"/> (the drive's speed
+        /// limit, Pn051, is then 0, so the control stays where the pilot leaves it instead of returning to center);
+        /// while the speed rises after power came back (<see cref="_centeringSpeedRising"/>), the configured speed scaled
+        /// by the power level, at least 1 r/min so the control still centers; otherwise the configured Self Centering
+        /// Speed. <paramref name="onlyIfChanged"/>: skip the write when the drive already has that value (the hydraulic
+        /// follow loop, every 50 ms).
+        /// </summary>
+        public void ApplyCenteringSpeed(bool onlyIfChanged = false)
+        {
+            var configured = AxisSettings.ConvertCenteringSpeedToActual(_axisVm.Underlying.Settings.SelfCenteringSpeed);
+            int speed;
+            lock (_centeringSpeedLock)
             {
-                var configuredCenteringSpeed = AxisSettings.ConvertCenteringSpeedToActual(_axisVm.Underlying.Settings.SelfCenteringSpeed);
-                SendCenteringSpeed(configuredCenteringSpeed);
+                if (SelfCenteringStopped)
+                    speed = 0;
+                else if (_centeringSpeedRising && !_isCenteringActive && !_isPositionTestActive)
+                {
+                    _centeringSpeedFraction = Math.Max(_centeringSpeedFraction,
+                        HydraulicsMath.CenteringSpeedFraction(_axisVm.Underlying.HydraulicPowerLevel(Environment.TickCount64)));
+                    if (_centeringSpeedFraction >= 1.0) _centeringSpeedRising = false;
+                    speed = Math.Min(configured, Math.Max(1, (int)Math.Round(configured * _centeringSpeedFraction)));
+                }
+                else
+                    speed = configured;
+
+                if (onlyIfChanged && speed == _lastCenteringSpeed) return;
+                if (speed != _lastCenteringSpeed)
+                    _trimTrace?.AddEvent(TrimTraceRecorder.Now, $"Centering speed (Pn051) {speed} r/min (configured {configured})");
+                _lastCenteringSpeed = speed;
+            }
+            SendCenteringSpeed(speed);
+        }
+
+        private bool CenteringSpeedRising { get { lock (_centeringSpeedLock) return _centeringSpeedRising; } }
+
+        /// <summary>Pitch / Rudder: the power came back (start the centering speed from 0) or went away (no rise pending).</summary>
+        private void SetCenteringSpeedRising(bool rising)
+        {
+            if (!HydraulicsMath.StopsSelfCenteringWhenUnpowered(_name)) return;
+            lock (_centeringSpeedLock)
+            {
+                _centeringSpeedRising = rising;
+                _centeringSpeedFraction = 0.0;
             }
         }
 
@@ -187,16 +252,12 @@ namespace ACL_SIM_2.Services
                 _axisEncoder.ReadHandler = OnEncoderRead;
                 _axisEncoder.ValueUpdated += OnEncoderValueUpdated;
 
-                var hasTrim = string.Equals(_name, "Roll", StringComparison.OrdinalIgnoreCase)
-                           || string.Equals(_name, "Rudder", StringComparison.OrdinalIgnoreCase);
-                if (hasTrim)
-                {
-                    var settings = axisVm.Underlying.Settings;
-                    _trimTrace = new TrimTraceRecorder(_name,
-                        wrongWayUnits: TrimMath.TravelUnits(settings, TRIM_JUMP_WRONG_WAY_TRAVEL),
-                        fastUnitsPerMs: TrimMath.TravelUnits(settings, TRIM_JUMP_SPEED_TRAVEL_PER_S) / 1000.0,
-                        log: m => _logger?.Log(m));
-                }
+                // Every axis with a drive: trims (Roll, Rudder) and hydraulic power changes (all) are traced.
+                var settings = axisVm.Underlying.Settings;
+                _trimTrace = new TrimTraceRecorder(_name,
+                    wrongWayUnits: TrimMath.TravelUnits(settings, TRIM_JUMP_WRONG_WAY_TRAVEL),
+                    fastUnitsPerMs: TrimMath.TravelUnits(settings, TRIM_JUMP_SPEED_TRAVEL_PER_S) / 1000.0,
+                    log: m => _logger?.Log(m));
 
                 // Every axis with a drive: the same feel (P-only speed loop while flying), trim or not.
                 var speedLoopCts = new CancellationTokenSource();
@@ -207,10 +268,10 @@ namespace ACL_SIM_2.Services
             // Subscribe to encoder position changes
             _axisVm.PropertyChanged += OnAxisPropertyChanged;
 
-            // Subscribe to ProSim hydraulics availability changes
+            // Subscribe to ProSim hydraulics changes
             if (_proSimManager != null)
             {
-                _proSimManager.OnHydraulicsAvailableChanged += ProSimManager_OnHydraulicsAvailableChanged;
+                _proSimManager.OnHydraulicsChanged += ProSimManager_OnHydraulicsChanged;
                 _proSimManager.OnPauseChanged += ProSimManager_OnPauseChanged;
 
                 // Subscribe to ProSim autopilot command changes (Pitch and Roll only)
@@ -232,6 +293,8 @@ namespace ACL_SIM_2.Services
                 {
                     _proSimManager.OnTrimRudderChanged += ProSimManager_OnTrimChanged;
                 }
+
+                RefreshHydraulics(); // ProSim may already be connected
             }
         }
 
@@ -266,17 +329,18 @@ namespace ACL_SIM_2.Services
             {
                 var ms = TrimTraceRecorder.Now;
                 int? deviation = null, driveTorque = null;
-                if (_torqueControl != null && trace.WantsDriveReadings()
-                    && _torqueControl.TryReadDriveTorqueAndDeviation(out var torque, out var rawDeviation))
+                if (trace.WantsDriveReadings() && TryReadDriveMonitors(out var torque, out var appDeviation))
                 {
                     driveTorque = torque;
-                    deviation = _axisVm.Underlying.Settings.ReversedMotor ? -rawDeviation : rawDeviation; // app sign, like ReadPosition
+                    deviation = appDeviation;
                 }
 
                 var axis = _axisVm.Underlying;
+                var now = Environment.TickCount64;
+                var speedLoop = Volatile.Read(ref _speedLoopMode) switch { SpeedLoopPI => "PI", SpeedLoopP => "P", _ => null };
                 trace.AddSample(new TrimTraceSample(ms, value, deviation, driveTorque, axis.EncoderCenterOffset,
-                    axis.IsTrimming, axis.EffectiveTrimAssist(Environment.TickCount64), axis.TrimControlHeld,
-                    Volatile.Read(ref _appliedTorqueDisplay)));
+                    axis.IsTrimming, axis.EffectiveTrimAssist(now), axis.TrimControlHeld,
+                    Volatile.Read(ref _appliedTorqueDisplay), axis.HydraulicPowerLevel(now), speedLoop));
             }
             catch
             {
@@ -307,8 +371,9 @@ namespace ACL_SIM_2.Services
         /// command was already far the other way. P only cannot store that push. It does not close the last units against
         /// friction, which only matters while the motor positions the control: before the first centering, centering,
         /// autopilot (and its moving torque), return to trim and the position test keep PI. So does hydraulics off: Pitch
-        /// then sets the motor speed limit (Pn051) to 0 to jam the column, and only the integral holds it rigid (P only
-        /// would let it creep under a steady push like a damper). All axes, trim or not, so they feel the same.
+        /// and Rudder then set the motor speed limit (Pn051) to 0 so the control does not self-center and stays where the
+        /// pilot leaves it, and the integral keeps it there (P only would let it creep under a light steady push like a
+        /// damper). All axes, trim or not, so they feel the same.
         /// </summary>
         public static bool WantsProportionalSpeedLoop(bool centeringPerformed, bool centering, bool positionTest,
             bool returningToCenter, bool autopilotOn, bool motorIsMoving, bool isTrimming, bool hydraulicsOn)
@@ -323,23 +388,155 @@ namespace ACL_SIM_2.Services
             {
                 if (!_axisMovement.IsAvailable)
                 {
-                    _speedLoopProportional = null; // after a reconnect the drive may be back to its default
+                    Volatile.Write(ref _speedLoopMode, SpeedLoopUnknown); // after a reconnect the drive may be back to its default
+                    ResetSpeedLoopSettle();
                     return;
                 }
 
                 var axis = _axisVm.Underlying;
                 var proportional = WantsProportionalSpeedLoop(_centeringPerformed, _isCenteringActive, _isPositionTestActive,
                     _isReturningToCenter, axis.AutopilotOn, axis.MotorIsMoving, axis.IsTrimming, axis.HydraulicsOn);
-                if (_speedLoopProportional == proportional) return;
+                var mode = proportional ? SpeedLoopP : SpeedLoopPI;
+                if (_speedLoopMode == mode)
+                {
+                    ResetSpeedLoopSettle();
+                    return;
+                }
+
+                var settledNote = "";
+                if (proportional && !SpeedLoopMayTurnProportional(axis, out settledNote)) return; // still PI; checked again at the next poll
                 if (!_axisMovement.SetProportionalControl(proportional)) return; // retried on the next pass
 
-                _speedLoopProportional = proportional;
-                var message = proportional
-                    ? "Speed loop: P only (torque limits set the feel; no stored push)"
-                    : axis.HydraulicsOn ? "Speed loop: PI (the motor positions the control)" : "Speed loop: PI (hydraulics off: held rigid)";
-                _logger?.Log($"[{_name}] {message}");
-                _trimTrace?.AddEvent(TrimTraceRecorder.Now, message);
+                Volatile.Write(ref _speedLoopMode, mode);
+                TraceLog(proportional
+                    ? "Speed loop: P only (torque limits set the feel; no stored push)" + settledNote
+                    : axis.HydraulicsOn ? "Speed loop: PI (the motor positions the control)" : "Speed loop: PI (hydraulics off: control stays where it is left)");
             }
+        }
+
+        // Speed loop mode last written to the drive (written under _speedLoopLock, read by the trace on the encoder thread).
+        private const int SpeedLoopUnknown = 0, SpeedLoopPI = 1, SpeedLoopP = 2;
+        private int _speedLoopMode; // SpeedLoopUnknown: write again
+
+        // PI -> P waits until the drive rests on its command with little effort (SpeedLoopMayTurnProportional). Guarded by
+        // _speedLoopLock.
+        private long _speedLoopWaitSinceTick;    // when the switch to P started waiting (0 = not waiting)
+        private long _speedLoopWaitLogTick;      // last "still waiting" log line
+        private long _speedLoopSettleSinceTick;  // first reading of the current run at rest on the command (0 = none)
+        private double _speedLoopSettleEncoder;  // control position at the start of that run
+        /// <summary>The control must rest on the drive command this long before the speed loop turns P only.</summary>
+        private const int SPEED_LOOP_SETTLE_MS = 300;
+        /// <summary>Drive deviation (and control movement) counted as resting on the command: fraction of the travel (~50 units).</summary>
+        private const double SPEED_LOOP_SETTLE_TRAVEL = 0.005;
+        /// <summary>Drive torque counted as little effort (display %, at least Min Torque + 1).</summary>
+        private const double SPEED_LOOP_SETTLE_TORQUE_PERCENT = 5.0;
+        /// <summary>A wait shorter than this is the normal settle and is not logged.</summary>
+        private const int SPEED_LOOP_WAIT_LOG_MS = 600;
+        /// <summary>Drive monitors unreadable this long: switch to P without the check (as before it existed).</summary>
+        private const int SPEED_LOOP_UNREADABLE_MS = 3000;
+        /// <summary>Trace at the start of a logged wait (once per wait).</summary>
+        private const int SPEED_LOOP_TRACE_MS = 4000;
+        /// <summary>Trace after the switch to P that ends a logged wait.</summary>
+        private const int SPEED_LOOP_SWITCH_TRACE_MS = 2000;
+
+        private void ResetSpeedLoopSettle()
+        {
+            _speedLoopWaitSinceTick = 0;
+            _speedLoopWaitLogTick = 0;
+            _speedLoopSettleSinceTick = 0;
+        }
+
+        /// <summary>
+        /// Whether a drive reading counts as the control resting on the drive command with little effort: the deviation
+        /// is readable and within <paramref name="maxDeviation"/>, and the drive torque (register scale) within
+        /// <paramref name="maxTorqueRegister"/> and at most half the torque limit written to the drive
+        /// (<paramref name="torqueLimitRegister"/>). A torque at its limit says nothing about the integral behind it: trace
+        /// 2026-12-08 (Roll) rested on its command at +6 = the 2 % Min Torque limit, turned P, and the stored push, released
+        /// as the positional torque rose off center, drove the control to the stop.
+        /// </summary>
+        public static bool DriveRestsOnCommand(int deviation, int driveTorque, double maxDeviation, int maxTorqueRegister,
+            int torqueLimitRegister)
+            => !ServoPositionSnapshot.IsSaturated(deviation) && Math.Abs(deviation) <= maxDeviation
+               && Math.Abs(driveTorque) <= maxTorqueRegister && 2 * Math.Abs(driveTorque) <= torqueLimitRegister;
+
+        /// <summary>
+        /// One read of the drive's torque (Dn02, raw signed %) and position deviation (Dn03) in app sign (command minus
+        /// control, like <see cref="AxisMovement.ReadPosition"/>). False without a drive or when the read failed.
+        /// </summary>
+        private bool TryReadDriveMonitors(out int driveTorque, out int deviation)
+        {
+            deviation = 0;
+            driveTorque = 0;
+            if (_torqueControl == null || !_torqueControl.TryReadDriveTorqueAndDeviation(out driveTorque, out var raw)) return false;
+            deviation = _axisVm.Underlying.Settings.ReversedMotor ? -raw : raw;
+            return true;
+        }
+
+        /// <summary>
+        /// PI -> P only once the speed loop integral holds little: the control has rested on the drive command for
+        /// <see cref="SPEED_LOOP_SETTLE_MS"/> with low drive torque. The drive KEEPS the integral when the PC input turns
+        /// the loop P only, and P alone can no longer wind it down. Measured (trace 2026-12-07, Roll): hydraulics off (PI,
+        /// Hydraulic Off Torque), the control held 3600 units right of center wound the integral up; power back, P only,
+        /// the control released went through center to the left stop and stayed there, the drive pushing left at its full
+        /// limit (+132) against a command 10 000 units to the right. Under PI the integral winds down as the control comes
+        /// back, so the switch waits (logged when it takes longer than the normal settle).
+        /// </summary>
+        private bool SpeedLoopMayTurnProportional(Axis axis, out string note)
+        {
+            note = "";
+            if (_torqueControl == null) return true; // nothing to read: switch as before
+            var now = Environment.TickCount64;
+            if (_speedLoopWaitSinceTick == 0) _speedLoopWaitSinceTick = now;
+            if (!TryReadDriveMonitors(out var torque, out var deviation))
+            {
+                if (now - _speedLoopWaitSinceTick < SPEED_LOOP_UNREADABLE_MS) return false;
+                note = " (drive torque / deviation unreadable: switched without checking that the control rests)";
+                ResetSpeedLoopSettle();
+                return true;
+            }
+
+            var encoder = LatestEncoderPosition;
+            var maxDeviation = TrimMath.TravelUnits(axis.Settings, SPEED_LOOP_SETTLE_TRAVEL, minUnits: 10);
+            var maxTorque = TorqueMath.ToRegisterValue(Math.Max(SPEED_LOOP_SETTLE_TORQUE_PERCENT, axis.Settings.MinTorquePercent + 1.0));
+            var torqueLimit = TorqueMath.ToRegisterValue(Volatile.Read(ref _appliedTorqueDisplay));
+            var rests = DriveRestsOnCommand(deviation, torque, maxDeviation, maxTorque, torqueLimit);
+            if (rests && _speedLoopSettleSinceTick != 0 && Math.Abs(encoder - _speedLoopSettleEncoder) > maxDeviation)
+                rests = false; // still moving through the command
+
+            var waited = now - _speedLoopWaitSinceTick;
+            if (!rests)
+            {
+                _speedLoopSettleSinceTick = 0;
+                if (waited >= SPEED_LOOP_WAIT_LOG_MS && now - _speedLoopWaitLogTick >= 2000)
+                {
+                    // Trace the start of a long wait once, not all of it: a trace reads the drive on every encoder reading,
+                    // which halves the torque update rate, and a hand on the control can keep the wait going for minutes.
+                    // The switch itself is traced below.
+                    if (_speedLoopWaitLogTick == 0)
+                        _trimTrace?.Hold(TrimTraceRecorder.Now, TrimTraceRecorder.Now + SPEED_LOOP_TRACE_MS, "speed-loop");
+                    _speedLoopWaitLogTick = now;
+                    TraceLog($"Speed loop: staying PI until the control rests on the drive command ({waited} ms so far): " +
+                             $"control {encoder:F0}, deviation {deviation:+0;-0;0}{(ServoPositionSnapshot.IsSaturated(deviation) ? " (reporting limit)" : "")}, " +
+                             $"drive torque {torque:+0;-0;0} (limit for P {maxTorque}, deviation {maxDeviation:F0})");
+                }
+                return false;
+            }
+
+            if (_speedLoopSettleSinceTick == 0)
+            {
+                _speedLoopSettleSinceTick = now;
+                _speedLoopSettleEncoder = encoder;
+            }
+            if (now - _speedLoopSettleSinceTick < SPEED_LOOP_SETTLE_MS) return false;
+
+            // A logged wait ends: trace the switch to P (the history before it and SPEED_LOOP_SWITCH_TRACE_MS after).
+            if (_speedLoopWaitLogTick != 0)
+                _trimTrace?.Hold(TrimTraceRecorder.Now, TrimTraceRecorder.Now + SPEED_LOOP_SWITCH_TRACE_MS, "speed-loop");
+            note = waited >= SPEED_LOOP_WAIT_LOG_MS
+                ? $" after waiting {waited} ms for the control to rest on the drive command (deviation {deviation:+0;-0;0}, drive torque {torque:+0;-0;0})"
+                : $" (deviation {deviation:+0;-0;0}, drive torque {torque:+0;-0;0})";
+            ResetSpeedLoopSettle();
+            return true;
         }
 
         /// <summary>A transition that changes who owns the motor: switch the speed loop now instead of at the next poll.</summary>
@@ -353,8 +550,8 @@ namespace ACL_SIM_2.Services
             });
         }
 
-        /// <summary>Trim loop: an app log line that also goes into the trim trace.</summary>
-        private void TrimLog(string message)
+        /// <summary>An app log line (axis-prefixed) that also goes into the trace (trim loop, speed loop, hydraulics).</summary>
+        private void TraceLog(string message)
         {
             _logger?.Log($"[{_name}] {message}");
             _trimTrace?.AddEvent(TrimTraceRecorder.Now, message);
@@ -392,38 +589,132 @@ namespace ACL_SIM_2.Services
             _axisVm.EncoderPosition = value;
         }
 
+        private void ProSimManager_OnHydraulicsChanged(object? sender, DataRefValueChangedEventArgs e) => RefreshHydraulics();
+
         /// <summary>
-        /// Handles changes to ProSim hydraulics availability.
-        /// Updates HydraulicsOn state for this axis and recalculates torque immediately.
+        /// Setup window "Test Hydraulics Off": the axis behaves as without hydraulic power (torque blends to Hydraulic
+        /// Off Torque; Pitch and Rudder stop self-centering) until it is turned off again.
         /// </summary>
-        private void ProSimManager_OnHydraulicsAvailableChanged(object? sender, DataRefValueChangedEventArgs e)
+        public void SetHydraulicsTest(bool active)
         {
-            var hydraulicsAvailable = e.Value != 0;
+            _hydraulicTestActive = active;
+            RefreshHydraulics();
+        }
 
-            // Don't change HydraulicsOn if we're in calibration mode
-            if (!_axisVm.Underlying.CalibrationMode)
+        /// <summary>
+        /// Works out the hydraulic power reaching this axis's control from the ProSim values (HydraulicsMath) and starts
+        /// the level toward it at the speed of the lower display's gauge (ProSim's own value moves much faster). The
+        /// torque follows the level on every encoder reading; <see cref="FollowHydraulicRamp"/> switches the axis between
+        /// powered and unpowered when the level crosses the edge. Ignored in calibration mode.
+        /// </summary>
+        public void RefreshHydraulics()
+        {
+            if (_isDisposed) return;
+            var axis = _axisVm.Underlying;
+            var readings = _proSimManager?.Hydraulics ?? default;
+            var target = _hydraulicTestActive ? 0.0 : HydraulicsMath.TargetLevel(_name, readings);
+
+            lock (_hydraulicsLock)
             {
-                // Update the underlying axis model
-                _axisVm.Underlying.HydraulicsOn = hydraulicsAvailable;
+                if (axis.CalibrationMode) return;
+                // Pressure moves by a few psi all the time: only a real change restarts the ramp.
+                var current = axis.HydraulicPowerTarget;
+                if (current == target || (Math.Abs(current - target) < 0.02 && target > 0.0 && target < 1.0)) return;
+                axis.SetHydraulicPower(target, Environment.TickCount64);
+            }
 
-                // Notify the ViewModel to update UI bindings (BeginInvoke: never block the ProSim SDK thread on the UI)
-                System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
-                {
-                    _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.HydraulicsOn));
-                });
+            // The ramp starts from the level already applied, so the torque does not change now; the encoder thread carries
+            // it on with every reading. Without an encoder nothing else would.
+            if (_axisEncoder == null) _ = UpdateTorqueAsync();
+            FollowHydraulicRamp();
+        }
 
-                // For Pitch axis: set centering speed to 0 when hydraulics are off, restore when on
-                if (string.Equals(_name, "Pitch", StringComparison.OrdinalIgnoreCase) && !_isCenteringActive)
+        private int _hydraulicFollowRunning;
+
+        /// <summary>
+        /// While the hydraulic level ramps, checks every 50 ms whether the axis changes between powered and unpowered
+        /// (<see cref="Axis.UpdateHydraulicsOn"/>) and, for Pitch / Rudder after the power came back, raises the centering
+        /// speed with the level. One loop
+        /// per axis; it ends with the ramp.
+        /// </summary>
+        private void FollowHydraulicRamp()
+        {
+            if (Interlocked.Exchange(ref _hydraulicFollowRunning, 1) == 1) return;
+            var axis = _axisVm.Underlying;
+            _ = Task.Run(async () =>
+            {
+                try
                 {
-                    var centeringSpeed = hydraulicsAvailable
-                        ? AxisSettings.ConvertCenteringSpeedToActual(_axisVm.Underlying.Settings.SelfCenteringSpeed)
-                        : 0;
-                    SendCenteringSpeed(centeringSpeed);
+                    while (!_isDisposed)
+                    {
+                        var now = Environment.TickCount64;
+                        UpdateHydraulicState(now);
+                        if (CenteringSpeedRising) // only Pitch / Rudder (SetCenteringSpeedRising)
+                            ApplyCenteringSpeed(onlyIfChanged: true); // rises with the level (CenteringSpeedFraction)
+                        if (axis.HydraulicRampDone(now)) break;
+                        await Task.Delay(50).ConfigureAwait(false);
+                    }
                 }
+                catch (Exception ex)
+                {
+                    _logger?.Log($"[{_name}] Hydraulics follow error: {ex.Message}");
+                }
+                finally
+                {
+                    Volatile.Write(ref _hydraulicFollowRunning, 0);
+                }
+                // A new target set just as the loop ended: follow that one too.
+                if (!_isDisposed && !axis.HydraulicRampDone(Environment.TickCount64)) FollowHydraulicRamp();
+            });
+        }
 
-                // Trigger immediate torque recalculation with new hydraulics state
-                _ = UpdateTorqueAsync();
-                RequestSpeedLoopUpdate(); // PI while hydraulics are off (held rigid), P only again when they are back
+        /// <summary>
+        /// Applies a change between powered and unpowered: the status dot, the centering speed (Pitch, Rudder), the
+        /// speed loop, and on power back the return to trim or the trim catch-up.
+        /// </summary>
+        private void UpdateHydraulicState(long nowTick)
+        {
+            var axis = _axisVm.Underlying;
+            bool isOn;
+            lock (_hydraulicsLock)
+            {
+                if (!axis.UpdateHydraulicsOn(nowTick)) return;
+                isOn = axis.HydraulicsOn;
+            }
+
+            var readings = _proSimManager?.Hydraulics ?? default;
+            var indicatedPsi = HydraulicsMath.IndicatedPsi(axis.HydraulicPowerLevel(nowTick));
+            var stateMessage = $"Hydraulics {(isOn ? "ON" : "OFF")}" + (_hydraulicTestActive ? " (test)" :
+                readings.HasPressures
+                    ? $" (indicated {indicatedPsi:F0} psi; ProSim supply {HydraulicsMath.SupplyPressure(_name, readings):F0} psi: A {readings.PressureA:F0}, B {readings.PressureB:F0}, " +
+                      $"FLT CTRL A/B {readings.FltControlA}/{readings.FltControlB}, STBY RUD {(readings.StandbyRudderOn ? "on" : "off")}" +
+                      $"{(readings.StandbyLowPressure ? " low press" : "")}, NWS {(readings.NoseWheelSteeringAlternate ? "ALT" : "NORM")})"
+                    : "");
+            // Trace the control through the change (the speed loop switch, the return to center or trim, the drive's effort).
+            _trimTrace?.Hold(TrimTraceRecorder.Now, TrimTraceRecorder.Now + HYDRAULICS_TRACE_MS, "hydraulics");
+            TraceLog(stateMessage);
+
+            // BeginInvoke: never block on the UI.
+            System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+                _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.HydraulicsOn)));
+
+            SetCenteringSpeedRising(isOn); // Pitch, Rudder: back on, the centering speed rises from 0 with the pressure
+            ApplyCenteringSpeed();         // Pitch, Rudder: 0 without power (the control stays where it is left)
+            RequestSpeedLoopUpdate(); // PI while unpowered, P only again when powered
+
+            if (isOn)
+            {
+                if (_returnSkippedUnpowered && !axis.AutopilotOn)
+                {
+                    // The autopilot let go while the control could not self-center: center it now that it can.
+                    _returnSkippedUnpowered = false;
+                    StartReturnToCenter(fromOverride: false);
+                }
+                else if (_centeringPerformed && TrimMath.HasTrim(_name))
+                {
+                    // Trim was ignored without power: catch up with the current ProSim trim.
+                    ScheduleTrimMove(ScaleTrimToPercent(_lastRawTrimValue));
+                }
             }
         }
 
@@ -448,6 +739,7 @@ namespace ACL_SIM_2.Services
                 {
                     // A return-to-trim from a previous disengage must not fight the new engagement.
                     CancelReturnToCenter();
+                    _returnSkippedUnpowered = false;
                     lock (_overrideLock) _overrideDetector.Arm(Environment.TickCount64);
                     Interlocked.Exchange(ref _overrideTriggeredAtTick, 0);
 
@@ -528,10 +820,9 @@ namespace ACL_SIM_2.Services
         {
             _lastRawTrimValue = e.Value;
 
-            if (_isDisposed || _axisVm.Underlying.CalibrationMode || _axisVm.Underlying.AutopilotOn || _isReturningToCenter || !_centeringPerformed)
-            {
-                return;
-            }
+            // No trim without hydraulic power: no aileron trim in manual reversion, and pedals that do not self-center do
+            // not follow the rudder trim. UpdateHydraulicState applies the latest trim once the power is back.
+            if (IsTrimMoveBlocked || !_centeringPerformed) return;
 
             ScheduleTrimMove(ScaleTrimToPercent(e.Value));
         }
@@ -563,7 +854,8 @@ namespace ACL_SIM_2.Services
 
         /// <summary>True while something else owns the motor and trim moves must not be issued.</summary>
         private bool IsTrimMoveBlocked =>
-            _isDisposed || _axisVm.Underlying.CalibrationMode || _axisVm.Underlying.AutopilotOn || _isReturningToCenter;
+            _isDisposed || _axisVm.Underlying.CalibrationMode || _axisVm.Underlying.AutopilotOn || _isReturningToCenter
+            || !_axisVm.Underlying.HydraulicsOn;
 
         /// <summary>
         /// Follows the ProSim trim (latest value wins). Measured on hardware:
@@ -665,7 +957,7 @@ namespace ACL_SIM_2.Services
                 issuedEnd += units;
                 lastSendTick = now;
                 movesDoneTick = Math.Max(now, movesDoneTick) + (long)Math.Ceiling(Math.Abs(units) / (rpm * AxisMovement.UnitsPerMsAtOneRpm));
-                TrimLog($"Trim move {units} @ {rpm} RPM (interval {intervalMs:F0} ms)");
+                TraceLog($"Trim move {units} @ {rpm} RPM (interval {intervalMs:F0} ms)");
             }
 
             void CloseAssistGate(int direction)
@@ -702,7 +994,7 @@ namespace ACL_SIM_2.Services
                 axis.SetTrimAssist(1.0, now);
                 _ = UpdateTorqueAsync();
                 if (servo && now - gateStartTick > TRIM_POLL_MS)
-                    TrimLog($"Trim assist ramps up {now - gateStartTick} ms after the trim started (the drive command has passed the control)");
+                    TraceLog($"Trim assist ramps up {now - gateStartTick} ms after the trim started (the drive command has passed the control)");
             }
 
             // The trim is settled when the issued moves (and the drive filter) have run and, if the assist started, it has
@@ -723,7 +1015,7 @@ namespace ACL_SIM_2.Services
             axis.IsTrimming = true;
             _trimTrace?.BeginTrim(TrimTraceRecorder.Now);
             if (leftByLastTrim && Math.Abs(startPosition - axis.EncoderCenterOffset) > TrimMath.TravelUnits(axis.Settings, TRIM_TOLERANCE_TRAVEL))
-                TrimLog($"Trim: control at {startPosition:F0} is where the last trim left it ({startPosition - axis.EncoderCenterOffset:+0;-0} from the trim center): " +
+                TraceLog($"Trim: control at {startPosition:F0} is where the last trim left it ({startPosition - axis.EncoderCenterOffset:+0;-0} from the trim center): " +
                         "not counted as held by hand");
 
             try
@@ -733,9 +1025,16 @@ namespace ACL_SIM_2.Services
                     filter = _axisMovement.UseAccelRamp(TRIM_DRIVE_FILTER_MS);
                     var start = _axisMovement.ReadPosition();
                     issuedEnd = start.Command;
+                    if (start.DeviationSaturated)
+                    {
+                        // A hand holds the control too far from the command for the drive to report it: the issued trim
+                        // moves left the command on the trim center, so size the moves from there.
+                        issuedEnd = axis.EncoderCenterOffset;
+                        TraceLog($"Trim start: drive deviation at its reporting limit ({start.Deviation:+0;-0}), command taken as the trim center {issuedEnd:F0}");
+                    }
                     var driveTorque = _torqueControl != null && _torqueControl.TryReadDriveTorqueAndDeviation(out var t, out _) ? $"{t:+0;-0;0} %" : "?";
                     // The state the trim starts from: a gap between the drive command and the control is what jerked.
-                    TrimLog($"Trim start: encoder {start.Feedback:F0}, drive command {start.Command:F0} (gap {start.Deviation:+0;-0;0}), " +
+                    TraceLog($"Trim start: encoder {start.Feedback:F0}, drive command {start.Command:F0} (gap {start.Deviation:+0;-0;0}), " +
                             $"trim center {axis.EncoderCenterOffset:F0}, torque limit {Volatile.Read(ref _appliedTorqueDisplay):F1} %, drive torque {driveTorque}");
                 }
 
@@ -761,7 +1060,7 @@ namespace ACL_SIM_2.Services
                     var wasHeld = axis.TrimControlHeld;
                     axis.NoteTrimControlPosition(LatestEncoderPosition);
                     if (!wasHeld && axis.TrimControlHeld)
-                        TrimLog($"Trim: control at {LatestEncoderPosition:F0} is ahead of the trim center {axis.EncoderCenterOffset:F0}: " +
+                        TraceLog($"Trim: control at {LatestEncoderPosition:F0} is ahead of the trim center {axis.EncoderCenterOffset:F0}: " +
                                 "counted as held by hand, no Trim Torque for the rest of this trim");
                     if (TrimChanged() || _isSimPaused) continue;
 
@@ -771,11 +1070,18 @@ namespace ACL_SIM_2.Services
                     // ---- Make sure the drive holds exactly the trim center (a safety net; normally already there) ----
                     if (servo)
                     {
-                        var command = _axisMovement.ReadPosition().Command;
+                        var snap = _axisMovement.ReadPosition();
+                        var command = snap.Command;
                         var error = (int)Math.Round(target - command);
-                        if (Math.Abs(error) > toleranceUnits)
+                        if (snap.DeviationSaturated)
                         {
-                            TrimLog($"Trim: drive command {command:F0} is {error} from the trim center {target:F0}, correcting");
+                            // Command unknown (Dn03 capped at ±9999): "correcting" from it moved the trim center by
+                            // hundreds of units (trace 2026-12-07, +547 then -507). Leave the command alone.
+                            TraceLog($"Trim: control {snap.Feedback:F0} is held beyond the drive's deviation reporting limit: drive command not checked");
+                        }
+                        else if (Math.Abs(error) > toleranceUnits)
+                        {
+                            TraceLog($"Trim: drive command {command:F0} is {error} from the trim center {target:F0}, correcting");
                             _axisMovement.MoveRelative(error, 1);
                             issuedEnd = target;
                             movesDoneTick = Environment.TickCount64 + (long)Math.Ceiling(Math.Abs(error) / AxisMovement.UnitsPerMsAtOneRpm);
@@ -1196,14 +1502,21 @@ namespace ACL_SIM_2.Services
                     try { await previousReturn.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
                 }
 
-                if (_isDisposed || !_centeringPerformed)
+                // No hydraulic power (Pitch, Rudder): the control does not self-center, so it stays where the autopilot
+                // left it (the drive could not move it anyway, its speed limit is 0). Done once power is back.
+                var unpowered = SelfCenteringStopped;
+                _returnSkippedUnpowered = unpowered && !_isDisposed && _centeringPerformed;
+                var skipReason = _isDisposed || !_centeringPerformed
+                    ? $"disposed={_isDisposed}, centeringPerformed={_centeringPerformed}"
+                    : unpowered ? "hydraulics off, the control stays where it is" : null;
+                if (skipReason != null)
                 {
-                    _logger?.Log($"[{_name}] Return to trim skipped (disposed={_isDisposed}, centeringPerformed={_centeringPerformed})");
                     if (loopTask != null)
                     {
                         try { await loopTask.WaitAsync(TimeSpan.FromSeconds(1)); } catch { }
                     }
                     _axisMovement.Stop();
+                    _logger?.Log($"[{_name}] Return to trim skipped: {skipReason}");
                     return;
                 }
 
@@ -1376,6 +1689,7 @@ namespace ACL_SIM_2.Services
             _isPositionTestActive = true;
             StopAutopilotTrackingLoop();
             RequestSpeedLoopUpdate(); // PI for the test moves
+            ApplyCenteringSpeed();    // the motor must be able to move even without hydraulic power
         }
 
         /// <summary>
@@ -1386,6 +1700,7 @@ namespace ACL_SIM_2.Services
         {
             _isPositionTestActive = false;
             RequestSpeedLoopUpdate();
+            ApplyCenteringSpeed();    // back to 0 if Pitch / Rudder have no hydraulic power
         }
 
         /// <summary>
@@ -1403,7 +1718,7 @@ namespace ACL_SIM_2.Services
         /// Sends a centering speed value to the motor via Modbus register 51.
         /// </summary>
         /// <param name="speed">Speed value (0-3000)</param>
-        public void SendCenteringSpeed(int speed)
+        private void SendCenteringSpeed(int speed)
         {
             if (_isDisposed || _torqueControl == null) return;
             try { _torqueControl.SetCenteringSpeed(speed); }
@@ -1445,13 +1760,8 @@ namespace ACL_SIM_2.Services
             log($"[{_name}] Centering started - EncoderCenterOffset = {_axisVm.Underlying.EncoderCenterOffset:F2}" +
                 (savedGain != 0 ? $", saved gain {savedGain:F3}" : settings.CenteringGain != 0 ? ", saved gain ignored (Motor Reversed changed or out of range)" : ""));
 
-            var isPitch = string.Equals(_name, "Pitch", StringComparison.OrdinalIgnoreCase);
-            var configuredCenteringSpeed = AxisSettings.ConvertCenteringSpeedToActual(settings.SelfCenteringSpeed);
             _isCenteringActive = true;
-            if (isPitch)
-            {
-                SendCenteringSpeed(configuredCenteringSpeed);
-            }
+            ApplyCenteringSpeed(); // the configured speed while centering, even without hydraulic power
             // PI before the first centering move (centering needs the integral to land exactly).
             await Task.Run(UpdateSpeedLoopMode);
 
@@ -1494,11 +1804,7 @@ namespace ACL_SIM_2.Services
             {
                 _isCenteringActive = false;
                 RequestSpeedLoopUpdate(); // P only again once centered
-                if (isPitch)
-                {
-                    var restoredSpeed = _axisVm.Underlying.HydraulicsOn ? configuredCenteringSpeed : 0;
-                    SendCenteringSpeed(restoredSpeed);
-                }
+                ApplyCenteringSpeed();    // back to 0 if Pitch / Rudder have no hydraulic power
             }
         }
 
@@ -1558,7 +1864,7 @@ namespace ACL_SIM_2.Services
             {
                 if (_proSimManager != null)
                 {
-                    _proSimManager.OnHydraulicsAvailableChanged -= ProSimManager_OnHydraulicsAvailableChanged;
+                    _proSimManager.OnHydraulicsChanged -= ProSimManager_OnHydraulicsChanged;
                     _proSimManager.OnPauseChanged -= ProSimManager_OnPauseChanged;
 
                     if (string.Equals(_name, "Pitch", StringComparison.OrdinalIgnoreCase))

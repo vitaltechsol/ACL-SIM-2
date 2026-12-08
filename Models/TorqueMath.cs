@@ -52,7 +52,11 @@ namespace ACL_SIM_2.Models
 
         /// <summary>Trim assist level at <paramref name="nowTick"/> while it moves from <paramref name="from"/> (at <paramref name="startTick"/>) to <paramref name="to"/> over <see cref="TrimAssistFadeMs"/>.</summary>
         public static double TrimAssistRamp(double from, double to, long startTick, long nowTick)
-            => from + (to - from) * Math.Clamp((nowTick - startTick) / (double)TrimAssistFadeMs, 0.0, 1.0);
+            => LinearRamp(from, to, startTick, nowTick, TrimAssistFadeMs);
+
+        /// <summary>Value at <paramref name="nowTick"/> moving linearly from <paramref name="from"/> (at <paramref name="startTick"/>) to <paramref name="to"/> over <paramref name="durationMs"/>.</summary>
+        public static double LinearRamp(double from, double to, long startTick, long nowTick, double durationMs)
+            => durationMs <= 0 ? to : from + (to - from) * Math.Clamp((nowTick - startTick) / durationMs, 0.0, 1.0);
 
         /// <summary>Largest value the drive's torque registers accept.</summary>
         public const int RegisterMax = (int)AxisSettings.TorqueActualMax;

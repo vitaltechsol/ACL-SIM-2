@@ -19,9 +19,11 @@ namespace ACL_SIM_2.Services.Testing
     /// <param name="Assist">Trim assist applied (0..1).</param>
     /// <param name="Held">The control counts as held by hand (no assist).</param>
     /// <param name="TorqueLimit">Torque limit last written to the drive (display %).</param>
+    /// <param name="HydraulicLevel">Hydraulic power level reaching the control (0..1, ramped), NaN when not known.</param>
+    /// <param name="SpeedLoop">Speed loop mode last written to the drive ("P", "PI"), null when not known.</param>
     public readonly record struct TrimTraceSample(
         double Ms, int Encoder, int? Deviation, int? DriveTorque, double TrimCenter, bool IsTrimming,
-        double Assist, bool Held, double TorqueLimit);
+        double Assist, bool Held, double TorqueLimit, double HydraulicLevel = double.NaN, string? SpeedLoop = null);
 
     public enum TrimJumpKind
     {
@@ -114,8 +116,9 @@ namespace ACL_SIM_2.Services.Testing
     /// Records every encoder reading of one axis around each trim (from <see cref="PreMs"/> before it starts until
     /// <see cref="PostMs"/> after it ends) with the drive's command, the torque limit and the torque the drive actually
     /// puts out, and writes it to <c>%APPDATA%\ACL-SIM-2\trim-traces\&lt;time&gt;-&lt;axis&gt;.csv</c>. Jumps of the control
-    /// (<see cref="TrimJumpDetector"/>) and a summary per trim also go to the app log. Thread-safe: samples come from
-    /// the encoder thread, events from the trim loop.
+    /// (<see cref="TrimJumpDetector"/>) and a summary per trim also go to the app log. <see cref="Hold"/> records other
+    /// moments the same way (hydraulic power lost / back: <c>&lt;time&gt;-&lt;axis&gt;-hydraulics.csv</c>). Thread-safe:
+    /// samples come from the encoder thread, events from the trim loop.
     /// </summary>
     public sealed class TrimTraceRecorder
     {
@@ -147,6 +150,9 @@ namespace ACL_SIM_2.Services.Testing
         private double _startMs = double.NaN; // first trim start of this trace (NaN = idle, only history)
         private double _endMs = double.NaN;   // last trim end (post window running)
         private int _lastDirection;
+        private bool _trimInTrace;            // a trim ran in this trace (jumps are detected from then on)
+        private double _holdUntilMs = double.NegativeInfinity; // Hold: keep recording at least until then
+        private string? _tag;                 // Hold: file name suffix (e.g. "hydraulics")
 
         public TrimTraceRecorder(string axis, double wrongWayUnits, double fastUnitsPerMs, Action<string>? log, string? directory = null)
         {
@@ -177,14 +183,34 @@ namespace ACL_SIM_2.Services.Testing
             {
                 _active = true;
                 _endMs = double.NaN;
-                if (double.IsNaN(_startMs))
-                {
-                    _startMs = ms;
-                    _detector = new TrimJumpDetector(_wrongWayUnits, _fastUnitsPerMs);
-                    _jumps.Clear();
-                    _lastDirection = 0;
-                }
+                StartTraceIfIdle(ms); // a Hold-only trace has not fed its detector nor set a direction yet
+                _trimInTrace = true;
             }
+        }
+
+        /// <summary>
+        /// Records until at least <paramref name="untilMs"/> (with the usual history before <paramref name="ms"/>) though no
+        /// trim runs, e.g. while the hydraulic power comes back. A trace already running is extended. <paramref name="tag"/>
+        /// (when the trace starts here) is added to the file name.
+        /// </summary>
+        public void Hold(double ms, double untilMs, string? tag)
+        {
+            lock (_sync)
+            {
+                if (double.IsNaN(_startMs)) _tag = tag;
+                StartTraceIfIdle(ms);
+                _holdUntilMs = Math.Max(_holdUntilMs, untilMs);
+            }
+        }
+
+        // Caller holds _sync.
+        private void StartTraceIfIdle(double ms)
+        {
+            if (!double.IsNaN(_startMs)) return;
+            _startMs = ms;
+            _detector = new TrimJumpDetector(_wrongWayUnits, _fastUnitsPerMs);
+            _jumps.Clear();
+            _lastDirection = 0;
         }
 
         /// <summary>The trim moves toward <paramref name="direction"/> for the first time or reverses: jumps are measured from here.</summary>
@@ -232,11 +258,15 @@ namespace ACL_SIM_2.Services.Testing
                     var drop = 0;
                     while (drop < _samples.Count && s.Ms - _samples[drop].Ms > PreMs) drop++;
                     if (drop > 0) _samples.RemoveRange(0, drop);
-                    _events.RemoveAll(e => s.Ms - e.Ms > PreMs);
+                    // Events arrive in time order; no lambda here (it would allocate a closure on every reading).
+                    var oldEvents = 0;
+                    while (oldEvents < _events.Count && s.Ms - _events[oldEvents].Ms > PreMs) oldEvents++;
+                    if (oldEvents > 0) _events.RemoveRange(0, oldEvents);
                     return;
                 }
 
-                var jump = _detector.Add(s.Ms, s.Encoder);
+                // Jumps only once a trim ran: a control self-centering after the power came back is not one.
+                var jump = _trimInTrace ? _detector.Add(s.Ms, s.Encoder) : null;
                 if (jump is TrimJump j)
                 {
                     _jumps.Add(j);
@@ -244,7 +274,8 @@ namespace ACL_SIM_2.Services.Testing
                     _events.Add((s.Ms, jumpMessage));
                 }
 
-                if ((!_active && !double.IsNaN(_endMs) && s.Ms - _endMs >= PostMs) || _samples.Count >= MaxSamples)
+                var trimDone = !_active && (!_trimInTrace || (!double.IsNaN(_endMs) && s.Ms - _endMs >= PostMs));
+                if ((trimDone && s.Ms >= _holdUntilMs) || _samples.Count >= MaxSamples)
                     write = TakeTrace();
             }
 
@@ -274,6 +305,7 @@ namespace ACL_SIM_2.Services.Testing
             var events = _events.ToArray();
             var jumps = _jumps.ToArray();
             var detector = _detector;
+            var tag = _tag;
 
             var lastMs = samples.Length > 0 ? samples[^1].Ms : startMs;
             _samples.RemoveAll(x => lastMs - x.Ms > PreMs);
@@ -282,21 +314,27 @@ namespace ACL_SIM_2.Services.Testing
             _startMs = double.NaN;
             _endMs = double.NaN;
             _active = false;
+            _trimInTrace = false;
+            _holdUntilMs = double.NegativeInfinity;
+            _tag = null;
 
-            return () => Write(startMs, samples, events, jumps, detector);
+            return () => Write(startMs, samples, events, jumps, detector, tag);
         }
 
-        private void Write(double startMs, TrimTraceSample[] samples, (double Ms, string Text)[] events, TrimJump[] jumps, TrimJumpDetector detector)
+        private void Write(double startMs, TrimTraceSample[] samples, (double Ms, string Text)[] events, TrimJump[] jumps,
+            TrimJumpDetector detector, string? tag)
         {
             var c = CultureInfo.InvariantCulture;
             var summary = Summarize(startMs, samples, jumps, detector);
             try
             {
                 Directory.CreateDirectory(_directory);
-                var path = Path.Combine(_directory, $"{DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", c)}-{_axis}.csv");
+                var suffix = string.IsNullOrEmpty(tag) ? "" : "-" + tag;
+                var path = Path.Combine(_directory, $"{DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", c)}-{_axis}{suffix}.csv");
                 File.WriteAllText(path, Format(startMs, samples, events, summary), Encoding.UTF8);
                 Prune();
-                _log?.Invoke($"[{_axis}] Trim trace: {summary} -> {path}");
+                var label = string.IsNullOrEmpty(tag) ? "Trim trace" : $"Trace ({tag})";
+                _log?.Invoke($"[{_axis}] {label}: {summary} -> {path}");
                 Written?.Invoke(path);
             }
             catch (Exception ex)
@@ -329,7 +367,7 @@ namespace ACL_SIM_2.Services.Testing
             var c = CultureInfo.InvariantCulture;
             var sb = new StringBuilder();
             sb.Append("# ").AppendLine(summary);
-            sb.AppendLine("t_ms,encoder,command,deviation,trim_center,is_trimming,assist,held,torque_limit_pct,drive_torque_pct,speed_units_per_ms,event");
+            sb.AppendLine("t_ms,encoder,command,deviation,trim_center,is_trimming,assist,held,torque_limit_pct,drive_torque_pct,speed_units_per_ms,hydraulic_level,speed_loop,event");
 
             var rows = new List<(double Ms, int Order, string Line)>(samples.Count + events.Count);
             TrimTraceSample? previous = null;
@@ -349,10 +387,12 @@ namespace ACL_SIM_2.Services.Testing
                     double.IsNaN(s.TorqueLimit) ? "" : s.TorqueLimit.ToString("F1", c),
                     s.DriveTorque is int t ? t.ToString(c) : "",
                     double.IsNaN(speed) ? "" : speed.ToString("F3", c),
+                    double.IsNaN(s.HydraulicLevel) ? "" : s.HydraulicLevel.ToString("F3", c),
+                    s.SpeedLoop ?? "",
                     "")));
             }
             foreach (var (ms, text) in events)
-                rows.Add((ms, 1, $"{(ms - startMs).ToString("F1", c)},,,,,,,,,,,\"{text.Replace("\"", "'")}\""));
+                rows.Add((ms, 1, $"{(ms - startMs).ToString("F1", c)},,,,,,,,,,,,,\"{text.Replace("\"", "'")}\""));
 
             foreach (var row in rows.OrderBy(r => r.Ms).ThenBy(r => r.Order))
                 sb.AppendLine(row.Line);

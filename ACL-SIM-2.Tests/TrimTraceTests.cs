@@ -140,8 +140,8 @@ public class TrimTraceTests
         => Assert.False(ACL_SIM_2.Services.AxisManager.WantsProportionalSpeedLoop(centered, centering, positionTest, returning, autopilot, moving, isTrimming: false, hydraulicsOn: true));
 
     [Fact]
-    public void SpeedLoop_HydraulicsOff_KeepsPi_SoThePitchJamStaysRigid()
-        // Pitch jams the column with a motor speed limit of 0 (Pn051): only the integral holds it against a steady push.
+    public void SpeedLoop_HydraulicsOff_KeepsPi()
+        // Unpowered, Pitch / Rudder stop self-centering (Pn051 = 0): only the integral keeps the control where it is left.
         => Assert.False(ACL_SIM_2.Services.AxisManager.WantsProportionalSpeedLoop(true, false, false, false, false, false, false, hydraulicsOn: false));
 
     [Fact]
@@ -185,4 +185,86 @@ public class TrimTraceTests
         recorder.EndTrim(100);
         Assert.True(recorder.WantsDriveReadings());  // the 1.5 s after the trim are traced too
     }
+
+    [Fact]
+    public void Recorder_Hold_TracesAHydraulicChangeWithoutATrim_UntilTheHoldEnds_WithoutJumps()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "acl-sim-trim-trace-" + Guid.NewGuid().ToString("N"));
+        var log = new List<string>();
+        var recorder = new TrimTraceRecorder("Pitch", WrongWayUnits, FastUnitsPerMs, m => { lock (log) log.Add(m); }, dir);
+        var written = new TaskCompletionSource<string>();
+        recorder.Written += path => written.TrySetResult(path);
+        try
+        {
+            static TrimTraceSample At(double ms, int encoder) => new(ms, encoder, 0, 0, 0, false, 0, false, 2.0, 0.75, "PI");
+            for (var ms = 0; ms < 3000; ms += 50) recorder.AddSample(At(ms, 3000));
+
+            recorder.Hold(3000, 6000, "hydraulics");
+            Assert.True(recorder.WantsDriveReadings());
+            recorder.AddEvent(3000, "Hydraulics ON");
+            // The control self-centers fast (20 units/ms): not a trim jump.
+            for (var ms = 3000; ms < 6000; ms += 10) recorder.AddSample(At(ms, Math.Max(0, 3000 - (ms - 3000) * 20)));
+            Assert.False(written.Task.IsCompleted); // not before the hold ends
+            recorder.AddSample(At(6000, 0));
+
+            Assert.True(written.Task.Wait(5000), "trace not written");
+            Assert.EndsWith("-Pitch-hydraulics.csv", written.Task.Result);
+            var lines = File.ReadAllLines(written.Task.Result);
+            Assert.EndsWith("hydraulic_level,speed_loop,event", lines[1]);
+            Assert.Contains(lines, l => l.StartsWith("0.0,3000,3000,0,") && l.EndsWith(",0.750,PI,"));
+            Assert.Contains(lines, l => l.EndsWith(",,,,,,,,,,,,,\"Hydraulics ON\""));
+            Assert.DoesNotContain(lines, l => l.Contains("JUMP"));
+            lock (log) Assert.Contains(log, m => m.StartsWith("[Pitch] Trace (hydraulics): 0 jump(s)"));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void Recorder_TrimDuringAHold_IsWrittenOnlyOnceTheHoldEnds()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "acl-sim-trim-trace-" + Guid.NewGuid().ToString("N"));
+        var recorder = new TrimTraceRecorder("Roll", WrongWayUnits, FastUnitsPerMs, null, dir);
+        var written = new TaskCompletionSource<string>();
+        recorder.Written += path => written.TrySetResult(path);
+        try
+        {
+            static TrimTraceSample At(double ms) => new(ms, 0, 0, 0, 0, false, 0, false, 2.0);
+            recorder.Hold(0, 8000, "hydraulics");
+            recorder.BeginTrim(100); // the trim catch-up when the power is back
+            recorder.EndTrim(300);
+            for (var ms = 0; ms < 8000; ms += 50) recorder.AddSample(At(ms));
+            Assert.False(written.Task.IsCompleted); // trim post window long over, the hold is not
+            recorder.AddSample(At(8000));
+            Assert.True(written.Task.Wait(5000), "trace not written");
+            Assert.EndsWith("-Roll-hydraulics.csv", written.Task.Result);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    // PI -> P waits for the control to rest on the drive command with little effort (AxisManager.DriveRestsOnCommand):
+    // the drive keeps the speed loop integral when it turns P only.
+    [Theory]
+    [InlineData(1, 1, 17, true)]        // at rest on the command, drive torque well below its limit (trace 2026-12-08 07:17)
+    [InlineData(-40, 3, 6, true)]       // half the 2 % Min Torque limit
+    [InlineData(-10, 6, 6, false)]      // at rest but AT the 2 % limit: the integral behind it is unknown; turning P sent Roll to the stop (trace 2026-12-08 10:17)
+    [InlineData(0, -6, 6, false)]       // the same the other way
+    [InlineData(5059, -77, 93, false)]  // held off center at the torque limit (trace 2026-12-08, Roll)
+    [InlineData(2, 93, 132, false)]     // on the command but the drive pushes hard (a hand holds it there)
+    [InlineData(9999, 0, 60, false)]    // deviation at the drive's reporting limit
+    public void SpeedLoop_TurnsPOnlyOnlyWhenTheDriveRestsOnItsCommand(int deviation, int torque, int torqueLimit, bool expected)
+        => Assert.Equal(expected, ACL_SIM_2.Services.AxisManager.DriveRestsOnCommand(deviation, torque, maxDeviation: 50,
+            maxTorqueRegister: 15, torqueLimitRegister: torqueLimit));
+
+    [Theory]
+    [InlineData(9999, true)]
+    [InlineData(-9999, true)]
+    [InlineData(9998, false)]
+    public void ServoSnapshot_DeviationAtTheReportingLimit_IsSaturated(double deviation, bool saturated)
+        => Assert.Equal(saturated, new ACL_SIM_2.Services.ServoPositionSnapshot(-11001, deviation).DeviationSaturated);
 }

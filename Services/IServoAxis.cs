@@ -15,6 +15,18 @@ namespace ACL_SIM_2.Services
         /// drive's position loop (the "spring") pulls the control toward it.
         /// </summary>
         public double Command => Feedback + Deviation;
+
+        /// <summary>
+        /// The drive reports Dn03 only up to ±9999 (trace 2026-12-07: a control held 10 553 units from its command read
+        /// +9999 at two different positions). Beyond that <see cref="Command"/> is wrong by the excess.
+        /// </summary>
+        public const int DeviationLimit = 9999;
+
+        /// <summary>The deviation reached the drive's reporting limit: <see cref="Command"/> cannot be trusted.</summary>
+        public bool DeviationSaturated => IsSaturated(Deviation);
+
+        /// <summary>Whether a Dn03 reading is at the drive's reporting limit (<see cref="DeviationLimit"/>).</summary>
+        public static bool IsSaturated(double deviation) => Math.Abs(deviation) >= DeviationLimit;
     }
 
     /// <summary>

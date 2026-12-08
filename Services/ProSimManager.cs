@@ -33,8 +33,14 @@ namespace ACL_SIM_2.Services
         public const string PITCH_CMD = "system.gates.B_PITCH_CMD";
         // Is auto-pilot on for Roll: 
         public const string ROLL_CMD = "system.gates.B_ROLL_CMD";
-        // Is Hydraulic system available:
-        public const string HYDRAULICS_AVAILABLE = "system.gates.B_HYDRAULICS_AVAILABLE";
+        // Hydraulic power to the controls (HYDRAULICS.md, HydraulicsMath):
+        public const string HYD_PRESSURE_A = "aircraft.hydraulics.sysA.pressure";       // psi
+        public const string HYD_PRESSURE_B = "aircraft.hydraulics.sysB.pressure";       // psi
+        public const string FLT_CTRL_A = "system.switches.S_OH_FLT_CTRL_A";             // 0 Off, 1 Stby Rud, 2 A On
+        public const string FLT_CTRL_B = "system.switches.S_OH_FLT_CTRL_B";             // 0 Off, 1 Stby Rud, 2 B On
+        public const string STBY_RUD_ON = "system.indicators.I_OH_STDBY_RUD_ON";        // light: standby rudder valve open
+        public const string STBY_LOW_PRESS = "system.indicators.I_OH_HYD_STBY_LOW_PRESS"; // light: standby pump pressure low
+        public const string NOSEWHEEL_STEERING = "system.switches.S_MIP_NOSEWHEEL_STEERING"; // 0 Normal (A), 1 Alternate (B)
         // Has auto-pilot been disengaged:
         public const string MCP_AP_DISENGAGE = "system.switches.S_MCP_AP_DISENGAGE";
         // For pausing the simulator:
@@ -75,7 +81,13 @@ namespace ACL_SIM_2.Services
             { TILLER_CAPT, false },
             { PITCH_CMD, true },
             { ROLL_CMD, true },
-            { HYDRAULICS_AVAILABLE, true },
+            { HYD_PRESSURE_A, false },
+            { HYD_PRESSURE_B, false },
+            { FLT_CTRL_A, false },
+            { FLT_CTRL_B, false },
+            { STBY_RUD_ON, true },
+            { STBY_LOW_PRESS, true },
+            { NOSEWHEEL_STEERING, false },
             { MCP_AP_DISENGAGE, true },
             { PAUSE, true },
             { SPEED_GROUND, false }
@@ -152,7 +164,24 @@ namespace ACL_SIM_2.Services
         public double TillerCapt => _doubleValues.GetValueOrDefault(TILLER_CAPT);
         public bool PitchCmd => _boolValues.GetValueOrDefault(PITCH_CMD);
         public bool RollCmd => _boolValues.GetValueOrDefault(ROLL_CMD);
-        public bool HydraulicsAvailable => _boolValues.GetValueOrDefault(HYDRAULICS_AVAILABLE);
+        // Built on the ProSim SDK thread (the one that writes the value dictionaries) and read from any thread.
+        private readonly object _hydraulicsLock = new object();
+        private Models.HydraulicReadings _hydraulics;
+
+        public Models.HydraulicReadings Hydraulics
+        {
+            get { lock (_hydraulicsLock) return _hydraulics; }
+        }
+
+        // Pressures to whole psi: ProSim sends fractions that jitter, which would raise OnHydraulicsChanged for nothing.
+        private Models.HydraulicReadings BuildHydraulicReadings() => new(
+            PressureA: _doubleValues.TryGetValue(HYD_PRESSURE_A, out var a) ? Math.Round(a) : null,
+            PressureB: _doubleValues.TryGetValue(HYD_PRESSURE_B, out var b) ? Math.Round(b) : null,
+            FltControlA: _doubleValues.TryGetValue(FLT_CTRL_A, out var fa) ? (int)Math.Round(fa) : Models.HydraulicsMath.FltControlOn,
+            FltControlB: _doubleValues.TryGetValue(FLT_CTRL_B, out var fb) ? (int)Math.Round(fb) : Models.HydraulicsMath.FltControlOn,
+            StandbyRudderOn: _boolValues.GetValueOrDefault(STBY_RUD_ON),
+            StandbyLowPressure: _boolValues.GetValueOrDefault(STBY_LOW_PRESS),
+            NoseWheelSteeringAlternate: _doubleValues.GetValueOrDefault(NOSEWHEEL_STEERING) >= 0.5);
         public bool McpApDisengage => _boolValues.GetValueOrDefault(MCP_AP_DISENGAGE);
         public bool Pause => _boolValues.GetValueOrDefault(PAUSE);
         public double SpeedGround => _doubleValues.GetValueOrDefault(SPEED_GROUND);
@@ -172,7 +201,7 @@ namespace ACL_SIM_2.Services
         public event EventHandler<DataRefValueChangedEventArgs>? OnTillerCaptChanged;
         public event EventHandler<DataRefValueChangedEventArgs>? OnPitchCmdChanged;
         public event EventHandler<DataRefValueChangedEventArgs>? OnRollCmdChanged;
-        public event EventHandler<DataRefValueChangedEventArgs>? OnHydraulicsAvailableChanged;
+        public event EventHandler<DataRefValueChangedEventArgs>? OnHydraulicsChanged;
         public event EventHandler<DataRefValueChangedEventArgs>? OnMcpApDisengageChanged;
         public event EventHandler<DataRefValueChangedEventArgs>? OnPauseChanged;
         public event EventHandler<DataRefValueChangedEventArgs>? OnSpeedGroundChanged;
@@ -419,6 +448,7 @@ namespace ACL_SIM_2.Services
                 _dataRefs.Clear();
                 _doubleValues.Clear();
                 _boolValues.Clear();
+                lock (_hydraulicsLock) _hydraulics = default;
                 _mcpApDisengageWriteRef = null;
                 _pauseWriteRef = null;
             }
@@ -485,7 +515,20 @@ namespace ACL_SIM_2.Services
                 case TILLER_CAPT: OnTillerCaptChanged?.Invoke(this, eventArgs); break;
                 case PITCH_CMD: OnPitchCmdChanged?.Invoke(this, eventArgs); break;
                 case ROLL_CMD: OnRollCmdChanged?.Invoke(this, eventArgs); break;
-                case HYDRAULICS_AVAILABLE: OnHydraulicsAvailableChanged?.Invoke(this, eventArgs); break;
+                case HYD_PRESSURE_A:
+                case HYD_PRESSURE_B:
+                case FLT_CTRL_A:
+                case FLT_CTRL_B:
+                case STBY_RUD_ON:
+                case STBY_LOW_PRESS:
+                case NOSEWHEEL_STEERING:
+                    var readings = BuildHydraulicReadings();
+                    lock (_hydraulicsLock)
+                    {
+                        if (readings == _hydraulics) break; // nothing the axes use changed
+                        _hydraulics = readings;
+                    }
+                    OnHydraulicsChanged?.Invoke(this, eventArgs); break;
                 case MCP_AP_DISENGAGE: OnMcpApDisengageChanged?.Invoke(this, eventArgs); break;
                 case PAUSE: OnPauseChanged?.Invoke(this, eventArgs); break;
                 case SPEED_GROUND: OnSpeedGroundChanged?.Invoke(this, eventArgs); break;

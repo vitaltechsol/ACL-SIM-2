@@ -69,7 +69,7 @@ The main window shows a live dashboard for all four axes: **Pitch**, **Roll**, *
 | **Torque** display | Current torque level being sent to the motor (0–100 display scale). |
 | **% from center** | How far the control is from center as a percentage of its full range. |
 | **RS485 dot** | Green = connected to the motor driver. Gray/red = disconnected. |
-| **Hydraulics dot** | Green = hydraulics available in ProSim. Red = hydraulics off. |
+| **Hydraulics dot** | Green = this control has hydraulic power in ProSim. Red = no hydraulic power for this control (see §11: each axis has its own systems). |
 | **Auto Pilot dot** | Green = ProSim autopilot is engaged on this axis. |
 | **Moving dot** | Orange = motor is actively commanding movement. |
 
@@ -192,7 +192,7 @@ Controls the motor's built-in self-centering behavior (the return-to-center spri
 **High (60–100):**
 - At very high values, the control may overshoot center and oscillate briefly.
 
-> **Note for Pitch axis:** When hydraulics are off in ProSim, the centering speed is automatically set to `0` (motor locks, simulating hydraulic jam). The value is restored to your configured setting when hydraulics come back on. This behavior is unique to Pitch.
+> **Note for Pitch and Rudder:** Without hydraulic power (§11) the centering speed is automatically set to `0`. The control then does not self-center: it stays where you leave it, as in the real aircraft. It is not locked; it moves against the Hydraulic Off Torque. The value is restored to your configured setting when hydraulic power comes back.
 
 ### Dampening – Pros and Cons
 
@@ -398,11 +398,33 @@ The blend ratio is `Param2 / (Param1 / 2)`, clamped to [0, 1].
 
 ## 11. Axis Setup – Hydraulics
 
-Simulates the effect of losing hydraulic pressure on the control loading.
+Simulates the effect of losing hydraulic pressure on the control loading. The full background (how the 737 is plumbed and why each axis behaves as it does) is in `HYDRAULICS.md`.
+
+### Which systems power each axis
+
+Each axis follows the systems that power its control in the 737NG, read from ProSim (system A and B pressures, the FLT CONTROL A/B switches, the standby rudder lights and the NOSE WHEEL STEERING switch):
+
+| Axis | Has hydraulic power when |
+|---|---|
+| Pitch, Roll | System A **or** B has pressure, counting a system only while its FLT CONTROL switch is at ON |
+| Rudder | The same, **or** the standby system feeds the rudder (STBY RUD ON lit, no standby low pressure) |
+| Tiller | System A has pressure (system B with NOSE WHEEL STEERING at ALT) |
+
+Losing one system therefore changes nothing: as in the aircraft, the other one keeps the feel normal.
+
+The change is gradual and follows the hydraulic pressure on the lower display: full normal feel from 2700 psi, full Hydraulic Off Torque at 100 psi and below, and a mix in between (halfway at 1400 psi). ProSim's own pressure value moves much faster than the display, so the app moves it at the display's speed (about 5 s from full to none) and the control gets heavier as the display falls, also after a FLT CONTROL switch or the test button. Pitch and Rudder stop self-centering once the indicated pressure falls to 1400 psi, and center again above 1600 psi. Their centering speed follows the pressure: when power comes back a control left off center returns slowly at first, reaching the configured Self Centering Speed at full pressure (about 2 s).
+
+### Without hydraulic power
+
+- **Torque:** the Hydraulic Off Torque replaces the position-based torque (see below).
+- **Pitch and Rudder do not self-center:** the centering speed goes to 0, so the column or pedals stay where you leave them, as in the real aircraft. They are not locked: you move them against the Hydraulic Off Torque.
+- **Roll and Tiller** keep self-centering.
+- **No trim** on Roll and Rudder (there is no aileron trim in manual reversion). When power comes back, the controls move to the current ProSim trim.
+- **Autopilot disconnect on Pitch:** the column stays where the autopilot left it instead of returning to the trimmed center, and returns once power is back.
 
 ### Test Hydraulics Off
 
-Click **Test Hydraulics Off** to toggle the hydraulics-off state manually for this axis, without needing to disable hydraulics in ProSim. The button turns blue while active. Click **Done** to restore normal operation.
+Click **Test Hydraulics Off** to make this axis behave as without hydraulic power (torque, self-centering and trim as above), without needing to change anything in ProSim. The button turns blue while active. Click **Done** to restore normal operation.
 
 Use this to verify your **Hydraulic Off Torque** setting without flying a failure scenario.
 
@@ -412,16 +434,16 @@ Use this to verify your **Hydraulic Off Torque** setting without flying a failur
 |---|---|
 | 80% | 0 – 100% |
 
-The fixed torque applied equally in both directions when hydraulics are unavailable. Normal position-based torque (Min/Max) is **completely replaced** by this value while hydraulics are off.
+The fixed torque applied equally in both directions when the control has no hydraulic power. Normal position-based torque (Min/Max) is **completely replaced** by this value once the power is gone (with partial pressure, the two are mixed).
 
-> **Pitch special behavior:** When hydraulics go off for the **Pitch** axis, the self-centering speed is also set to 0. The column locks in place with this torque value, simulating a jammed hydraulic column. The speed is automatically restored when hydraulics come back.
+> **Pitch and Rudder:** without hydraulic power the self-centering speed is also set to 0, so the control stays where you leave it and this torque is the resistance you push against. The speed is automatically restored when hydraulic power comes back.
 
 **Low (0–20%):**
 - ✅ Control can still be moved against the resistance.
 - ❌ If too low then won't feel like a real hydraulic failure; too easy to move.
 
 **High (60–100%):**
-- ✅ Very heavy feel — realistic simulation of manual reversion or hydraulic jam.
+- ✅ Very heavy feel — realistic simulation of manual reversion.
 - ❌ At 100%, physically overpowering the control may be impossible to move and override.
 
 ---
@@ -467,7 +489,7 @@ An additional torque amount added on top of the normal position-based torque, sc
 
 The scaled addition is: `(IAS / 500) × AirspeedAdditionalTorquePercent` added to the current position torque.
 
-This torque is **only applied** together with the position-based torque. It does not apply while the motor is moving the column (autopilot, centering, position test) or during hydraulics-off.
+This torque is **only applied** together with the position-based torque. It does not apply while the motor is moving the column (autopilot, centering, position test), and it fades out with the hydraulic power (none without hydraulics).
 
 Updates are throttled to a maximum of once every 50 ms to avoid flooding the bus with rapid speed changes.
 
@@ -527,14 +549,15 @@ This table shows which settings and automatic behaviors are active for each axis
 | **Autopilot Override %** | ✅ | ✅ | ❌ | ❌ |
 | **Autopilot Tracking Loop** | ✅ | ✅ | ❌ | ❌ |
 | **Trim Movement** | ❌ | ✅ | ✅ | ❌ |
-| **Hydraulics-Off Speed Lock** | ✅ | ❌ | ❌ | ❌ |
+| **No self-centering without hydraulics** | ✅ | ❌ | ✅ | ❌ |
+| **Hydraulic systems** | A, B | A, B | A, B, Standby | A (B on ALT) |
 | **Airspeed Additional Torque** | ✅ | ❌ | ❌ | ❌ |
 | **Stall Additional Torque** | ✅ | ❌ | ❌ | ❌ |
 
 ### Pitch
 
 - Full autopilot column movement driven by ProSim `B_PITCH_CMD` and elevator position.
-- Column locks (centering speed → 0) when hydraulics go off; unlocks when hydraulics return.
+- Without hydraulic power (A and B both lost) the column does not self-center (centering speed → 0): it stays where you leave it. Centering returns with the power.
 - Torque increases progressively with airspeed (IAS 0–500 kts).
 - Extra forward stick force for 2 seconds when ProSim reports a stall.
 - Manual override detection: pushing the column against autopilot with enough force disengages AP in ProSim.
@@ -552,12 +575,13 @@ This table shows which settings and automatic behaviors are active for each axis
 - Trim changes from ProSim (`TrimRudder`) drive the pedals to the trimmed position when autopilot is off. Trim range: ProSim `0..15` maps to `0..50%` rudder travel.
 - After **Center Controls** completes for rudder, the current trim value is immediately re-applied.
 - No Autopilot Override slider (not needed without AP tracking).
+- Without hydraulic power (A, B and Standby all lost) the pedals do not self-center (centering speed → 0) and do not follow the rudder trim. The standby system keeps them powered when only A and B are lost.
 
 ### Tiller
 
 - No autopilot tracking or trim.
 - Self-centering and position-based torque operate normally.
-- Hydraulics Off Torque applies, but there is no centering-speed lock-out on hydraulics loss.
+- Hydraulics Off Torque applies when nose wheel steering loses its pressure (system A, or B with NOSE WHEEL STEERING at ALT); the tiller keeps self-centering.
 
 ---
 

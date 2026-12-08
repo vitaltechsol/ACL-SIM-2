@@ -81,7 +81,7 @@ public class AxisTests
     public void CalibrationMode_WinsOverMovingAndHydraulicsOff()
     {
         var a = Make();
-        a.CalibrationMode = true; a.MotorIsMoving = true; a.HydraulicsOn = false;
+        a.CalibrationMode = true; a.MotorIsMoving = true; a.SetHydraulicPower(0.0, 0);
         a.RecalculateTorqueTarget();
         Assert.Equal(0.0, a.TorqueTarget);
     }
@@ -129,7 +129,7 @@ public class AxisTests
     public void Trimming_HydraulicsOff_UsesHydraulicOffTorque()
     {
         var a = Make(cfg: s => s.HydraulicOffTorquePercent = 80);
-        a.IsTrimming = true; a.HydraulicsOn = false;
+        a.IsTrimming = true; a.SetHydraulicPower(0.0, 0);
         a.UpdateFromEncoder(0);
         Assert.Equal(AxisSettings.TorqueActualMax * 0.80, a.TorqueTarget, 6);
     }
@@ -172,7 +172,7 @@ public class AxisTests
     public void HydraulicsOff_UsesFixedHydraulicOffTorque_InBothDirections()
     {
         var a = Make(cfg: s => s.HydraulicOffTorquePercent = 80);
-        a.HydraulicsOn = false;
+        a.SetHydraulicPower(0.0, 0);
         a.UpdateFromEncoder(-1000);
         var left = a.TorqueTarget;
         a.UpdateFromEncoder(2000);
@@ -184,7 +184,7 @@ public class AxisTests
     public void MovingTorque_TakesPriorityOverHydraulicsOff()
     {
         var a = Make(cfg: s => { s.MovingTorquePercentage = 20; s.HydraulicOffTorquePercent = 80; });
-        a.HydraulicsOn = false; a.MotorIsMoving = true;
+        a.SetHydraulicPower(0.0, 0); a.MotorIsMoving = true;
         a.RecalculateTorqueTarget();
         Assert.Equal(AxisSettings.TorqueActualMax * 0.20, a.TorqueTarget, 6);
     }
@@ -246,7 +246,7 @@ public class AxisTests
     [Fact]
     public void AirspeedTorque_NotApplied_WhenHydraulicsOff()
     {
-        var a = Make("Pitch"); a.AirspeedIas = 500; a.HydraulicsOn = false;
+        var a = Make("Pitch"); a.AirspeedIas = 500; a.SetHydraulicPower(0.0, 0);
         a.RecalculateTorqueTarget();
         Assert.Equal(0.0, a.AirspeedAdditionalTorqueAppliedPercent);
     }

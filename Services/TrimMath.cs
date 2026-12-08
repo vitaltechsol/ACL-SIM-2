@@ -33,6 +33,11 @@ namespace ACL_SIM_2.Services
         /// <summary>Encoder units ahead of the moving trim center beyond which the control is held by hand (<see cref="TrimHeldAheadTravel"/>, at least 2 units).</summary>
         public static double TrimHeldAheadUnits(AxisSettings settings) => TravelUnits(settings, TrimHeldAheadTravel);
 
+        /// <summary>Axes with a ProSim trim (<see cref="ScaleTrimToPercent"/>): Roll (aileron) and Rudder.</summary>
+        public static bool HasTrim(string axisName)
+            => string.Equals(axisName, "Roll", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(axisName, "Rudder", StringComparison.OrdinalIgnoreCase);
+
         /// <summary>
         /// Converts a raw ProSim trim value to a percentage of axis travel.
         /// Roll: ±9 → ±50%. Rudder: ±15 → ±50%. Other axes have no trim (0).

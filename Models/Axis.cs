@@ -198,8 +198,79 @@ namespace ACL_SIM_2.Models
         public double AxisPosition { get; set; } // simulator axis position (degrees)
         public bool AutopilotOn { get; set; }
         public double AutopilotTarget { get; set; }
-        public bool HydraulicsOn { get; set; }
         public bool CalibrationMode { get; set; }
+
+        // Hydraulic power reaching this control, 0 (none) .. 1 (full) (HydraulicsMath). It ramps
+        // (HydraulicsMath.Ramp) at the speed of the lower display's pressure gauge, so the torque follows the
+        // indicated pressure and never steps between the normal feel and Hydraulic Off Torque.
+        private readonly object _hydraulicLock = new object();
+        private double _hydraulicFrom = 1.0;
+        private double _hydraulicTo = 1.0;
+        private long _hydraulicStartTick;
+        private bool _hydraulicsOn = true;
+
+        /// <summary>
+        /// Whether the control counts as hydraulically powered (with hysteresis, <see cref="HydraulicsMath.Powered"/>),
+        /// from the ramping level, like the pressure on the lower display, not ProSim's raw value. Unpowered: no trim,
+        /// and Pitch / Rudder stop self-centering. Updated by <see cref="UpdateHydraulicsOn"/>.
+        /// </summary>
+        public bool HydraulicsOn => Volatile.Read(ref _hydraulicsOn);
+
+        /// <summary>The power level the ramp is heading to (0..1).</summary>
+        public double HydraulicPowerTarget
+        {
+            get { lock (_hydraulicLock) return _hydraulicTo; }
+        }
+
+        /// <summary>
+        /// Starts ramping the hydraulic power from its current level to <paramref name="level"/> (0..1). Setting the
+        /// level it is already heading to changes nothing. <paramref name="immediate"/> jumps there at once and updates
+        /// <see cref="HydraulicsOn"/> (only for an axis without a drive: it steps the torque).
+        /// </summary>
+        public void SetHydraulicPower(double level, long nowTick, bool immediate = false)
+        {
+            level = HydraulicsMath.Clamp01(level);
+            lock (_hydraulicLock)
+            {
+                if (level == _hydraulicTo && !immediate) return;
+                _hydraulicFrom = immediate ? level : HydraulicLevelAt(nowTick);
+                _hydraulicTo = level;
+                _hydraulicStartTick = nowTick;
+                if (immediate) Volatile.Write(ref _hydraulicsOn, HydraulicsMath.Powered(_hydraulicsOn, level));
+            }
+        }
+
+        /// <summary>
+        /// Updates <see cref="HydraulicsOn"/> from the level the ramp has reached at <paramref name="nowTick"/>.
+        /// Returns true when it changed.
+        /// </summary>
+        public bool UpdateHydraulicsOn(long nowTick)
+        {
+            lock (_hydraulicLock)
+            {
+                var was = _hydraulicsOn;
+                var now = HydraulicsMath.Powered(was, HydraulicLevelAt(nowTick));
+                Volatile.Write(ref _hydraulicsOn, now);
+                return now != was;
+            }
+        }
+
+        /// <summary>True once the ramp has reached its target at <paramref name="nowTick"/>.</summary>
+        public bool HydraulicRampDone(long nowTick)
+        {
+            lock (_hydraulicLock)
+                return HydraulicLevelAt(nowTick) == _hydraulicTo;
+        }
+
+        /// <summary>Hydraulic power level 0..1 applied to the torque at <paramref name="nowTick"/>.</summary>
+        public double HydraulicPowerLevel(long nowTick)
+        {
+            lock (_hydraulicLock)
+                return HydraulicLevelAt(nowTick);
+        }
+
+        // Caller holds _hydraulicLock.
+        private double HydraulicLevelAt(long nowTick) => HydraulicsMath.Ramp(_hydraulicFrom, _hydraulicTo, _hydraulicStartTick, nowTick);
 
         public double TorqueTarget { get; set; }
         public double AirspeedIas { get; set; }
@@ -346,7 +417,6 @@ namespace ACL_SIM_2.Models
             Name = name;
             _isPitch = string.Equals(name, "Pitch", StringComparison.OrdinalIgnoreCase);
             Settings = settings ?? new AxisSettings();
-            HydraulicsOn = true; // Default to hydraulics on
 
             // Offset starts at 0; physical centering at startup will update it
             // to the actual raw encoder value at center.
@@ -390,7 +460,8 @@ namespace ACL_SIM_2.Models
         /// </summary>
         public TorqueResult ComputeTorque(double encoderPosition, long nowTick)
         {
-            var mode = TorqueMath.SelectMode(CalibrationMode, MotorIsMoving, IsTrimming, HydraulicsOn);
+            var hydraulicLevel = HydraulicPowerLevel(nowTick);
+            var mode = TorqueMath.SelectMode(CalibrationMode, MotorIsMoving, IsTrimming, hydraulicLevel > 0.0);
             switch (mode)
             {
                 case TorqueMode.Calibration:
@@ -404,7 +475,12 @@ namespace ACL_SIM_2.Models
                     var display = TorqueMath.PositionalDisplayPercent(
                         encoderPosition - EncoderCenterOffset, Settings, EffectiveTrimAssist(nowTick),
                         airspeed, IsStallTorqueActive(nowTick));
-                    return new TorqueResult(mode, display, airspeed);
+                    if (hydraulicLevel >= 1.0)
+                        return new TorqueResult(mode, display, airspeed);
+                    // Part-way between powered and unpowered (pressure falling or rising, or the ramp still running).
+                    return new TorqueResult(mode,
+                        HydraulicsMath.Blend(display, Settings.HydraulicOffTorquePercent, hydraulicLevel),
+                        airspeed * hydraulicLevel);
             }
         }
 

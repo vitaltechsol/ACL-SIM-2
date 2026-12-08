@@ -35,7 +35,7 @@ This sofware enables you to build your own ACL system using affordable hardware 
 |             | Fwd Load increases when approaching a stall       | Complete |
 |             | Autopilot moves control column                    | Complete |
 |             | Autopilot disengage override by moving the control| Complete |
-|             | Column pitch stays fixed with hydraulics off      | Complete |
+|             | No self-centering with hydraulics off             | Complete |
 |             | Center calibration when starting the sim          | Complete |
 | Roll Axis   |                                                   |          |
 |             | Self-centering                                    | Complete |
@@ -49,6 +49,7 @@ This sofware enables you to build your own ACL system using affordable hardware 
 |             | Self-centering                                    | Complete |
 |             | Load increases as the control moves away          | Complete |
 |             | Load increased when hydraulics are not available  | Complete |
+|             | No self-centering with hydraulics off             | Complete |
 |             | Trim adjustment moves rudders                     | Complete |
 |             | Center calibration when starting the sim          | Complete |
 | Tiller      |                                                   |          |

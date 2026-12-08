@@ -284,7 +284,7 @@ namespace ACL_SIM_2.ViewModels
                 Settings.SelfCenteringSpeed = value;
                 OnPropertyChanged(nameof(SelfCenteringSpeed));
 
-                _axisManager?.SendCenteringSpeed(AxisSettings.ConvertCenteringSpeedToActual(value));
+                _axisManager?.ApplyCenteringSpeed(); // stays 0 while Pitch / Rudder have no hydraulic power
             }
         }
 
@@ -390,14 +390,11 @@ namespace ACL_SIM_2.ViewModels
 
                 if (value)
                 {
-                    // Test mode ENABLED: suspend the ProSim AP loop so it cannot fight the test slider,
-                    // restore configured centering speed so the motor can move even if hydraulics are off.
+                    // Test mode ENABLED: suspend the ProSim AP loop so it cannot fight the test slider. This also
+                    // restores the configured centering speed so the motor can move even if hydraulics are off.
                     if (_axisManager != null)
                     {
                         _axisManager.SuspendForPositionTest();
-
-                        var configuredSpeed = AxisSettings.ConvertCenteringSpeedToActual(Settings.SelfCenteringSpeed);
-                        _axisManager.SendCenteringSpeed(configuredSpeed);
 
                         StartTrackingTestLoop();
 
@@ -424,14 +421,8 @@ namespace ACL_SIM_2.ViewModels
                     if (_axisManager != null)
                     {
                         _axisManager.Movement.Stop();
+                        // Also restores the hydraulics-correct centering speed now that test mode is done.
                         _axisManager.ResumeAfterPositionTest();
-
-                        // Restore the hydraulics-correct centering speed now that test mode is done.
-                        var hydraulicsOn = _axisVm.Underlying.HydraulicsOn;
-                        var restoredSpeed = hydraulicsOn
-                            ? AxisSettings.ConvertCenteringSpeedToActual(Settings.SelfCenteringSpeed)
-                            : 0;
-                        _axisManager.SendCenteringSpeed(restoredSpeed);
                     }
 
                     // Cancel any ongoing verification
@@ -453,8 +444,12 @@ namespace ACL_SIM_2.ViewModels
                 _isHydraulicTestEnabled = value;
                 OnPropertyChanged(nameof(IsHydraulicTestEnabled));
 
-                // Set HydraulicsOn flag to false during test mode to apply hydraulic off torque
-                _axisVm.Underlying.HydraulicsOn = !value;
+                // The axis behaves as without hydraulic power while the test runs: the torque blends to Hydraulic Off
+                // Torque and Pitch / Rudder stop self-centering. Off again: back to what ProSim reports.
+                if (_axisManager != null)
+                    _axisManager.SetHydraulicsTest(value);
+                else
+                    _axisVm.Underlying.SetHydraulicPower(value ? 0.0 : 1.0, Environment.TickCount64, immediate: true); // no drive to protect
 
                 // Recalculate torque to apply the new hydraulics state
                 _axisVm.Underlying.RecalculateTorqueTarget();
@@ -500,6 +495,9 @@ namespace ACL_SIM_2.ViewModels
 
                 // Set CalibrationMode flag on the underlying Axis to set torque to 0
                 _axisVm.Underlying.CalibrationMode = value;
+
+                // Hydraulic changes are ignored during calibration: catch up with ProSim when it ends.
+                if (!value) _axisManager?.RefreshHydraulics();
 
                 // Recalculate torque to apply the new calibration mode state (torque = 0 when active)
                 _axisVm.Underlying.RecalculateTorqueTarget();

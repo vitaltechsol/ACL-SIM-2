@@ -62,7 +62,8 @@ namespace ACL_SIM_2.Services
         bool RollCmd { get; }
 
         // Aircraft Systems
-        bool HydraulicsAvailable { get; }
+        /// <summary>Hydraulic pressures, FLT CONTROL switches, standby rudder and nose wheel steering (one snapshot).</summary>
+        Models.HydraulicReadings Hydraulics { get; }
         bool McpApDisengage { get; }
         bool Pause { get; }
         double SpeedGround { get; }
@@ -82,7 +83,8 @@ namespace ACL_SIM_2.Services
         event EventHandler<DataRefValueChangedEventArgs>? OnTillerCaptChanged;
         event EventHandler<DataRefValueChangedEventArgs>? OnPitchCmdChanged;
         event EventHandler<DataRefValueChangedEventArgs>? OnRollCmdChanged;
-        event EventHandler<DataRefValueChangedEventArgs>? OnHydraulicsAvailableChanged;
+        /// <summary>Raised when any of the values in <see cref="Hydraulics"/> changes.</summary>
+        event EventHandler<DataRefValueChangedEventArgs>? OnHydraulicsChanged;
         event EventHandler<DataRefValueChangedEventArgs>? OnMcpApDisengageChanged;
         event EventHandler<DataRefValueChangedEventArgs>? OnPauseChanged;
         event EventHandler<DataRefValueChangedEventArgs>? OnSpeedGroundChanged;

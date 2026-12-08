@@ -455,7 +455,7 @@ namespace ACL_SIM_2.ViewModels
             {
                 if (_axisManagers.TryGetValue(axisName, out var mgr) && mgr != null && _axisSettings.TryGetValue(axisName, out var s))
                 {
-                    mgr.SendCenteringSpeed(AxisSettings.ConvertCenteringSpeedToActual(s.SelfCenteringSpeed));
+                    mgr.ApplyCenteringSpeed(); // the configured speed, or 0 for Pitch / Rudder without hydraulic power
                     mgr.SendDampening(AxisSettings.ConvertDampeningToActual(s.Dampening));
                 }
             }

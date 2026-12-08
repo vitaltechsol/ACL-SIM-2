@@ -107,13 +107,13 @@ public class AxisManagerTests : IDisposable
     }
 
     // ------------------------------------------------------------------
-    // SendCenteringSpeed / SendDampening (no-ops without torque control)
+    // ApplyCenteringSpeed / SendDampening (no-ops without torque control)
     // ------------------------------------------------------------------
 
     [Fact]
-    public void SendCenteringSpeed_WithoutTorqueControl_DoesNotThrow()
+    public void ApplyCenteringSpeed_WithoutTorqueControl_DoesNotThrow()
     {
-        _manager.SendCenteringSpeed(100);
+        _manager.ApplyCenteringSpeed();
     }
 
     [Fact]
