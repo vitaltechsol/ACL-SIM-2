@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Windows;
 using ACL_SIM_2.Services.Infrastructure;
 using EasyModbus;
 
@@ -8,10 +7,11 @@ namespace ACL_SIM_2.Services.Hardware
     /// <summary>
     /// Reads encoder value from a ModbusClient in a background loop.
     /// The client instance is provided by the caller (seperate connection per axis).
-    /// Loop runs until disposed or application exits.
+    /// Loop runs until disposed.
     /// </summary>
     public class AxisEncoder : IDisposable
     {
+        private int _disposed;
         private readonly ModbusClient _mbc;
         private readonly int _pollIntervalMs;
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
@@ -65,19 +65,6 @@ namespace ACL_SIM_2.Services.Hardware
             // start the read loop and a one-shot initial probe
             _loopTask = Task.Run(() => ReadLoopAsync(_cts.Token));
             Task.Run(() => InitialProbeAsync(_cts.Token));
-
-            // ensure loop is cancelled on application exit
-            try
-            {
-                if (Application.Current != null)
-                {
-                    Application.Current.Exit += OnAppExit;
-                }
-            }
-            catch
-            {
-                // ignore when Application not available (unit tests etc.)
-            }
         }
 
         /// <summary>
@@ -264,11 +251,6 @@ namespace ACL_SIM_2.Services.Hardware
             return unchecked((short)_mbc.ReadHoldingRegisters(371, 1)[0]);
         }
 
-        private void OnAppExit(object? sender, ExitEventArgs e)
-        {
-            Dispose();
-        }
-
         /// <summary>
         /// Gets the most recently read encoder value.
         /// </summary>
@@ -291,14 +273,10 @@ namespace ACL_SIM_2.Services.Hardware
         /// </summary>
         public bool IsConnected => _mbc != null && _mbc.Connected;
 
+        /// <summary>Stops the read loop (waits up to 500 ms for it). Called by the owner (MainViewModel), also at app exit.</summary>
         public void Dispose()
         {
-            try
-            {
-                if (Application.Current != null)
-                    Application.Current.Exit -= OnAppExit;
-            }
-            catch { }
+            if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
 
             try
             {

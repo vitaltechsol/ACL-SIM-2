@@ -11,8 +11,9 @@ using ACL_SIM_2.Services.Simulator;
 
 namespace ACL_SIM_2.ViewModels
 {
-    public class MainViewModel : INotifyPropertyChanged
+    public class MainViewModel : INotifyPropertyChanged, IDisposable
     {
+        private bool _isDisposed;
         private AxisModbusRegistry? _modbusRegistry;
         private readonly Dictionary<string, AxisEncoder> _axisEncoders = new Dictionary<string, AxisEncoder>();
         private readonly IAircraftManager _proSimManager;
@@ -998,6 +999,29 @@ namespace ACL_SIM_2.ViewModels
                     LogError($"[{axisName}] Failed to disable encoder: {ex.Message}");
                 }
             }
+        }
+
+        /// <summary>
+        /// App exit (App.OnExit disposes the DI container): stops the axes in dependency order. First the axis managers
+        /// (autopilot, trim, return and speed loop tasks; a motor still moving is stopped), then the encoders (poll
+        /// loops), then the Modbus connections they all use. The torque limits stay on the drives, as before.
+        /// </summary>
+        public void Dispose()
+        {
+            if (_isDisposed) return;
+            _isDisposed = true;
+
+            foreach (var manager in _axisManagers.Values)
+            {
+                try { manager?.Dispose(); } catch { /* exiting: keep stopping the others */ }
+            }
+            _axisManagers.Clear();
+
+            foreach (var axisName in _axisEncoders.Keys.ToList())
+                DisposeEncoder(axisName);
+
+            try { _modbusRegistry?.Dispose(); } catch { /* exiting */ }
+            _modbusRegistry = null;
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;

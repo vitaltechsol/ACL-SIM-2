@@ -1,4 +1,3 @@
-using System.Windows;
 using ACL_SIM_2.Services.Infrastructure;
 using EasyModbus;
 using EasyModbus.Exceptions;
@@ -59,16 +58,6 @@ namespace ACL_SIM_2.Services.Hardware
             _modbusLock = modbusLock ?? throw new ArgumentNullException(nameof(modbusLock));
             _logger = logger;
             _clock = clock ?? (() => Environment.TickCount64);
-
-            if (_enabled)
-            {
-                try
-                {
-                    if (Application.Current != null)
-                        Application.Current.Exit += OnAppExit;
-                }
-                catch { }
-            }
         }
 
         /// <summary>How the torque pair is currently written (diagnostics and tests).</summary>
@@ -292,27 +281,14 @@ namespace ACL_SIM_2.Services.Hardware
         }
 
         /// <summary>
-        /// Disconnect is not called - shared ModbusClient is managed by EncoderManager.
+        /// Does nothing: the shared ModbusClient belongs to <see cref="AxisModbusRegistry"/>, which disconnects it.
         /// </summary>
         public void Disconnect()
         {
-            // External client managed by EncoderManager - do nothing
-        }
-
-        private void OnAppExit(object? sender, ExitEventArgs e)
-        {
-            Disconnect();
         }
 
         public void Dispose()
         {
-            try
-            {
-                if (Application.Current != null)
-                    Application.Current.Exit -= OnAppExit;
-            }
-            catch { }
-
             Disconnect();
             GC.SuppressFinalize(this);
         }

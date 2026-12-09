@@ -27,8 +27,9 @@ namespace ACL_SIM_2
             services.AddSingleton<IAircraftManager, ProSimManager>();
             services.AddSingleton<ISettingsService>(sp => new JsonSettingsService(sp.GetRequiredService<IAppLogger>()));
 
-            // Register ViewModels
-            services.AddTransient<MainViewModel>();
+            // Register ViewModels. Singleton: disposed with the container at exit (MainViewModel.Dispose stops the
+            // axes, encoders and Modbus connections), before the ProSim connection it depends on.
+            services.AddSingleton<MainViewModel>();
         }
 
         protected override void OnStartup(StartupEventArgs e)

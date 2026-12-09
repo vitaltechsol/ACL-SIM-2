@@ -1,4 +1,3 @@
-using System.Windows;
 using ACL_SIM_2.Services.AxisControl;
 using EasyModbus;
 
@@ -6,9 +5,9 @@ namespace ACL_SIM_2.Services.Hardware
 {
     /// <summary>
     /// Owns and manages one shared <see cref="ModbusClient"/> and thread-safety lock per axis.
-    /// Other services (<see cref="EncoderManager"/>, <see cref="AxisManager"/>,
+    /// Other services (<see cref="AxisEncoder"/>, <see cref="AxisManager"/>,
     /// <see cref="AxisTorqueControl"/>) retrieve the shared client and lock from here rather
-    /// than creating their own connections.
+    /// than creating their own connections. Disposed by its owner (MainViewModel) after everything using the clients.
     /// </summary>
     public class AxisModbusRegistry : IDisposable
     {
@@ -20,11 +19,6 @@ namespace ACL_SIM_2.Services.Hardware
         }
 
         private readonly List<Entry> _entries = new List<Entry>();
-
-        public AxisModbusRegistry()
-        {
-            try { if (Application.Current != null) Application.Current.Exit += OnAppExit; } catch { }
-        }
 
         /// <summary>
         /// Creates and registers a shared <see cref="ModbusClient"/> for the specified axis.
@@ -82,12 +76,8 @@ namespace ACL_SIM_2.Services.Hardware
                 return _entries.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase))?.ModbusLock;
         }
 
-        private void OnAppExit(object? sender, ExitEventArgs e) => Dispose();
-
         public void Dispose()
         {
-            try { if (Application.Current != null) Application.Current.Exit -= OnAppExit; } catch { }
-
             lock (_entries)
             {
                 foreach (var e in _entries)
