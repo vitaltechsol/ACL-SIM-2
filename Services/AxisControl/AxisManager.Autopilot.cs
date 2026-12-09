@@ -343,6 +343,7 @@ public partial class AxisManager
             // (2-3 s at 50 %) made it hard to fly. The drive command still goes to the trimmed center; released, the
             // control returns there at Self Centering Speed.
             var released = _overrideReleased;
+            _trim.NoteReturnToTrim(); // the control may stop short of the trim center: not held by hand at the next trim
             if (!released)
             {
                 _axis.MotorIsMoving = true;

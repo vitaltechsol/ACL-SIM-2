@@ -37,7 +37,16 @@ public sealed class TrimMoveController
     private long _requestSeq;           // guarded by _commandLock
     private bool _loopRunning;          // guarded by _commandLock
     private double _restPosition = double.NaN; // control position when the last trim finished (trim loop only)
+    private volatile bool _returnedToTrim;      // a return to trim ran since the last trim started (NoteReturnToTrim)
 
+
+    /// <summary>
+    /// A return to trim ran (autopilot disconnect). After a manual override it runs at the normal torque and friction
+    /// can stop the released control short of the trim center (251 units, 2026-12-09): the next trim must not read that
+    /// control as held by hand. Like a control the last trim left short, held detection arms once the trim center has
+    /// reached it. For the next trim only.
+    /// </summary>
+    public void NoteReturnToTrim() => _returnedToTrim = true;
     /// <summary>The trim loop started last (also a restart), for tests to wait on; null before the first trim.</summary>
     internal Task? LoopTask { get; private set; }
 
@@ -246,15 +255,18 @@ public sealed class TrimMoveController
 
         axis.TrimControlHeld = false;
         // A control still where the last trim left it (it stopped short) is not held by hand, even if the new trim
-        // finds it "ahead": held detection arms once the trim center has reached it. One moved since may be a hand.
+        // finds it "ahead": held detection arms once the trim center has reached it. One moved since may be a hand,
+        // except after a return to trim (NoteReturnToTrim): friction may have stopped it short.
         var startPosition = _host.LatestEncoderPosition;
-        var leftByLastTrim = !double.IsNaN(_restPosition)
+        var returnedToTrim = _returnedToTrim;
+        _returnedToTrim = false;
+        var leftByLastTrim = returnedToTrim || !double.IsNaN(_restPosition)
             && Math.Abs(startPosition - _restPosition) <= TrimMath.TravelUnits(axis.Settings, LeftByLastTrimTravel);
         axis.TrimHeldDetectionArmed = !leftByLastTrim;
         axis.IsTrimming = true;
         _trace?.BeginTrim(TrimTraceRecorder.Now);
         if (leftByLastTrim && Math.Abs(startPosition - axis.EncoderCenterOffset) > TrimMath.TravelUnits(axis.Settings, ToleranceTravel))
-            _log($"Trim: control at {startPosition:F0} is where the last trim left it ({startPosition - axis.EncoderCenterOffset:+0;-0} from the trim center): " +
+            _log($"Trim: control at {startPosition:F0} is where {(returnedToTrim ? "the return to trim" : "the last trim")} left it ({startPosition - axis.EncoderCenterOffset:+0;-0} from the trim center): " +
                  "not counted as held by hand");
 
         try

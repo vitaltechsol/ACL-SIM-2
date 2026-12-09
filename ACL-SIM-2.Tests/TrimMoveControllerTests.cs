@@ -143,4 +143,50 @@ public class TrimMoveControllerTests
         Assert.True(roseWhileBehind == null, $"the assist rose while the drive command was still behind the control {roseWhileBehind}\n{string.Join("\n", _log)}");
         Assert.True(maxAssist > 0.99, $"the assist never came up (max {maxAssist:F2})");
     }
+
+    /// <summary>
+    /// A held trim (1 % ... 10 %) starting with the control resting 250 units ahead of the trim center in the trim
+    /// direction, kept there (friction) until the trim center has passed it. Returns the highest trim assist applied.
+    /// </summary>
+    private async Task<double> TrimFromAControlRestingAheadAsync()
+    {
+        _servo.Feedback = 250;
+        _servo.HandHoldsAt = 250;      // friction: stays until the trim center has passed it
+        _servo.HandReleaseAtMs = 700;
+        var maxAssist = 0.0;
+        var next = 2;
+        _servo.OnTick = () =>
+        {
+            if (next <= 10 && _servo.NowMs >= (next - 1) * 210L) _trim.Schedule(next++);
+            maxAssist = Math.Max(maxAssist, _axis.EffectiveTrimAssist(_servo.NowMs));
+        };
+
+        _trim.Schedule(1);
+        await RunToEndAsync();
+        return maxAssist;
+    }
+
+    [Fact]
+    public async Task AfterAReturnToTrim_AControlRestingShortOfTheTrimCenter_IsNotHeldByHand()
+    {
+        // 2026-12-09 (Roll): after a manual autopilot override the return ran at normal torque and friction stopped
+        // the released wheel 251 units short of the trim center. The next trim found it "ahead", counted it as held by
+        // hand and ran without Trim Torque.
+        _trim.NoteReturnToTrim();
+
+        var maxAssist = await TrimFromAControlRestingAheadAsync();
+
+        Assert.False(_axis.TrimControlHeld, string.Join("\n", _log));
+        Assert.True(maxAssist > 0.99, $"no Trim Torque (max assist {maxAssist:F2})\n{string.Join("\n", _log)}");
+    }
+
+    [Fact]
+    public async Task WithoutAReturnToTrim_AControlAheadOfTheTrimCenter_IsHeldByHand()
+    {
+        // The rule above is for the first trim after a return to trim only: otherwise a control ahead may be a hand.
+        var maxAssist = await TrimFromAControlRestingAheadAsync();
+
+        Assert.True(_axis.TrimControlHeld);
+        Assert.Equal(0.0, maxAssist, 9);
+    }
 }
