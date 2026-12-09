@@ -1,19 +1,10 @@
-﻿using System;
-using System.Diagnostics;
-using System.Threading;
-using System.Threading.Tasks;
+﻿using System.Diagnostics;
 using ACL_SIM_2.Models;
+using ACL_SIM_2.Services.Infrastructure;
 using EasyModbus;
 
-namespace ACL_SIM_2.Services
+namespace ACL_SIM_2.Services.Hardware
 {
-    public enum AccelMode
-    {
-        None = 0,      // Pn109=0
-        Linear = 1,    // Pn109=1, Pn110=time constant (ms)
-        SCurve = 2     // Pn109=2, Pn111=Ta (ms), Pn112=Ts (ms)
-    }
-
     /// <summary>
     /// Service for controlling axis movement with advanced motion control features.
     /// Handles position targeting with smoothing, rate limiting, and deadband filtering.

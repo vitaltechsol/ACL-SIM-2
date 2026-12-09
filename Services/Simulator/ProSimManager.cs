@@ -1,10 +1,6 @@
-using System;
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
 using ProSimSDK;
 
-namespace ACL_SIM_2.Services
+namespace ACL_SIM_2.Services.Simulator
 {
     /// <summary>
     /// Manages connection to ProSim and provides access to simulator data.

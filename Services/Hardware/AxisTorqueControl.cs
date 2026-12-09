@@ -1,21 +1,10 @@
-using System;
 using System.Windows;
+using ACL_SIM_2.Services.Infrastructure;
 using EasyModbus;
 using EasyModbus.Exceptions;
 
-namespace ACL_SIM_2.Services
+namespace ACL_SIM_2.Services.Hardware
 {
-    /// <summary>How <see cref="AxisTorqueControl.SetTorqueBoth"/> writes the forward/backward torque registers.</summary>
-    public enum TorquePairWriteMode
-    {
-        /// <summary>Not yet known: the next write tries one Write Multiple Registers command and checks it by reading back.</summary>
-        Unverified,
-        /// <summary>The drive accepts Write Multiple Registers: both registers in one command (one round trip).</summary>
-        Multiple,
-        /// <summary>Fallback: two Write Single Register commands (two round trips).</summary>
-        Single
-    }
-
     /// <summary>
     /// Controls motor torque via Modbus TCP (RS485 gateway) using EasyModbus.
     /// When constructed with enabled==false the class is inert and will not attempt connections.

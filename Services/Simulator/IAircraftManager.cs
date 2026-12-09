@@ -1,7 +1,4 @@
-using System;
-using System.Threading.Tasks;
-
-namespace ACL_SIM_2.Services
+namespace ACL_SIM_2.Services.Simulator
 {
     /// <summary>
     /// Defines the contract for aircraft simulator managers.
@@ -111,46 +108,5 @@ namespace ACL_SIM_2.Services
         /// <param name="refName">Name of the reference variable</param>
         /// <returns>The current value of the reference variable</returns>
         double GetProSimRefVal(string refName);
-    }
-
-    /// <summary>
-    /// Connection state for aircraft simulator.
-    /// </summary>
-    public enum ConnectionState
-    {
-        Disconnected,
-        Connecting,
-        Connected,
-        Failed
-    }
-
-    /// <summary>
-    /// Event args for simulator connection state changes.
-    /// </summary>
-    public class ConnectionStateEventArgs : EventArgs
-    {
-        public ConnectionState State { get; }
-        public string Message { get; }
-
-        public ConnectionStateEventArgs(ConnectionState state, string message)
-        {
-            State = state;
-            Message = message;
-        }
-    }
-
-    /// <summary>
-    /// Event args for data reference value changes.
-    /// </summary>
-    public class DataRefValueChangedEventArgs : EventArgs
-    {
-        public string DataRefName { get; }
-        public double Value { get; }
-
-        public DataRefValueChangedEventArgs(string dataRefName, double value)
-        {
-            DataRefName = dataRefName;
-            Value = value;
-        }
     }
 }

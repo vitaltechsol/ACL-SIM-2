@@ -1,5 +1,3 @@
-using System;
-
 namespace ACL_SIM_2.Models
 {
     public class GlobalSettings

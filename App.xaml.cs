@@ -1,9 +1,8 @@
-﻿using System.Configuration;
-using System.Data;
-using System.Windows;
-using Microsoft.Extensions.DependencyInjection;
-using ACL_SIM_2.Services;
+﻿using System.Windows;
+using ACL_SIM_2.Services.Infrastructure;
+using ACL_SIM_2.Services.Simulator;
 using ACL_SIM_2.ViewModels;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ACL_SIM_2
 {

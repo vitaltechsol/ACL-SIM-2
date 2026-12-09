@@ -1,8 +1,6 @@
-using System;
 using System.Runtime.InteropServices;
-using System.Threading;
 
-namespace ACL_SIM_2.Services
+namespace ACL_SIM_2.Services.Infrastructure
 {
     /// <summary>
     /// Raises the Windows timer resolution to 1 ms while held. By default Windows wakes timed waits on a ~15.6 ms tick,

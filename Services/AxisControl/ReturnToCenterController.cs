@@ -1,53 +1,7 @@
-using System;
-using System.Threading;
-using System.Threading.Tasks;
+using ACL_SIM_2.Services.Hardware;
 
-namespace ACL_SIM_2.Services
+namespace ACL_SIM_2.Services.AxisControl
 {
-    public enum ReturnToCenterOutcome
-    {
-        /// <summary>Command and physical position are both within tolerance of the target.</summary>
-        Centered,
-        /// <summary>The command is at the target but the control is being held away (the drive will pull it back when released).</summary>
-        WheelHeld,
-        /// <summary>Attempts exhausted without the command reaching the target.</summary>
-        NotReached,
-        /// <summary>The drive could not be read or commanded.</summary>
-        ServoUnavailable,
-        Cancelled,
-    }
-
-    public sealed record ReturnToCenterResult(
-        ReturnToCenterOutcome Outcome,
-        double Target,
-        double FinalFeedback,
-        double FinalCommand,
-        int MovesIssued)
-    {
-        public double FeedbackError => FinalFeedback - Target;
-        public double CommandError => FinalCommand - Target;
-    }
-
-    public sealed class ReturnToCenterOptions
-    {
-        /// <summary>RPM used for the return move.</summary>
-        public int Rpm { get; init; } = 1500;
-        /// <summary>Acceptable error (encoder units) for both command and feedback.</summary>
-        public double ToleranceUnits { get; init; } = 10;
-        /// <summary>Maximum correction cycles (each: read, move if needed, wait to settle).</summary>
-        public int MaxAttempts { get; init; } = 6;
-        /// <summary>Poll period while waiting for the motor to settle.</summary>
-        public int SettlePollMs { get; init; } = 50;
-        /// <summary>Feedback change below which a sample counts as "not moving".</summary>
-        public double SettleStableUnits { get; init; } = 3;
-        /// <summary>Consecutive "not moving" samples required to consider the motor settled.</summary>
-        public int SettleStableSamples { get; init; } = 3;
-        /// <summary>Give up waiting for the motor to settle after this long (per wait).</summary>
-        public int MaxSettleMs { get; init; } = 1500;
-        /// <summary>How long to wait for the autopilot tracking loop to exit before stopping the motor.</summary>
-        public int LoopExitTimeoutMs { get; init; } = 1000;
-    }
-
     /// <summary>
     /// Closed-loop "return to center" used after the autopilot disengages (Manual §10, §14).
     /// <list type="number">

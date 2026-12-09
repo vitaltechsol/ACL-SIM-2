@@ -1,10 +1,8 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Windows;
+using ACL_SIM_2.Services.AxisControl;
 using EasyModbus;
 
-namespace ACL_SIM_2.Services
+namespace ACL_SIM_2.Services.Hardware
 {
     /// <summary>
     /// Owns and manages one shared <see cref="ModbusClient"/> and thread-safety lock per axis.

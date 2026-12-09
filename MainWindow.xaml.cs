@@ -1,5 +1,5 @@
 ﻿using System.Windows;
-using ACL_SIM_2.ViewModels;
+using ACL_SIM_2.Services.Infrastructure;
 
 namespace ACL_SIM_2
 {
@@ -48,7 +48,7 @@ namespace ACL_SIM_2
                     {
                         try
                         {
-                            ACL_SIM_2.Services.SettingsService.SaveAxisSettings(axisName, axisVm.Underlying.Settings);
+                            SettingsService.SaveAxisSettings(axisName, axisVm.Underlying.Settings);
                         }
                         catch
                         {

@@ -1,11 +1,9 @@
-using System;
-using System.Threading;
-using System.Threading.Tasks;
-using EasyModbus;
-using System.Windows;
 using System.Diagnostics;
+using System.Windows;
+using ACL_SIM_2.Services.Infrastructure;
+using EasyModbus;
 
-namespace ACL_SIM_2.Services
+namespace ACL_SIM_2.Services.Hardware
 {
     /// <summary>
     /// Reads encoder value from a ModbusClient in a background loop.

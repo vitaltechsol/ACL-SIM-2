@@ -1,9 +1,8 @@
-using System;
 using System.IO;
 using System.Text.Json;
 using ACL_SIM_2.Models;
 
-namespace ACL_SIM_2.Services
+namespace ACL_SIM_2.Services.Infrastructure
 {
     public static class SettingsService
     {

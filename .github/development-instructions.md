@@ -6,6 +6,8 @@ Rules and hard-won lessons that are not obvious from the code. User-facing behav
 - WPF app, one motor/drive per axis (Pitch, Roll, Rudder, Tiller), all over RS485/Modbus. `AxisModbusRegistry` owns one shared `ModbusClient` + lock per axis; nothing else opens connections.
 - `AxisManager` (per axis) owns torque, autopilot tracking, trim and centering. The simulator is behind `IAircraftManager` (`ProSimManager`, registered via DI in `App.xaml.cs`).
 - Tests (`ACL-SIM-2.Tests`) run the real logic against `SimulatedServo` / `SimulatedJoystick`.
+- Folders, namespace = folder: `Models/` (settings, `Axis`, pure math: `TorqueMath`, `HydraulicsMath`, `TrimMath`), `Services/Hardware` (Modbus, encoder, drive), `Services/Simulator` (ProSim), `Services/AxisControl` (`AxisManager`, centering / return controllers), `Services/Diagnostics` (trim traces), `Services/Infrastructure` (logger, settings, timer), `ViewModels/`, `Views/`. One public type per file.
+- Build settings shared by both projects are in `Directory.Build.props` (Nullable, ImplicitUsings); package versions only in `Directory.Packages.props`; code style in `.editorconfig`.
 - Renaming a saved setting: keep the old JSON name as a private `[JsonInclude]` property whose getter returns null (not written back) and whose setter fills the new one (`AxisSettings.LegacyDampening`, `LegacyFrictionPercent`), plus a test in `ManualBehaviorTests`.
 
 ## Positions and centering

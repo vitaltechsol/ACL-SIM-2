@@ -1,4 +1,4 @@
-namespace ACL_SIM_2.Services
+namespace ACL_SIM_2.Services.Infrastructure
 {
     public interface IAppLogger
     {

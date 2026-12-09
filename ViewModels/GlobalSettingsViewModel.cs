@@ -1,9 +1,8 @@
-using System;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
 using ACL_SIM_2.Models;
-using ACL_SIM_2.Services;
+using ACL_SIM_2.Services.Infrastructure;
 
 namespace ACL_SIM_2.ViewModels
 {

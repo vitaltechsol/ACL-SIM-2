@@ -1,6 +1,6 @@
-using System.ComponentModel;
 using ACL_SIM_2.Models;
-using ACL_SIM_2.Services;
+using ACL_SIM_2.Services.AxisControl;
+using ACL_SIM_2.Services.Hardware;
 using ACL_SIM_2.ViewModels;
 
 namespace ACL_SIM_2.Tests;

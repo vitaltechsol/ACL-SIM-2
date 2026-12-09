@@ -1,7 +1,4 @@
-using System;
-using ACL_SIM_2.Models;
-
-namespace ACL_SIM_2.Services
+namespace ACL_SIM_2.Models
 {
     /// <summary>
     /// Pure trim calculations shared by the trim move loop and the autopilot return-to-trim.

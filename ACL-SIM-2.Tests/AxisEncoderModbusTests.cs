@@ -1,4 +1,4 @@
-using ACL_SIM_2.Services;
+using ACL_SIM_2.Services.Hardware;
 using EasyModbus;
 
 namespace ACL_SIM_2.Tests;

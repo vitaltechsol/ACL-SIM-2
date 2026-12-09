@@ -1,13 +1,13 @@
-﻿using System;
-using System.Diagnostics;
-using System.Threading;
-using System.Threading.Tasks;
+﻿using System.Diagnostics;
 using ACL_SIM_2.Models;
-using ACL_SIM_2.Services.Testing;
+using ACL_SIM_2.Services.Diagnostics;
+using ACL_SIM_2.Services.Hardware;
+using ACL_SIM_2.Services.Infrastructure;
+using ACL_SIM_2.Services.Simulator;
 using ACL_SIM_2.ViewModels;
 using EasyModbus;
 
-namespace ACL_SIM_2.Services
+namespace ACL_SIM_2.Services.AxisControl
 {
     /// <summary>
     /// Manages axis torque and position control.

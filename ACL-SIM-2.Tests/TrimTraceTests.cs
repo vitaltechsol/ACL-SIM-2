@@ -1,5 +1,7 @@
 using System.IO;
-using ACL_SIM_2.Services.Testing;
+using ACL_SIM_2.Services.AxisControl;
+using ACL_SIM_2.Services.Diagnostics;
+using ACL_SIM_2.Services.Hardware;
 
 namespace ACL_SIM_2.Tests;
 
@@ -125,8 +127,8 @@ public class TrimTraceTests
     [Fact]
     public void SpeedLoop_FlyingOrTrimming_IsProportionalOnly()
     {
-        Assert.True(ACL_SIM_2.Services.AxisManager.WantsProportionalSpeedLoop(true, false, false, false, false, motorIsMoving: false, isTrimming: false, hydraulicsOn: true));
-        Assert.True(ACL_SIM_2.Services.AxisManager.WantsProportionalSpeedLoop(true, false, false, false, false, motorIsMoving: true, isTrimming: true, hydraulicsOn: true));
+        Assert.True(AxisManager.WantsProportionalSpeedLoop(true, false, false, false, false, motorIsMoving: false, isTrimming: false, hydraulicsOn: true));
+        Assert.True(AxisManager.WantsProportionalSpeedLoop(true, false, false, false, false, motorIsMoving: true, isTrimming: true, hydraulicsOn: true));
     }
 
     [Theory]
@@ -137,12 +139,12 @@ public class TrimTraceTests
     [InlineData(true, false, false, false, true, true)]    // autopilot
     [InlineData(true, false, false, false, false, true)]   // motor moving the control (not trimming)
     public void SpeedLoop_MotorPositioningTheControl_KeepsPi(bool centered, bool centering, bool positionTest, bool returning, bool autopilot, bool moving)
-        => Assert.False(ACL_SIM_2.Services.AxisManager.WantsProportionalSpeedLoop(centered, centering, positionTest, returning, autopilot, moving, isTrimming: false, hydraulicsOn: true));
+        => Assert.False(AxisManager.WantsProportionalSpeedLoop(centered, centering, positionTest, returning, autopilot, moving, isTrimming: false, hydraulicsOn: true));
 
     [Fact]
     public void SpeedLoop_HydraulicsOff_KeepsPi()
         // Unpowered, Pitch / Rudder stop self-centering (Pn051 = 0): only the integral keeps the control where it is left.
-        => Assert.False(ACL_SIM_2.Services.AxisManager.WantsProportionalSpeedLoop(true, false, false, false, false, false, false, hydraulicsOn: false));
+        => Assert.False(AxisManager.WantsProportionalSpeedLoop(true, false, false, false, false, false, false, hydraulicsOn: false));
 
     [Fact]
     public void Recorder_EventBetweenTrims_IsInTheNextTracesHistory()
@@ -258,7 +260,7 @@ public class TrimTraceTests
     [InlineData(2, 93, 132, false)]     // on the command but the drive pushes hard (a hand holds it there)
     [InlineData(9999, 0, 60, false)]    // deviation at the drive's reporting limit
     public void SpeedLoop_TurnsPOnlyOnlyWhenTheDriveRestsOnItsCommand(int deviation, int torque, int torqueLimit, bool expected)
-        => Assert.Equal(expected, ACL_SIM_2.Services.AxisManager.DriveRestsOnCommand(deviation, torque, maxDeviation: 50,
+        => Assert.Equal(expected, AxisManager.DriveRestsOnCommand(deviation, torque, maxDeviation: 50,
             maxTorqueRegister: 15, torqueLimitRegister: torqueLimit));
 
     [Theory]
@@ -266,5 +268,5 @@ public class TrimTraceTests
     [InlineData(-9999, true)]
     [InlineData(9998, false)]
     public void ServoSnapshot_DeviationAtTheReportingLimit_IsSaturated(double deviation, bool saturated)
-        => Assert.Equal(saturated, new ACL_SIM_2.Services.ServoPositionSnapshot(-11001, deviation).DeviationSaturated);
+        => Assert.Equal(saturated, new ServoPositionSnapshot(-11001, deviation).DeviationSaturated);
 }

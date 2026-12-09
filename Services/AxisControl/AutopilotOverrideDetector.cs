@@ -1,6 +1,4 @@
-using System;
-
-namespace ACL_SIM_2.Services
+namespace ACL_SIM_2.Services.AxisControl
 {
     /// <summary>
     /// Decides when the pilot has overpowered the autopilot (Manual §10, Autopilot Override %).
