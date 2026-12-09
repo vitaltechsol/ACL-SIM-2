@@ -135,6 +135,34 @@ public class SpeedLoopControllerTests
     }
 
     [Fact]
+    public void ToP_LongWait_IsLoggedAtTheStart_10s_1min_ThenEvery10min_WithWhatItWaitsFor()
+    {
+        // Log 2026-12-09 (Roll): resting at center at the 2 % Min Torque limit, the drive pushing at that limit (+6):
+        // a line every 2 s for 18 minutes.
+        StartInPI();
+        _wantsP = true;
+        _appliedTorque = 2;
+        _drive.Torque = 6;
+        _drive.Deviation = -11;
+
+        Poll(25 * 60_000);
+
+        Assert.Empty(_drive.Writes);
+        var waits = _log.Where(l => l.Contains("staying PI until the control rests")).ToList();
+        Assert.Equal(5, waits.Count); // ~0.6 s, 10 s, 1 min, 10 min, 20 min
+        Assert.All(waits, l => Assert.Contains("more than half the torque limit written (6)", l));
+        Assert.DoesNotContain("deviation -11 beyond", waits[0]);
+    }
+
+    [Theory]
+    [InlineData(600, 10_000)]
+    [InlineData(10_000, 60_000)]
+    [InlineData(60_000, 600_000)]
+    [InlineData(600_000, 1_200_000)]
+    [InlineData(1_108_172, 1_200_000)]
+    public void NextWaitLog_BacksOff(long waited, long next) => Assert.Equal(next, SpeedLoopController.NextWaitLogMs(waited));
+
+    [Fact]
     public void ToP_ControlMovingThroughTheCommand_StartsTheSettleAgain()
     {
         StartInPI();
