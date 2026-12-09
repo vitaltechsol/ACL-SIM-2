@@ -442,7 +442,7 @@ namespace ACL_SIM_2.ViewModels
                     if (!axisVm.Enabled || modbusClient == null || modbusLock == null) continue;
 
                     var encoder = CreateEncoder(axisName, axisVm, modbusClient, modbusLock);
-                    _axisManagers[axisName] = new AxisManager(axisName, axisVm, modbusClient, modbusLock, _proSimManager, _appLogger, encoder, _settingsService);
+                    _axisManagers[axisName] = new AxisManager(axisName, axisVm.Underlying, axisVm, modbusClient, modbusLock, _proSimManager, _appLogger, encoder, _settingsService);
                 }
                 catch (Exception ex)
                 {
@@ -644,7 +644,7 @@ namespace ACL_SIM_2.ViewModels
                                 if (modbusClient != null && modbusLock != null)
                                 {
                                     var encoder = CreateEncoder(savedAxisName, axisVm, modbusClient, modbusLock);
-                                    _axisManagers[savedAxisName] = new AxisManager(savedAxisName, axisVm, modbusClient, modbusLock, _proSimManager, _appLogger, encoder, _settingsService);
+                                    _axisManagers[savedAxisName] = new AxisManager(savedAxisName, axisVm.Underlying, axisVm, modbusClient, modbusLock, _proSimManager, _appLogger, encoder, _settingsService);
                                 }
 
                                 LogError($"[{savedAxisName}] Connection settings changed - encoder and torque control reconnected");
@@ -968,7 +968,7 @@ namespace ACL_SIM_2.ViewModels
                     if (modbusClient != null && modbusLock != null)
                     {
                         var encoder = CreateEncoder(axisName, vm, modbusClient, modbusLock);
-                        _axisManagers[axisName] = new AxisManager(axisName, vm, modbusClient, modbusLock, _proSimManager, _appLogger, encoder, _settingsService);
+                        _axisManagers[axisName] = new AxisManager(axisName, vm.Underlying, vm, modbusClient, modbusLock, _proSimManager, _appLogger, encoder, _settingsService);
                     }
 
                     LogError($"[{axisName}] Encoder and torque control enabled");

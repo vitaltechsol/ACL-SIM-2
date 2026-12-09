@@ -4,7 +4,6 @@ using ACL_SIM_2.Services.Diagnostics;
 using ACL_SIM_2.Services.Hardware;
 using ACL_SIM_2.Services.Infrastructure;
 using ACL_SIM_2.Services.Simulator;
-using ACL_SIM_2.ViewModels;
 using EasyModbus;
 
 namespace ACL_SIM_2.Services.AxisControl
@@ -13,10 +12,12 @@ namespace ACL_SIM_2.Services.AxisControl
     /// Manages axis torque and position control.
     /// Calculates torque based on encoder position relative to center.
     /// Torque increases as encoder moves away from center (min at center, max at limits).
+    /// Works on the <see cref="Axis"/> model only; what the UI shows is reported through <see cref="IAxisObserver"/>.
     /// </summary>
     public partial class AxisManager : IDisposable
     {
-        private readonly AxisViewModel _axisVm;
+        private readonly Axis _axis;
+        private readonly IAxisObserver? _observer;
         private readonly AxisTorqueControl? _torqueControl;
         private readonly AxisMovement _axisMovement;
         private readonly IAircraftManager? _proSimManager;
@@ -42,28 +43,30 @@ namespace ACL_SIM_2.Services.AxisControl
                 _axisMovement.Stop();
         }
 
+        /// <param name="observer">Receives what the UI shows (the axis view model); null without a UI (tests).</param>
         /// <param name="settingsService">Where the learned centering gain is saved; null keeps it in memory only (tests).</param>
-        public AxisManager(string name, AxisViewModel axisVm, ModbusClient? modbusClient, object? modbusLock, IAircraftManager? proSimManager,
-            IAppLogger? logger, AxisEncoder? axisEncoder = null, ISettingsService? settingsService = null)
+        public AxisManager(string name, Axis axis, IAxisObserver? observer, ModbusClient? modbusClient, object? modbusLock,
+            IAircraftManager? proSimManager, IAppLogger? logger, AxisEncoder? axisEncoder = null, ISettingsService? settingsService = null)
         {
             _name = name ?? throw new ArgumentNullException(nameof(name));
-            _axisVm = axisVm ?? throw new ArgumentNullException(nameof(axisVm));
+            _axis = axis ?? throw new ArgumentNullException(nameof(axis));
+            _observer = observer;
             _proSimManager = proSimManager;
             _logger = logger;
             _settingsService = settingsService;
-            _trimBaseCenterOffset = _axisVm.Underlying.EncoderCenterOffset;
+            _trimBaseCenterOffset = _axis.EncoderCenterOffset;
             _torqueLock = modbusLock ?? new object();
 
             // Create torque control if ModbusClient is provided
-            if (modbusClient != null && !string.IsNullOrWhiteSpace(axisVm.Underlying.Settings.RS485Ip))
+            if (modbusClient != null && !string.IsNullOrWhiteSpace(axis.Settings.RS485Ip))
             {
                 try
                 {
                     if (modbusLock != null)
                     {
                         _torqueControl = new AxisTorqueControl(
-                            enabled: axisVm.Enabled,
-                            driverId: axisVm.Underlying.Settings.DriverId,
+                            enabled: axis.Settings.Enabled,
+                            driverId: axis.Settings.DriverId,
                             sharedClient: modbusClient,
                             modbusLock: modbusLock,
                             logger: _logger
@@ -78,7 +81,7 @@ namespace ACL_SIM_2.Services.AxisControl
             }
 
             // Create axis movement controller with ModbusClient, TorqueControl and shared lock for servo control
-            _axisMovement = new AxisMovement(axisVm.Underlying, modbusClient, _torqueControl, modbusLock, _logger, axisEncoder);
+            _axisMovement = new AxisMovement(axis, modbusClient, _torqueControl, modbusLock, _logger, axisEncoder);
             _returnController = new ReturnToCenterController(_axisMovement, new ReturnToCenterOptions { Rpm = RETURN_TO_CENTER_RPM });
 
             // Torque is computed and written on the encoder thread right after each read (ReadHandler);
@@ -90,7 +93,7 @@ namespace ACL_SIM_2.Services.AxisControl
                 _axisEncoder.ValueUpdated += OnEncoderValueUpdated;
 
                 // Every axis with a drive: trims (Roll, Rudder) and hydraulic power changes (all) are traced.
-                var settings = axisVm.Underlying.Settings;
+                var settings = axis.Settings;
                 _trimTrace = new TrimTraceRecorder(_name,
                     wrongWayUnits: TrimMath.TravelUnits(settings, TRIM_JUMP_WRONG_WAY_TRAVEL),
                     fastUnitsPerMs: TrimMath.TravelUnits(settings, TRIM_JUMP_SPEED_TRAVEL_PER_S) / 1000.0,
@@ -101,9 +104,6 @@ namespace ACL_SIM_2.Services.AxisControl
                 _speedLoopCts = speedLoopCts;
                 _ = Task.Run(() => RunSpeedLoopModeLoopAsync(speedLoopCts.Token));
             }
-
-            // Subscribe to encoder position changes
-            _axisVm.PropertyChanged += OnAxisPropertyChanged;
 
             // Subscribe to ProSim hydraulics changes
             if (_proSimManager != null)
@@ -118,7 +118,7 @@ namespace ACL_SIM_2.Services.AxisControl
                     _proSimManager.OnElevatorChanged += ProSimManager_OnFlightControlChanged;
                     _proSimManager.OnSpeedIasChanged += ProSimManager_OnSpeedIasChanged;
                     _proSimManager.OnIsStallingChanged += ProSimManager_OnIsStallingChanged;
-                    _axisVm.Underlying.AirspeedIas = _proSimManager.SpeedIas;
+                    _axis.AirspeedIas = _proSimManager.SpeedIas;
                 }
                 else if (string.Equals(_name, "Roll", StringComparison.OrdinalIgnoreCase))
                 {
@@ -135,16 +135,6 @@ namespace ACL_SIM_2.Services.AxisControl
             }
         }
 
-        private void OnAxisPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-        {
-            // With an encoder, torque follows every reading on the encoder thread. Without one (position set from
-            // elsewhere), fall back to updating torque when the position property changes.
-            if (_axisEncoder == null && e.PropertyName == nameof(AxisViewModel.EncoderPosition))
-            {
-                _ = UpdateTorqueAsync();
-            }
-        }
-
         /// <summary>
         /// Encoder thread, Modbus lock held, right after each read: compute the torque for this position and write it
         /// (the write is skipped when the drive already has that value). This is the fast path that sets the feel.
@@ -152,41 +142,30 @@ namespace ACL_SIM_2.Services.AxisControl
         private void OnEncoderRead(int value)
         {
             Volatile.Write(ref _latestEncoderPosition, value);
-            _axisVm.Underlying.NoteEncoderReading(value, Axis.StopwatchMs); // control speed, for turn damping
+            _axis.NoteEncoderReading(value, Axis.StopwatchMs); // control speed, for turn damping
             ApplyTorque(value);
             if (_trimTrace != null) RecordTrimTrace(_trimTrace, value);
         }
 
         /// <summary>
-        /// Receives encoder value updates from <see cref="AxisEncoder.ValueUpdated"/> (outside the Modbus lock)
-        /// and forwards the position and the torque already applied to the UI thread.
+        /// Receives encoder value updates from <see cref="AxisEncoder.ValueUpdated"/> (outside the Modbus lock) and passes
+        /// the position and the torque already applied to the UI (<see cref="IAxisObserver.EncoderReading"/>, which also
+        /// updates <see cref="Axis.EncoderPosition"/> on the UI thread).
         /// </summary>
         private void OnEncoderValueUpdated(int value)
         {
-            try
-            {
-                System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    try
-                    {
-                        UpdateEncoderPosition(value);
-                        PublishTorqueDisplay();
-                    }
-                    catch { }
-                }));
-            }
-            catch { }
+            try { _observer?.EncoderReading(value, AppliedTorqueDisplay); }
+            catch { /* the UI must never stop the encoder */ }
         }
 
         /// <summary>
-        /// Receives a new encoder value from <see cref="EncoderManager"/> and updates the axis model.
-        /// This is the single entry point for encoder data; the AxisViewModel exposes the value
-        /// as a read-only binding source.
-        /// Must be called on the UI thread (EncoderManager dispatches via BeginInvoke).
+        /// A control position that does not come from an encoder (no drive attached: tests). Updates the axis model and,
+        /// without an encoder (whose thread applies the torque on every reading), re-applies the torque.
         /// </summary>
         public void UpdateEncoderPosition(double value)
         {
-            _axisVm.EncoderPosition = value;
+            if (_axis.EncoderPosition != value) _axis.UpdateFromEncoder(value);
+            if (_axisEncoder == null) _ = UpdateTorqueAsync();
         }
 
         private void ProSimManager_OnPauseChanged(object? sender, DataRefValueChangedEventArgs e)
@@ -196,16 +175,8 @@ namespace ACL_SIM_2.Services.AxisControl
 
         private void ApplyRuntimeCenterOffset(double encoderCenterOffset)
         {
-            _axisVm.Underlying.EncoderCenterOffset = encoderCenterOffset;
-
-            System.Windows.Application.Current?.Dispatcher.Invoke(() =>
-            {
-                _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPosition));
-                _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderNormalized));
-                _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPercentage));
-                _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.Torque));
-                _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.TorqueNormalized));
-            });
+            _axis.EncoderCenterOffset = encoderCenterOffset;
+            _observer?.StateChanged(AxisStateChange.CenterOffset);
         }
 
         public void ApplyMotionTuningPreview()
@@ -214,7 +185,7 @@ namespace ACL_SIM_2.Services.AxisControl
 
             try
             {
-                if (_axisVm.Underlying.MotorIsMoving)
+                if (_axis.MotorIsMoving)
                 {
                     _axisMovement.ReapplyCurrentTarget();
                 }
@@ -276,12 +247,6 @@ namespace ACL_SIM_2.Services.AxisControl
         {
             if (_isDisposed) return;
             _isDisposed = true;
-
-            try
-            {
-                _axisVm.PropertyChanged -= OnAxisPropertyChanged;
-            }
-            catch { }
 
             try
             {

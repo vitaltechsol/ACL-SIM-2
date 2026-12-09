@@ -38,10 +38,10 @@ namespace ACL_SIM_2.Services.AxisControl
                 return false;
             }
 
-            var settings = _axisVm.Underlying.Settings;
+            var settings = _axis.Settings;
             var magnitude = CenteringController.EstimateGainMagnitude(settings);
             var savedGain = CenteringController.UsableSavedGain(settings, magnitude);
-            log($"[{_name}] Centering started - EncoderCenterOffset = {_axisVm.Underlying.EncoderCenterOffset:F2}" +
+            log($"[{_name}] Centering started - EncoderCenterOffset = {_axis.EncoderCenterOffset:F2}" +
                 (savedGain != 0 ? $", saved gain {savedGain:F3}" : settings.CenteringGain != 0 ? ", saved gain ignored (Motor Reversed changed or out of range)" : ""));
 
             StartMovingTorqueRamp(CenteringTorqueRampMs, unlessRunning: true);
@@ -72,9 +72,9 @@ namespace ACL_SIM_2.Services.AxisControl
 
                 var center = result.CenterEncoder;
                 _trimBaseCenterOffset = center;
-                _axisVm.Underlying.ResetTrimAssist();
+                _axis.ResetTrimAssist();
                 _centeringPerformed = true;
-                _axisVm.Underlying.EncoderCenterOffsetAtHome = center;
+                _axis.EncoderCenterOffsetAtHome = center;
                 ApplyRuntimeCenterOffset(center);
 
                 SaveCenteringGain(result.Gain, log);
@@ -105,7 +105,7 @@ namespace ACL_SIM_2.Services.AxisControl
         {
             if (gain == 0 || double.IsNaN(gain) || double.IsInfinity(gain)) return;
 
-            var settings = _axisVm.Underlying.Settings;
+            var settings = _axis.Settings;
             settings.CenteringGain = gain;
             settings.CenteringGainReversedMotor = settings.ReversedMotor;
 

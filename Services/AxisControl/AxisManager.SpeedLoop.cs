@@ -63,7 +63,7 @@ namespace ACL_SIM_2.Services.AxisControl
                     return;
                 }
 
-                var axis = _axisVm.Underlying;
+                var axis = _axis;
                 var proportional = WantsProportionalSpeedLoop(_centeringPerformed, _isCenteringActive, _isPositionTestActive,
                     _isReturningToCenter, axis.AutopilotOn, axis.MotorIsMoving, axis.IsTrimming, axis.HydraulicsOn);
                 var mode = proportional ? SpeedLoopP : SpeedLoopPI;
@@ -138,7 +138,7 @@ namespace ACL_SIM_2.Services.AxisControl
             deviation = 0;
             driveTorque = 0;
             if (_torqueControl == null || !_torqueControl.TryReadDriveTorqueAndDeviation(out driveTorque, out var raw)) return false;
-            deviation = _axisVm.Underlying.Settings.ReversedMotor ? -raw : raw;
+            deviation = _axis.Settings.ReversedMotor ? -raw : raw;
             return true;
         }
 

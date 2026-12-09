@@ -67,8 +67,8 @@ namespace ACL_SIM_2.Services.AxisControl
 
         /// <summary>True while something else owns the motor and trim moves must not be issued.</summary>
         private bool IsTrimMoveBlocked =>
-            _isDisposed || _axisVm.Underlying.CalibrationMode || _axisVm.Underlying.AutopilotOn || _isReturningToCenter
-            || !_axisVm.Underlying.HydraulicsOn;
+            _isDisposed || _axis.CalibrationMode || _axis.AutopilotOn || _isReturningToCenter
+            || !_axis.HydraulicsOn;
 
         /// <summary>
         /// Follows the ProSim trim (latest value wins). Measured on hardware:
@@ -90,7 +90,7 @@ namespace ACL_SIM_2.Services.AxisControl
         /// </summary>
         private async Task RunTrimMoveLoopAsync()
         {
-            var axis = _axisVm.Underlying;
+            var axis = _axis;
             var servo = _axisMovement.IsAvailable;
             // Scales with the calibrated travel, so it means the same on any gearing.
             var toleranceUnits = TrimMath.TravelUnits(axis.Settings, TRIM_TOLERANCE_TRAVEL);
@@ -385,6 +385,6 @@ namespace ACL_SIM_2.Services.AxisControl
         }
 
         private double ConvertTrimPercentToEncoderOffset(double trimPercent)
-            => TrimMath.TrimPercentToEncoderOffset(trimPercent, _axisVm.Underlying.Settings);
+            => TrimMath.TrimPercentToEncoderOffset(trimPercent, _axis.Settings);
     }
 }

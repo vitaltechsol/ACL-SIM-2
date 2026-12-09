@@ -2,7 +2,6 @@ using System.Diagnostics;
 using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.Hardware;
 using ACL_SIM_2.Services.Simulator;
-using ACL_SIM_2.ViewModels;
 
 namespace ACL_SIM_2.Services.AxisControl
 {
@@ -45,9 +44,9 @@ namespace ACL_SIM_2.Services.AxisControl
         {
             var autopilotOn = e.Value != 0;
 
-            if (!_axisVm.Underlying.CalibrationMode)
+            if (!_axis.CalibrationMode)
             {
-                _axisVm.Underlying.AutopilotOn = autopilotOn;
+                _axis.AutopilotOn = autopilotOn;
 
                 if (autopilotOn)
                 {
@@ -60,7 +59,7 @@ namespace ACL_SIM_2.Services.AxisControl
                     // Ramp first, so the encoder thread never writes Moving Torque in one step.
                     StartMovingTorqueRamp(AUTOPILOT_TORQUE_RAMP_MS);
                     // Actual movement is driven by ProSimManager_OnFlightControlChanged (elevator / aileron events).
-                    _axisVm.Underlying.MotorIsMoving = true;
+                    _axis.MotorIsMoving = true;
                     RequestSpeedLoopUpdate(); // PI while the autopilot positions the control
                     _ = Task.Run(() => RunMovingTorqueRampAsync());
 
@@ -80,12 +79,8 @@ namespace ACL_SIM_2.Services.AxisControl
                     StartReturnToCenter(fromOverride: false);
                 }
 
-                // Notify the ViewModel to update UI bindings (BeginInvoke: never block the ProSim SDK thread on the UI)
-                System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
-                {
-                    _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.AutopilotOn));
-                    _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.MotorIsMoving));
-                });
+                // The UI shows it (the observer never blocks the ProSim SDK thread on the UI)
+                _observer?.StateChanged(AxisStateChange.Autopilot);
 
                //  _ = UpdateTorqueAsync();
             }
@@ -99,7 +94,7 @@ namespace ACL_SIM_2.Services.AxisControl
         /// </summary>
         private void ProSimManager_OnFlightControlChanged(object? sender, DataRefValueChangedEventArgs e)
         {
-            if (_isDisposed || !_axisVm.Underlying.AutopilotOn) return;
+            if (_isDisposed || !_axis.AutopilotOn) return;
             var newTarget = Math.Max(-100.0, Math.Min(100.0, e.Value * 100.0));
             var prev = LatestAutopilotTarget;
             LatestAutopilotTarget = newTarget;
@@ -157,7 +152,7 @@ namespace ACL_SIM_2.Services.AxisControl
                         }
 
                         // Apply low-pass smoothing (TargetFilterAlpha: 1.0=no smoothing, 0.0=max smoothing)
-                        var alpha = _axisVm.Underlying.Settings.TargetFilterAlpha;
+                        var alpha = _axis.Settings.TargetFilterAlpha;
                         smoothedTarget = double.IsNaN(smoothedTarget)
                             ? raw
                             : alpha * raw + (1.0 - alpha) * smoothedTarget;
@@ -176,7 +171,7 @@ namespace ACL_SIM_2.Services.AxisControl
                         if (!arrived)
                         {
                             var now = Environment.TickCount64;
-                            var minIntervalMs = _axisVm.Underlying.Settings.MinMotorCommandIntervalMs;
+                            var minIntervalMs = _axis.Settings.MinMotorCommandIntervalMs;
                             if (now - lastMotorCommandTick >= minIntervalMs)
                             {
                                 arrived = _axisMovement.MoveToward(target);
@@ -220,7 +215,7 @@ namespace ACL_SIM_2.Services.AxisControl
             // Register 370 (Dn02) reports the average torque the drive puts out, in percent. Not readable: check next time.
             if (!_torqueControl.TryReadDriveTorqueAndDeviation(out var rawTorque, out _)) return;
 
-            var settings = _axisVm.Underlying.Settings;
+            var settings = _axis.Settings;
             bool fired;
             lock (_overrideLock)
             {
@@ -360,10 +355,10 @@ namespace ACL_SIM_2.Services.AxisControl
                 }
 
                 // Keep moving torque while returning (position torque is near its minimum at center).
-                _axisVm.Underlying.MotorIsMoving = true;
+                _axis.MotorIsMoving = true;
                 await UpdateTorqueAsync();
 
-                var target = TrimMath.TrimmedCenter(_trimBaseCenterOffset, _name, usedRawTrim, _axisVm.Underlying.Settings);
+                var target = TrimMath.TrimmedCenter(_trimBaseCenterOffset, _name, usedRawTrim, _axis.Settings);
                 ApplyRuntimeCenterOffset(target);
                 _logger?.Log($"[{_name}] Returning to trimmed center ({(fromOverride ? "override" : "AP off")}): target={target:F0} " +
                              $"(calibrated center={_trimBaseCenterOffset:F0}, trim={usedRawTrim:F2}), setup {stopwatch.ElapsedMilliseconds} ms");
@@ -390,15 +385,14 @@ namespace ACL_SIM_2.Services.AxisControl
                         _returnCts = null;
                         _isReturningToCenter = false;
                     }
-                    autopilotOn = _axisVm.Underlying.AutopilotOn;
+                    autopilotOn = _axis.AutopilotOn;
                 }
                 cts.Dispose();
 
                 if (!_isDisposed && !autopilotOn)
                 {
-                    _axisVm.Underlying.MotorIsMoving = false;
-                    System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
-                        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.MotorIsMoving)));
+                    _axis.MotorIsMoving = false;
+                    _observer?.StateChanged(AxisStateChange.MotorIsMoving);
                     _ = UpdateTorqueAsync();
                     RequestSpeedLoopUpdate(); // back to P only
 

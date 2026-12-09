@@ -1,7 +1,6 @@
 using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.AxisControl;
 using ACL_SIM_2.Services.Hardware;
-using ACL_SIM_2.ViewModels;
 
 namespace ACL_SIM_2.Tests;
 
@@ -13,7 +12,7 @@ namespace ACL_SIM_2.Tests;
 /// </summary>
 public class AxisManagerTests : IDisposable
 {
-    private readonly AxisViewModel _vm;
+    private readonly Axis _axis;
     private readonly AxisManager _manager;
 
     public AxisManagerTests()
@@ -27,8 +26,8 @@ public class AxisManagerTests : IDisposable
             RS485Ip = "" // empty so no torque control is created
         };
         var axis = new Axis("Pitch", settings);
-        _vm = new AxisViewModel(axis);
-        _manager = new AxisManager("Pitch", _vm, modbusClient: null, modbusLock: null,
+        _axis = axis;
+        _manager = new AxisManager("Pitch", _axis, observer: null, modbusClient: null, modbusLock: null,
                                    proSimManager: null, logger: null);
     }
 
@@ -45,16 +44,15 @@ public class AxisManagerTests : IDisposable
     public void Constructor_NullName_ThrowsArgumentNullException()
     {
         var axis = new Axis("Roll", new AxisSettings());
-        var vm = new AxisViewModel(axis);
         Assert.Throws<ArgumentNullException>(() =>
-            new AxisManager(null!, vm, null, null, null, null));
+            new AxisManager(null!, axis, null, null, null, null, null));
     }
 
     [Fact]
-    public void Constructor_NullAxisViewModel_ThrowsArgumentNullException()
+    public void Constructor_NullAxis_ThrowsArgumentNullException()
     {
         Assert.Throws<ArgumentNullException>(() =>
-            new AxisManager("Pitch", null!, null, null, null, null));
+            new AxisManager("Pitch", null!, null, null, null, null, null));
     }
 
     // ------------------------------------------------------------------
@@ -62,17 +60,17 @@ public class AxisManagerTests : IDisposable
     // ------------------------------------------------------------------
 
     [Fact]
-    public void UpdateEncoderPosition_SetsEncoderPositionOnViewModel()
+    public void UpdateEncoderPosition_SetsEncoderPositionOnAxis()
     {
         _manager.UpdateEncoderPosition(1500.0);
-        Assert.Equal(1500.0, _vm.EncoderPosition);
+        Assert.Equal(1500.0, _axis.EncoderPosition);
     }
 
     [Fact]
     public void UpdateEncoderPosition_NegativeValue_Accepted()
     {
         _manager.UpdateEncoderPosition(-800.0);
-        Assert.Equal(-800.0, _vm.EncoderPosition);
+        Assert.Equal(-800.0, _axis.EncoderPosition);
     }
 
     [Fact]
@@ -80,7 +78,7 @@ public class AxisManagerTests : IDisposable
     {
         _manager.UpdateEncoderPosition(42.0);
         _manager.UpdateEncoderPosition(0.0);
-        Assert.Equal(0.0, _vm.EncoderPosition);
+        Assert.Equal(0.0, _axis.EncoderPosition);
     }
 
     // ------------------------------------------------------------------
@@ -130,8 +128,7 @@ public class AxisManagerTests : IDisposable
     public void Dispose_CanBeCalledTwice_DoesNotThrow()
     {
         var axis = new Axis("Rudder", new AxisSettings());
-        var vm = new AxisViewModel(axis);
-        var mgr = new AxisManager("Rudder", vm, null, null, null, null);
+        var mgr = new AxisManager("Rudder", axis, null, null, null, null, null);
         mgr.Dispose();
         mgr.Dispose(); // second call must be safe
     }
@@ -143,14 +140,14 @@ public class AxisManagerTests : IDisposable
     [Fact]
     public async Task PrepareCentering_MovingTorqueRisesFromTheTorqueFeltBefore()
     {
-        _vm.Underlying.Settings.MinTorquePercent = 10;
-        _vm.Underlying.Settings.MovingTorquePercentage = 40;
+        _axis.Settings.MinTorquePercent = 10;
+        _axis.Settings.MovingTorquePercentage = 40;
         _manager.CenteringTorqueRampMs = 10_000;
         await _manager.UpdateTorqueAsync();
         Assert.Equal(10, _manager.AppliedTorqueDisplay, 3); // Min Torque at center
 
         _manager.PrepareCentering();
-        _vm.Underlying.MotorIsMoving = true; // Moving Torque
+        _axis.MotorIsMoving = true; // Moving Torque
         await _manager.UpdateTorqueAsync();
 
         Assert.InRange(_manager.AppliedTorqueDisplay, 10, 15); // just started rising, not 40
@@ -159,9 +156,9 @@ public class AxisManagerTests : IDisposable
     [Fact]
     public async Task CenterToProSimPositionAsync_WaitsForTheTorqueRampBeforeMoving()
     {
-        _vm.Underlying.Settings.MovingTorquePercentage = 40;
+        _axis.Settings.MovingTorquePercentage = 40;
         _manager.CenteringTorqueRampMs = 400;
-        _vm.Underlying.MotorIsMoving = true;
+        _axis.MotorIsMoving = true;
         var messages = new List<string>();
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();

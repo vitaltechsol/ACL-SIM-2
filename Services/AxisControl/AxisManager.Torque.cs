@@ -1,7 +1,6 @@
 using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.Hardware;
 using ACL_SIM_2.Services.Simulator;
-using ACL_SIM_2.ViewModels;
 
 namespace ACL_SIM_2.Services.AxisControl
 {
@@ -34,7 +33,7 @@ namespace ACL_SIM_2.Services.AxisControl
         {
             if (_isDisposed) return;
 
-            _axisVm.Underlying.AirspeedIas = e.Value;
+            _axis.AirspeedIas = e.Value;
             RequestAirspeedTorqueUpdate();
         }
 
@@ -45,7 +44,7 @@ namespace ACL_SIM_2.Services.AxisControl
             var isStalling = e.Value != 0;
             if (!isStalling) return;
 
-            _axisVm.Underlying.ActivateStallTorque(Environment.TickCount64 + STALL_TORQUE_DURATION_MS);
+            _axis.ActivateStallTorque(Environment.TickCount64 + STALL_TORQUE_DURATION_MS);
             _ = UpdateTorqueAsync();
             _ = Task.Delay(STALL_TORQUE_DURATION_MS).ContinueWith(_ => UpdateTorqueAsync());
         }
@@ -159,7 +158,7 @@ namespace ACL_SIM_2.Services.AxisControl
 
             lock (_torqueLock)
             {
-                var result = _axisVm.Underlying.ComputeTorque(encoderPosition, Environment.TickCount64);
+                var result = _axis.ComputeTorque(encoderPosition, Environment.TickCount64);
                 var display = result.Mode == TorqueMode.Moving
                     ? ApplyMovingTorqueRamp(result.DisplayPercent)
                     : result.DisplayPercent;
@@ -191,27 +190,19 @@ namespace ACL_SIM_2.Services.AxisControl
                 : TorqueMath.LinearRamp(_movingTorqueRampFrom, movingTorque, _movingTorqueRampStartTick,
                     Environment.TickCount64, _movingTorqueRampMs);
 
-        /// <summary>Latest raw encoder reading, or the view-model position before the first reading (or without an encoder).</summary>
+        /// <summary>Latest raw encoder reading, or the model position before the first reading (or without an encoder).</summary>
         private double LatestEncoderPosition
         {
             get
             {
                 var position = Volatile.Read(ref _latestEncoderPosition);
-                return double.IsNaN(position) ? _axisVm.EncoderPosition : position;
+                return double.IsNaN(position) ? _axis.EncoderPosition : position;
             }
-        }
-
-        /// <summary>UI thread: shows the torque last applied to the drive.</summary>
-        private void PublishTorqueDisplay()
-        {
-            var display = Volatile.Read(ref _appliedTorqueDisplay);
-            if (!double.IsNaN(display))
-                _axisVm.CurrentTorque = display; // raises PropertyChanged only when the value changed
         }
 
         /// <summary>
         /// Re-applies torque right away after a state change (hydraulics, calibration, moving, trim, airspeed, stall)
-        /// instead of waiting for the next encoder reading, then refreshes the torque display on the UI thread.
+        /// instead of waiting for the next encoder reading, then has the UI refresh the torque display.
         /// </summary>
         internal Task UpdateTorqueAsync()
         {
@@ -222,15 +213,7 @@ namespace ACL_SIM_2.Services.AxisControl
                 try { ApplyTorque(LatestEncoderPosition); }
                 catch (Exception ex) { _logger?.Log($"[{_name}] Torque update failed: {ex.Message}"); } // write failures are handled inside
 
-                System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
-                {
-                    _axisVm.Underlying.RecalculateTorqueTarget();
-                    PublishTorqueDisplay();
-                    _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.AirspeedAdditionalTorqueAppliedPercent));
-                    _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.Torque));
-                    _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.TorqueNormalized));
-                    _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.IsActive));
-                });
+                _observer?.TorqueChanged(AppliedTorqueDisplay);
             });
         }
     }

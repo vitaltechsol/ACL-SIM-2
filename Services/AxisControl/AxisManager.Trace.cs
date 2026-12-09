@@ -30,7 +30,7 @@ namespace ACL_SIM_2.Services.AxisControl
                     deviation = appDeviation;
                 }
 
-                var axis = _axisVm.Underlying;
+                var axis = _axis;
                 var now = Environment.TickCount64;
                 var speedLoop = Volatile.Read(ref _speedLoopMode) switch { SpeedLoopPI => "PI", SpeedLoopP => "P", _ => null };
                 trace.AddSample(new TrimTraceSample(ms, value, deviation, driveTorque, axis.EncoderCenterOffset,

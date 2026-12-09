@@ -1,6 +1,5 @@
 using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.AxisControl;
-using ACL_SIM_2.ViewModels;
 
 namespace ACL_SIM_2.Tests;
 
@@ -16,7 +15,7 @@ public class TrimLoopTestsCollection { }
 [Collection(nameof(TrimLoopTests))] // real timing (100 ms polls): not in parallel with other tests
 public class TrimLoopTests : IDisposable
 {
-    private readonly AxisViewModel _vm;
+    private readonly Axis _axis;
     private readonly AxisManager _manager;
 
     public TrimLoopTests()
@@ -27,8 +26,8 @@ public class TrimLoopTests : IDisposable
             MinTorquePercent = 1, MaxTorquePercent = 44, TrimTorquePercent = 10,
             RS485Ip = "",
         };
-        _vm = new AxisViewModel(new Axis("Roll", settings));
-        _manager = new AxisManager("Roll", _vm, modbusClient: null, modbusLock: null, proSimManager: null, logger: null);
+        _axis = new Axis("Roll", settings);
+        _manager = new AxisManager("Roll", _axis, observer: null, modbusClient: null, modbusLock: null, proSimManager: null, logger: null);
         _manager.SetCenteredForTests(0);
     }
 
@@ -37,7 +36,7 @@ public class TrimLoopTests : IDisposable
         try { _manager.Dispose(); } catch { }
     }
 
-    private Axis Axis => _vm.Underlying;
+    private Axis Axis => _axis;
 
     /// <summary>Waits until <paramref name="condition"/> holds (true) or <paramref name="timeoutMs"/> passes (false), running <paramref name="eachStep"/> every 20 ms.</summary>
     private static async Task<bool> WaitForAsync(Func<bool> condition, int timeoutMs, Action? eachStep = null)
@@ -80,7 +79,7 @@ public class TrimLoopTests : IDisposable
         var settled = await WaitForAsync(
             () => !Axis.IsTrimming && Axis.TrimAssistLevel(Environment.TickCount64) == 0,
             timeoutMs: 3000,
-            eachStep: () => _vm.EncoderPosition = hand = center + 40 * Math.Sin(++step / 3.0) + step);
+            eachStep: () => _manager.UpdateEncoderPosition(hand = center + 40 * Math.Sin(++step / 3.0) + step));
 
         Assert.True(settled, $"torque did not settle after the trim stopped (assist {Axis.TrimAssistLevel(Environment.TickCount64):P0})");
         Assert.Equal(1.0, TorqueAt(Axis.EncoderCenterOffset), 6);  // back to Min Torque at the (final) trim center
@@ -94,7 +93,7 @@ public class TrimLoopTests : IDisposable
         // approaches, the torque is plain position torque and falls; when the trim center reaches the held wheel it must
         // be Min Torque — it used to jump to Trim Torque 10 % there (the assist zone around the trim center).
         var held = TrimMath.TrimmedCenter(0, "Roll", 2.0, Axis.Settings);
-        _vm.EncoderPosition = held;
+        _manager.UpdateEncoderPosition(held);
 
         // ...and keeps trimming past it to 4 units. Reported: 5, 4, 3, 2, 1, 10, 10, 10. Wanted: 5, 4, 3, 2, 1, met, 1, 2, 3, 4.
         var torques = new List<(double Trim, double Torque)>();
@@ -129,8 +128,8 @@ public class TrimLoopTests : IDisposable
         {
             _manager.ReceiveTrimForTests(trim);
             await Task.Delay(50);
-            _vm.EncoderPosition = Axis.EncoderCenterOffset - 10; // following closely
-            torques.Add(TorqueAt(_vm.EncoderPosition));
+            _manager.UpdateEncoderPosition(Axis.EncoderCenterOffset - 10); // following closely
+            torques.Add(TorqueAt(Axis.EncoderPosition));
         }
 
         Assert.False(Axis.TrimControlHeld);
@@ -160,9 +159,9 @@ public class TrimLoopTests : IDisposable
             _manager.ReceiveTrimForTests(trim);
             await Task.Delay(50);
         }
-        _vm.EncoderPosition = TrimMath.TrimmedCenter(0, "Roll", units, Axis.Settings) - short_;
+        _manager.UpdateEncoderPosition(TrimMath.TrimmedCenter(0, "Roll", units, Axis.Settings) - short_);
         Assert.True(await WaitForAsync(() => !Axis.IsTrimming && Axis.TrimAssistLevel(Environment.TickCount64) == 0, 4000));
-        return _vm.EncoderPosition;
+        return Axis.EncoderPosition;
     }
 
     [Fact]
@@ -190,7 +189,7 @@ public class TrimLoopTests : IDisposable
     public async Task WheelMovedByHandSinceTheLastTrim_AheadOfTheTrim_IsStillHeld()
     {
         var resting = await TrimUpLeavingTheWheelShortAsync(1.0, 0);
-        _vm.EncoderPosition = resting - 400; // the pilot moves the wheel and holds it where the trim is going
+        _manager.UpdateEncoderPosition(resting - 400); // the pilot moves the wheel and holds it where the trim is going
 
         var trim = 1.0;
         for (var i = 0; i < 4; i++)

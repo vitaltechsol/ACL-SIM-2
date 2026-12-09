@@ -1,7 +1,6 @@
 using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.Diagnostics;
 using ACL_SIM_2.Services.Simulator;
-using ACL_SIM_2.ViewModels;
 
 namespace ACL_SIM_2.Services.AxisControl
 {
@@ -22,7 +21,7 @@ namespace ACL_SIM_2.Services.AxisControl
         /// need the motor to move.
         /// </summary>
         private bool SelfCenteringStopped
-            => HydraulicsMath.StopsSelfCenteringWhenUnpowered(_name) && !_axisVm.Underlying.HydraulicsOn
+            => HydraulicsMath.StopsSelfCenteringWhenUnpowered(_name) && !_axis.HydraulicsOn
                && !_isCenteringActive && !_isPositionTestActive;
 
         // Pitch / Rudder after the hydraulic power came back: the centering speed rises with the power level
@@ -47,7 +46,7 @@ namespace ACL_SIM_2.Services.AxisControl
         /// </summary>
         public void ApplyCenteringSpeed(bool onlyIfChanged = false)
         {
-            var configured = AxisSettings.ConvertCenteringSpeedToActual(_axisVm.Underlying.Settings.SelfCenteringSpeed);
+            var configured = AxisSettings.ConvertCenteringSpeedToActual(_axis.Settings.SelfCenteringSpeed);
             int speed;
             lock (_centeringSpeedLock)
             {
@@ -56,7 +55,7 @@ namespace ACL_SIM_2.Services.AxisControl
                 else if (_centeringSpeedRising && !_isCenteringActive && !_isPositionTestActive)
                 {
                     _centeringSpeedFraction = Math.Max(_centeringSpeedFraction,
-                        HydraulicsMath.CenteringSpeedFraction(_axisVm.Underlying.HydraulicPowerLevel(Environment.TickCount64)));
+                        HydraulicsMath.CenteringSpeedFraction(_axis.HydraulicPowerLevel(Environment.TickCount64)));
                     if (_centeringSpeedFraction >= 1.0) _centeringSpeedRising = false;
                     speed = Math.Min(configured, Math.Max(1, (int)Math.Round(configured * _centeringSpeedFraction)));
                 }
@@ -125,7 +124,7 @@ namespace ACL_SIM_2.Services.AxisControl
         public void RefreshHydraulics()
         {
             if (_isDisposed) return;
-            var axis = _axisVm.Underlying;
+            var axis = _axis;
             var readings = _proSimManager?.Hydraulics ?? default;
             var target = _hydraulicTestActive ? 0.0 : HydraulicsMath.TargetLevel(_name, readings);
 
@@ -155,7 +154,7 @@ namespace ACL_SIM_2.Services.AxisControl
         private void FollowHydraulicRamp()
         {
             if (Interlocked.Exchange(ref _hydraulicFollowRunning, 1) == 1) return;
-            var axis = _axisVm.Underlying;
+            var axis = _axis;
             _ = Task.Run(async () =>
             {
                 try
@@ -189,7 +188,7 @@ namespace ACL_SIM_2.Services.AxisControl
         /// </summary>
         private void UpdateHydraulicState(long nowTick)
         {
-            var axis = _axisVm.Underlying;
+            var axis = _axis;
             bool isOn;
             lock (_hydraulicsLock)
             {
@@ -209,9 +208,7 @@ namespace ACL_SIM_2.Services.AxisControl
             _trimTrace?.Hold(TrimTraceRecorder.Now, TrimTraceRecorder.Now + HYDRAULICS_TRACE_MS, "hydraulics");
             TraceLog(stateMessage);
 
-            // BeginInvoke: never block on the UI.
-            System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
-                _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.HydraulicsOn)));
+            _observer?.StateChanged(AxisStateChange.Hydraulics); // status dot
 
             SetCenteringSpeedRising(isOn); // Pitch, Rudder: back on, the centering speed rises from 0 with the pressure
             ApplyCenteringSpeed();         // Pitch, Rudder: 0 without power (the control stays where it is left)
