@@ -28,6 +28,9 @@ namespace ACL_SIM_2.Services.AxisControl
 
                 try { UpdateSpeedLoopMode(); }
                 catch (Exception ex) { _logger?.Log($"[{_name}] Speed loop update failed: {ex.Message}"); }
+
+                try { RetryCenteringSpeedIfPending(); }
+                catch (Exception ex) { _logger?.Log($"[{_name}] Centering speed retry failed: {ex.Message}"); }
             }
         }
 

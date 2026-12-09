@@ -31,7 +31,11 @@ namespace ACL_SIM_2.Services.AxisControl
         private readonly object _centeringSpeedLock = new object();
         private bool _centeringSpeedRising;
         private double _centeringSpeedFraction;
-        private int _lastCenteringSpeed = -1;
+        private int _lastCenteringSpeed = -1;       // last value sent to the drive (-1: unknown, write again)
+        private int _lastTracedCenteringSpeed = -1; // last value noted in the trace
+        // The last centering speed write did not reach the drive (failed or disconnected): the speed loop poll applies it
+        // again (RetryCenteringSpeedIfPending). Without it a lost write of 0 when the power went off was never repeated.
+        private volatile bool _centeringSpeedWritePending;
 
         /// <summary>
         /// Writes the centering speed the axis needs now: 0 while <see cref="SelfCenteringStopped"/> (the drive's speed
@@ -60,11 +64,31 @@ namespace ACL_SIM_2.Services.AxisControl
                     speed = configured;
 
                 if (onlyIfChanged && speed == _lastCenteringSpeed) return;
-                if (speed != _lastCenteringSpeed)
+                if (speed != _lastTracedCenteringSpeed) // not on every retry: no encoder readings prune the trace while disconnected
                     _trimTrace?.AddEvent(TrimTraceRecorder.Now, $"Centering speed (Pn051) {speed} r/min (configured {configured})");
+                _lastTracedCenteringSpeed = speed;
                 _lastCenteringSpeed = speed;
             }
-            SendCenteringSpeed(speed);
+
+            var wasPending = _centeringSpeedWritePending;
+            if (SendCenteringSpeed(speed, logFailure: !wasPending))
+            {
+                _centeringSpeedWritePending = false;
+                return;
+            }
+
+            // Not on the drive: forget it, so the next call (onlyIfChanged or not) writes again, and retry from the poll.
+            lock (_centeringSpeedLock)
+            {
+                if (_lastCenteringSpeed == speed) _lastCenteringSpeed = -1;
+            }
+            _centeringSpeedWritePending = true;
+        }
+
+        /// <summary>Speed loop poll (every 100 ms): writes the centering speed needed now if the last write did not reach the drive.</summary>
+        private void RetryCenteringSpeedIfPending()
+        {
+            if (_centeringSpeedWritePending && !_isDisposed) ApplyCenteringSpeed();
         }
 
         private bool CenteringSpeedRising { get { lock (_centeringSpeedLock) return _centeringSpeedRising; } }
@@ -213,11 +237,21 @@ namespace ACL_SIM_2.Services.AxisControl
         /// Sends a centering speed value to the motor via Modbus register 51.
         /// </summary>
         /// <param name="speed">Speed value (0-3000)</param>
-        private void SendCenteringSpeed(int speed)
+        /// <returns>False when the value did not reach the drive (write failed or drive disconnected).</returns>
+        private bool SendCenteringSpeed(int speed, bool logFailure = true)
         {
-            if (_isDisposed || _torqueControl == null) return;
-            try { _torqueControl.SetCenteringSpeed(speed); }
-            catch (Exception ex) { _logger?.Log($"[{_name}] Could not write the centering speed (Pn051 = {speed}) to the drive: {ex.Message}"); }
+            if (_isDisposed || _torqueControl == null) return true; // no drive: nothing to write
+            try
+            {
+                return _torqueControl.SetCenteringSpeed(speed);
+            }
+            catch (Exception ex)
+            {
+                // Logged once per run of failures: the poll retries every 100 ms.
+                if (logFailure)
+                    _logger?.Log($"[{_name}] Could not write the centering speed (Pn051 = {speed}) to the drive, retrying: {ex.Message}");
+                return false;
+            }
         }
     }
 }

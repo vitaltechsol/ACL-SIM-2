@@ -1,3 +1,4 @@
+using System.IO;
 using ACL_SIM_2.Services.Hardware;
 using EasyModbus;
 
@@ -217,6 +218,40 @@ public class AxisTorqueControlTests
         Assert.False(t.TryReadDriveTorqueAndDeviation(out var torque, out var deviation));
         Assert.Equal(0, torque);
         Assert.Equal(0, deviation);
+    }
+
+    // ---- Centering speed (Pn051): the caller retries when the value did not reach the drive ----
+
+    [Fact]
+    public void SetCenteringSpeed_Connected_WritesRegister51_AndReportsSuccess()
+    {
+        var (t, bus, _) = MakeFake();
+        Assert.True(t.SetCenteringSpeed(0));
+        Assert.Equal(0, bus.Regs[51]);
+    }
+
+    [Fact]
+    public void SetCenteringSpeed_Disconnected_ReportsNotWritten()
+    {
+        var (t, bus, _) = MakeFake(b => b.Connected = false);
+        Assert.False(t.SetCenteringSpeed(0));
+        Assert.Equal(0, bus.Writes);
+    }
+
+    [Fact]
+    public void SetCenteringSpeed_FailedWrite_Throws()
+    {
+        var (t, _, _) = MakeFake(b => b.FailNextWrite = new IOException("timeout"));
+        Assert.Throws<IOException>(() => t.SetCenteringSpeed(0));
+    }
+
+    [Fact]
+    public void SetCenteringSpeed_Disabled_HasNothingToWrite()
+    {
+        var bus = new FakeRegisters();
+        var t = new AxisTorqueControl(false, 1, bus, new object());
+        Assert.True(t.SetCenteringSpeed(0));
+        Assert.Equal(0, bus.Writes);
     }
 
     [Fact]

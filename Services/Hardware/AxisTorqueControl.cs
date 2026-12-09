@@ -233,16 +233,19 @@ namespace ACL_SIM_2.Services.Hardware
             ex is QuantityInvalidException;
 
         /// <summary>
-        /// Set self-centering speed register for the configured driver.
+        /// Set self-centering speed register (Pn051) for the configured driver. False when the drive is disconnected (the
+        /// value did not reach it; the caller writes it again later); true when written or when the control is disabled
+        /// (nothing to write). A failed write while connected throws.
         /// </summary>
-        public void SetCenteringSpeed(int speed)
+        public bool SetCenteringSpeed(int speed)
         {
-            if (!_enabled) return;
+            if (!_enabled) return true;
 
             lock (_modbusLock)
             {
-                if (!_registers.Connected) return;
+                if (!_registers.Connected) return false;
                 _registers.WriteSingleRegister(_driverId, 51, speed);
+                return true;
             }
         }
 
