@@ -315,7 +315,7 @@ namespace ACL_SIM_2.Services
         private void OnEncoderRead(int value)
         {
             Volatile.Write(ref _latestEncoderPosition, value);
-            _axisVm.Underlying.NoteEncoderReading(value, Axis.StopwatchMs); // control speed, for friction
+            _axisVm.Underlying.NoteEncoderReading(value, Axis.StopwatchMs); // control speed, for turn damping
             ApplyTorque(value);
             if (_trimTrace != null) RecordTrimTrace(_trimTrace, value);
         }
@@ -1727,13 +1727,13 @@ namespace ACL_SIM_2.Services
         }
 
         /// <summary>
-        /// Sends a dampening value to the motor via Modbus register 192.
+        /// Sends Motor Response to the drive: register 192 = Pn192, the current loop proportional gain.
         /// </summary>
-        /// <param name="dampening">Dampening value (5-2000)</param>
-        public void SendDampening(int dampening)
+        /// <param name="gain">Pn192 value (see <see cref="AxisSettings.ConvertMotorResponseToActual"/>).</param>
+        public void SendMotorResponse(int gain)
         {
             if (_isDisposed || _torqueControl == null) return;
-            try { _torqueControl.SetDampening(dampening); }
+            try { _torqueControl.SetMotorResponse(gain); }
             catch { /* Motor write failed, continue */ }
         }
 

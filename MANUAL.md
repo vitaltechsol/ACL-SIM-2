@@ -182,7 +182,7 @@ Controls the motor's built-in self-centering behavior (the return-to-center spri
 | Setting | Default | Range | Internal Scale | Description |
 |---|---|---|---|---|
 | **Self Centering Speed** | 50 | 1 – 100 | 0 – 1000 (actual) | How quickly the motor returns the control to center when released. Sent directly to the motor's centering speed register. |
-| **Dampening** | 10 | 0 – 100 | 5 – 1000 (actual) | The motor's built-in damping coefficient. Higher values resist rapid control movements more. |
+| **Motor Response** | 10 | 0 – 100 | 5 – 1000 (actual) | How quickly the motor reacts: the drive's current loop gain (Pn192). Formerly called **Dampening**. |
 
 ### Self Centering Speed – Pros and Cons
 
@@ -195,9 +195,9 @@ Controls the motor's built-in self-centering behavior (the return-to-center spri
 
 > **Note for Pitch and Rudder:** Without hydraulic power (§11) the centering speed is automatically set to `0`. The control then does not self-center: it stays where you leave it, as in the real aircraft. It is not locked; it moves against the Hydraulic Off Torque. The value is restored to your configured setting when hydraulic power comes back.
 
-### Dampening – Pros and Cons
+### Motor Response – Pros and Cons
 
-Adjust to remove oscillations when releasing the controls.
+Adjust to remove oscillation when you release the controls: the right value depends on the axis, so try both directions and keep the one that settles fastest without buzzing. Formerly called **Dampening**; a saved value carries over.
 
 ---
 
@@ -533,20 +533,20 @@ After 2 seconds the stall torque fades and normal torque resumes.
 
 These settings are only available on the **Tiller** axis setup window.
 
-### Friction (%)
+### Turn Damping (%)
 
 | Default | Range |
 |---|---|
 | 0% (off) | 0 – 100% |
 
-Makes the tiller feel like it turns through a thick liquid: the faster you turn it, the harder it resists. It adds torque on top of the normal position-based torque, in proportion to how fast the tiller moves. Near full travel, each 1 of **Friction** adds 1.6% of torque when the tiller moves one full side's travel (center to full left or right) per second: at Friction 60, 96% at that speed (capped at 100%), and half that at half the speed. Holding the tiller still adds nothing.
+Makes the tiller feel like it turns through a thick liquid: the faster you turn it, the harder it resists. It adds torque on top of the normal position-based torque, in proportion to how fast the tiller moves. Near full travel, each 1 of **Turn Damping** adds 1.6% of torque when the tiller moves one full side's travel (center to full left or right) per second: at Turn Damping 60, 96% at that speed (capped at 100%), and half that at half the speed. Holding the tiller still adds nothing. Formerly called **Friction**; a saved value carries over.
 
-Friction follows the position-based torque: it is lighter near center and full at full travel. At center it is the setting × Min Torque / Max Torque (with Min 5 and Max 15, a third). This keeps slow turns near center smooth: there the torque is low, and full-strength friction made the motor tick.
+Turn Damping follows the position-based torque: it is lighter near center and full at full travel. At center it is the setting × Min Torque / Max Torque (with Min 5 and Max 15, a third). This keeps slow turns near center smooth: there the torque is low, and full-strength turn damping made the motor tick.
 
 - **Turning away from center:** the whole speed is resisted.
-- **Turning back toward center:** the motor already pulls the tiller toward center up to the **Self Centering Speed** (§9). Friction only resists you turning it back faster than that. Releasing the tiller still returns it at the Self Centering Speed: lower that setting for a slower, heavier return.
+- **Turning back toward center:** the motor already pulls the tiller toward center up to the **Self Centering Speed** (§9). Turn Damping only resists you turning it back faster than that. Releasing the tiller still returns it at the Self Centering Speed: lower that setting for a slower, heavier return.
 
-The control's speed is measured from the encoder readings (about every 10 ms, smoothed over about 30 ms), and the torque follows on the next reading. Friction rises at once when you turn faster but falls back slowly (over about 0.3 s) when you slow down or stop: a slow push is never perfectly steady, and a friction that followed every small dip moved the low torque near center up and down, felt as vibration. When the tiller returns toward center, friction drops within a few hundredths of a second. Like the position-based torque, friction does not apply while the motor moves the tiller (centering, position test), and it fades out with the hydraulic power (none without hydraulics). The total is capped at 100% (300 actual).
+The control's speed is measured from the encoder readings (about every 10 ms, smoothed over about 30 ms), and the torque follows on the next reading. Turn Damping rises at once when you turn faster but falls back slowly (over about 0.3 s) when you slow down or stop: a slow push is never perfectly steady, and damping that followed every small dip moved the low torque near center up and down, felt as vibration. When the tiller returns toward center, turn damping drops within a few hundredths of a second. Like the position-based torque, turn damping does not apply while the motor moves the tiller (centering, position test), and it fades out with the hydraulic power (none without hydraulics). The total is capped at 100% (300 actual).
 
 **Low (up to about 30%):**
 - ✅ Light damping; quick flicks feel heavier, slow turns feel normal.
@@ -555,7 +555,7 @@ The control's speed is measured from the encoder readings (about every 10 ms, sm
 - ✅ Strong "thick liquid" feel.
 - ❌ Fast turns can reach the motor's full torque; the tiller can feel stiff.
 
-> **Tip:** Changes apply right away (the "Adding now" line under the slider shows the friction torque being added as you turn the tiller; 0 when it stands still). Start around 40% and raise it until fast turns feel right; about 60% suits most.
+> **Tip:** Changes apply right away (the "Adding now" line under the slider shows the turn damping torque being added as you turn the tiller; 0 when it stands still). Start around 40% and raise it until fast turns feel right; about 60% suits most.
 
 ---
 
@@ -568,7 +568,7 @@ This table shows which settings and automatic behaviors are active for each axis
 | Position Calibration | ✅ | ✅ | ✅ | ✅ |
 | Min / Max Torque (position-based) | ✅ | ✅ | ✅ | ✅ |
 | Self Centering Speed | ✅ | ✅ | ✅ | ✅ |
-| Dampening | ✅ | ✅ | ✅ | ✅ |
+| Motor Response | ✅ | ✅ | ✅ | ✅ |
 | Motor Reversed | ✅ | ✅ | ✅ | ✅ |
 | Motor Max Speed (RPM) | ✅ | ✅ | ✅ | ✅ |
 | Moving Torque | ✅ | ✅ | ✅ | ✅ |
@@ -584,7 +584,7 @@ This table shows which settings and automatic behaviors are active for each axis
 | **Hydraulic systems** | A, B | A, B | A, B, Standby | A (B on ALT) |
 | **Airspeed Additional Torque** | ✅ | ❌ | ❌ | ❌ |
 | **Stall Additional Torque** | ✅ | ❌ | ❌ | ❌ |
-| **Friction** | ❌ | ❌ | ❌ | ✅ |
+| **Turn Damping** | ❌ | ❌ | ❌ | ✅ |
 
 ### Pitch
 
@@ -613,7 +613,7 @@ This table shows which settings and automatic behaviors are active for each axis
 
 - No autopilot tracking or trim.
 - Self-centering and position-based torque operate normally.
-- **Friction** (§14) adds speed-dependent resistance (off by default).
+- **Turn Damping** (§14) adds speed-dependent resistance (off by default).
 - Hydraulics Off Torque applies when nose wheel steering loses its pressure (system A, or B with NOSE WHEEL STEERING at ALT); the tiller keeps self-centering.
 
 ---

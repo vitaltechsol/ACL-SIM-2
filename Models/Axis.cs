@@ -32,20 +32,47 @@ namespace ACL_SIM_2.Models
         public double EffectiveTrimTorquePercent
             => TrimTorquePercent ?? Math.Min(MaxTorquePercent, MinTorquePercent * TorqueMath.TrimAssistMinTorqueMultiplier);
         public double SelfCenteringSpeed { get; set; } = 50; // 1..100
-        public double Dampening { get; set; } = 10; // 0..100
+        /// <summary>
+        /// Motor Response (0..100): how quickly the motor reacts; tuned to remove oscillation on release. Written to the
+        /// drive's current loop proportional gain Pn192 (<see cref="ConvertMotorResponseToActual"/>). Was "Dampening".
+        /// </summary>
+        public double MotorResponse { get; set; } = 10; // 0..100
         public double HydraulicOffTorquePercent { get; set; } = 80; // 0..100
         public double AutopilotOverridePercent { get; set; } = 5;  // 1..100 (only meaningful for pitch/roll)
 
         /// <summary>
-        /// Friction (Tiller): this × <see cref="FrictionSettingScale"/> is the torque (display %) added while the control
+        /// Turn Damping (Tiller): this × <see cref="TurnDampingScale"/> is the torque (display %) added while the control
         /// moves at one side's travel (center to full) per second, in proportion to the speed — moving away from center,
-        /// and moving toward center faster than the self-centering speed. 0 = off. See <see cref="TorqueMath.FrictionDisplayPercent"/>.
+        /// and moving toward center faster than the self-centering speed. 0 = off. See <see cref="TorqueMath.TurnDampingDisplayPercent"/>.
         /// </summary>
-        public double FrictionPercent { get; set; } = 0; // 0..100
+        public double TurnDampingPercent { get; set; } = 0; // 0..100
 
-        /// <summary>Torque per side's travel per second for each 1 of <see cref="FrictionPercent"/>: on hardware the
+        /// <summary>Torque per side's travel per second for each 1 of <see cref="TurnDampingPercent"/>: on hardware the
         /// right feel was at 90–100 of the unscaled setting; scaled, it sits near 60 with room above.</summary>
-        public const double FrictionSettingScale = 1.6;
+        public const double TurnDampingScale = 1.6;
+
+        // Migration of renamed settings (2026-12-08): settings files saved earlier use the old names. Read only: the getters
+        // return null, so the old names are never written back.
+
+        /// <summary>Old name of <see cref="MotorResponse"/>.</summary>
+        [System.Text.Json.Serialization.JsonInclude]
+        [System.Text.Json.Serialization.JsonPropertyName("Dampening")]
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        private double? LegacyDampening
+        {
+            get => null;
+            set { if (value is double v) MotorResponse = v; }
+        }
+
+        /// <summary>Old name of <see cref="TurnDampingPercent"/>.</summary>
+        [System.Text.Json.Serialization.JsonInclude]
+        [System.Text.Json.Serialization.JsonPropertyName("FrictionPercent")]
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        private double? LegacyFrictionPercent
+        {
+            get => null;
+            set { if (value is double v) TurnDampingPercent = v; }
+        }
 
         // Advanced motion tweak settings - used by Axis
         //
@@ -115,8 +142,8 @@ namespace ACL_SIM_2.Models
         // Conversion constants (example). These map display [0..100] to actual values used by motors.
         public const double TorqueActualMax = 300.0;
         public const double CenteringSpeedActualMax = 1000;
-        public const double DampeningActualMin = 5.0;
-        public const double DampeningActualMax = 1000.0;
+        public const double MotorResponseActualMin = 5.0;
+        public const double MotorResponseActualMax = 1000.0;
 
         public static int ConvertCenteringSpeedToActual(double display)
         {
@@ -124,10 +151,10 @@ namespace ACL_SIM_2.Models
             return (int)Math.Round(clamped / 100.0 * CenteringSpeedActualMax);
         }
 
-        public static int ConvertDampeningToActual(double display)
+        public static int ConvertMotorResponseToActual(double display)
         {
             var clamped = Math.Max(0, Math.Min(100.0, display));
-            return (int)Math.Round(DampeningActualMin + (clamped / 100.0 * (DampeningActualMax - DampeningActualMin)));
+            return (int)Math.Round(MotorResponseActualMin + (clamped / 100.0 * (MotorResponseActualMax - MotorResponseActualMin)));
         }
         // Persisted flag whether this axis is enabled for user interaction
         public bool Enabled { get; set; } = false;
@@ -174,10 +201,10 @@ namespace ACL_SIM_2.Models
             MovingTorquePercentage = other.MovingTorquePercentage;
             TrimTorquePercent = other.TrimTorquePercent;
             SelfCenteringSpeed = other.SelfCenteringSpeed;
-            Dampening = other.Dampening;
+            MotorResponse = other.MotorResponse;
             HydraulicOffTorquePercent = other.HydraulicOffTorquePercent;
             AutopilotOverridePercent = other.AutopilotOverridePercent;
-            FrictionPercent = other.FrictionPercent;
+            TurnDampingPercent = other.TurnDampingPercent;
             OutputIntervalMs = other.OutputIntervalMs;
             SpeedRateLimitPercent = other.SpeedRateLimitPercent;
             InputIntervalMs = other.InputIntervalMs;
@@ -460,7 +487,7 @@ namespace ACL_SIM_2.Models
                 EncoderPosition - EncoderCenterOffset, Settings, EffectiveTrimAssist(Environment.TickCount64),
                 CalculateAirspeedAdditionalTorqueDisplayPercent(), IsStallTorqueActive(Environment.TickCount64));
 
-        // Control speed for friction: low-pass filtered from encoder readings (Stopwatch time: TickCount64's ~16 ms steps are
+        // Control speed for turn damping: low-pass filtered from encoder readings (Stopwatch time: TickCount64's ~16 ms steps are
         // too coarse for a speed). Written by the encoder thread, read by any thread.
         private readonly object _velocityLock = new object();
         private double _velocity;                       // encoder units per ms, filtered
@@ -476,25 +503,25 @@ namespace ACL_SIM_2.Models
         /// <summary>Monotonic time in ms (Stopwatch) used for the control speed.</summary>
         public static double StopwatchMs => System.Diagnostics.Stopwatch.GetTimestamp() * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
-        private double _friction; // friction applied (display %) at _velocityMs: rises with the speed at once, falls slowly
+        private double _turnDamping; // turn damping applied (display %) at _velocityMs: rises with the speed at once, falls slowly
 
         /// <summary>
-        /// Time constant (ms) the friction falls with when the control slows or stops. It rises at once. A slow push never
-        /// has a steady speed: a friction that followed every dip pumped the low center torque limit up and down, felt as
+        /// Time constant (ms) the turn damping falls with when the control slows or stops. It rises at once. A slow push never
+        /// has a steady speed: a turn damping that followed every dip pumped the low center torque limit up and down, felt as
         /// vibration. Held near its peak, it acts as a steady resistance.
         /// </summary>
-        public const double FrictionReleaseMs = 300.0;
+        public const double TurnDampingReleaseMs = 300.0;
 
-        /// <summary>Time constant (ms) the friction falls with while the control returns toward center: there a held friction
-        /// would pull it toward center harder (see <see cref="TorqueMath.FrictionDisplayPercent"/>).</summary>
-        public const double FrictionReleaseTowardCenterMs = 40.0;
+        /// <summary>Time constant (ms) the turn damping falls with while the control returns toward center: there a held turn damping
+        /// would pull it toward center harder (see <see cref="TorqueMath.TurnDampingDisplayPercent"/>).</summary>
+        public const double TurnDampingReleaseTowardCenterMs = 40.0;
 
-        /// <summary>Speed toward center (share of a side's travel per second) above which the friction falls quickly; below,
+        /// <summary>Speed toward center (share of a side's travel per second) above which the turn damping falls quickly; below,
         /// the speed of a resting or held control is only reading noise.</summary>
-        public const double FrictionTowardCenterMinSpeed = 0.02;
+        public const double TurnDampingTowardCenterMinSpeed = 0.02;
 
         /// <summary>Encoder thread: adds a reading at <paramref name="nowMs"/> (<see cref="StopwatchMs"/>) to the control speed
-        /// and updates the friction.</summary>
+        /// and updates the turn damping.</summary>
         public void NoteEncoderReading(double encoderPosition, double nowMs)
         {
             lock (_velocityLock)
@@ -508,37 +535,37 @@ namespace ACL_SIM_2.Models
                     _velocity += (1.0 - Math.Exp(-dt / VelocityFilterMs)) * (raw - _velocity);
                 }
                 else return; // same instant: keep the first reading as the reference
-                _friction = NextFriction(encoderPosition, dt);
+                _turnDamping = NextTurnDamping(encoderPosition, dt);
                 _velocityEncoder = encoderPosition;
                 _velocityMs = nowMs;
             }
         }
 
         // Caller holds _velocityLock; _velocity is already updated.
-        private double NextFriction(double encoderPosition, double dt)
+        private double NextTurnDamping(double encoderPosition, double dt)
         {
-            if (MotorIsMoving || !(Settings.FrictionPercent > 0.0)) return 0.0;
+            if (MotorIsMoving || !(Settings.TurnDampingPercent > 0.0)) return 0.0;
 
             var relative = encoderPosition - EncoderCenterOffset;
-            var target = TorqueMath.FrictionDisplayPercent(relative, _velocity, Settings, CenteringSpeedUnitsPerMs);
-            if (target >= _friction) return target;
+            var target = TorqueMath.TurnDampingDisplayPercent(relative, _velocity, Settings, CenteringSpeedUnitsPerMs);
+            if (target >= _turnDamping) return target;
 
             var towardCenter = relative * _velocity < 0.0 &&
-                               Math.Abs(_velocity) * 1000.0 / TorqueMath.AverageSideTravel(Settings) > FrictionTowardCenterMinSpeed;
-            var release = towardCenter ? FrictionReleaseTowardCenterMs : FrictionReleaseMs;
-            return target + (_friction - target) * Math.Exp(-dt / release);
+                               Math.Abs(_velocity) * 1000.0 / TorqueMath.AverageSideTravel(Settings) > TurnDampingTowardCenterMinSpeed;
+            var release = towardCenter ? TurnDampingReleaseTowardCenterMs : TurnDampingReleaseMs;
+            return target + (_turnDamping - target) * Math.Exp(-dt / release);
         }
 
         private double CenteringSpeedUnitsPerMs
             => AxisSettings.ConvertCenteringSpeedToActual(Settings.SelfCenteringSpeed) * Services.AxisMovement.UnitsPerMsAtOneRpm;
 
-        /// <summary>Friction torque (display %) from the last encoder reading; 0 at once when the setting is 0.</summary>
-        public double FrictionDisplayPercent
+        /// <summary>Turn damping torque (display %) from the last encoder reading; 0 at once when the setting is 0.</summary>
+        public double TurnDampingDisplayPercent
         {
             get
             {
-                if (!(Settings.FrictionPercent > 0.0)) return 0.0;
-                lock (_velocityLock) return _friction;
+                if (!(Settings.TurnDampingPercent > 0.0)) return 0.0;
+                lock (_velocityLock) return _turnDamping;
             }
         }
 
@@ -569,14 +596,14 @@ namespace ACL_SIM_2.Models
                     var display = TorqueMath.PositionalDisplayPercent(
                         encoderPosition - EncoderCenterOffset, Settings, EffectiveTrimAssist(nowTick),
                         airspeed, IsStallTorqueActive(nowTick));
-                    var friction = FrictionDisplayPercent;
+                    var turnDamping = TurnDampingDisplayPercent;
                     if (hydraulicLevel >= 1.0)
-                        return new TorqueResult(mode, TorqueMath.ClampDisplay(display + friction), airspeed);
+                        return new TorqueResult(mode, TorqueMath.ClampDisplay(display + turnDamping), airspeed);
                     // Part-way between powered and unpowered (pressure falling or rising, or the ramp still running):
-                    // friction fades with the power, like the airspeed share.
+                    // turn damping fades with the power, like the airspeed share.
                     return new TorqueResult(mode,
                         TorqueMath.ClampDisplay(
-                            HydraulicsMath.Blend(display, Settings.HydraulicOffTorquePercent, hydraulicLevel) + friction * hydraulicLevel),
+                            HydraulicsMath.Blend(display, Settings.HydraulicOffTorquePercent, hydraulicLevel) + turnDamping * hydraulicLevel),
                         airspeed * hydraulicLevel);
             }
         }

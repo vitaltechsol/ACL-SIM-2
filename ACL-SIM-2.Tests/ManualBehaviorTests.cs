@@ -27,7 +27,7 @@ public class ManualBehaviorTests
         Assert.Equal(5, s.MinTorquePercent);
         Assert.Equal(30, s.MaxTorquePercent);
         Assert.Equal(50, s.SelfCenteringSpeed);
-        Assert.Equal(10, s.Dampening);
+        Assert.Equal(10, s.MotorResponse);
         Assert.Equal(8, s.MotorSpeedRpm);
         Assert.Equal(20, s.MovingTorquePercentage);
         Assert.Equal(100, s.MinMotorCommandIntervalMs);
@@ -60,12 +60,12 @@ public class ManualBehaviorTests
     public void CenteringSpeed_100_Maps_To_1000()
         => Assert.Equal(1000, AxisSettings.ConvertCenteringSpeedToActual(100));
 
-    // ---- Manual §9: Dampening 0-100 -> 5-1000 ----
+    // ---- Manual §9: MotorResponse 0-100 -> 5-1000 ----
     [Fact]
-    public void Dampening_Range_MatchesManual()
+    public void MotorResponse_Range_MatchesManual()
     {
-        Assert.Equal(5, AxisSettings.ConvertDampeningToActual(0));
-        Assert.Equal(1000, AxisSettings.ConvertDampeningToActual(100));
+        Assert.Equal(5, AxisSettings.ConvertMotorResponseToActual(0));
+        Assert.Equal(1000, AxisSettings.ConvertMotorResponseToActual(100));
     }
 
     // ---- Manual §8: 0-100 display -> 0-300 actual ----
@@ -89,36 +89,63 @@ public class ManualBehaviorTests
         var s = new AxisSettings
         {
             FullLeftPosition = -1234, FullRightPosition = 4321, ReversedMotor = true, RS485Ip = "10.0.0.7",
-            DriverId = 3, MotorSpeedRpm = 12, TargetFilterAlpha = 0.35, Enabled = true, Dampening = 33,
+            DriverId = 3, MotorSpeedRpm = 12, TargetFilterAlpha = 0.35, Enabled = true, MotorResponse = 33,
             HydraulicOffTorquePercent = 66, AutopilotOverridePercent = 12, StallAdditionalTorquePercent = 90,
-            FrictionPercent = 15
+            TurnDampingPercent = 15
         };
         var back = JsonSerializer.Deserialize<AxisSettings>(JsonSerializer.Serialize(s))!;
         Assert.Equal(JsonSerializer.Serialize(s), JsonSerializer.Serialize(back));
         Assert.Equal("10.0.0.7", back.RS485Ip);
     }
 
-    // ---- Manual §14 Tiller Friction ----
+    // ---- Manual §14 Tiller Turn Damping ----
     [Fact]
-    public void Friction_DefaultsToOff()
-        => Assert.Equal(0, new AxisSettings().FrictionPercent);
+    public void TurnDamping_DefaultsToOff()
+        => Assert.Equal(0, new AxisSettings().TurnDampingPercent);
 
     [Fact]
-    public void Friction_AddsSettingPerSideTravelPerSecond()
+    public void TurnDamping_AddsSettingPerSideTravelPerSecond()
     {
-        // Manual: Friction 10, near full travel, at one center-to-full travel per second, adds 16% (× 1.6); twice as fast, 32%.
+        // Manual: Turn Damping 10, near full travel, at one center-to-full travel per second, adds 16% (× 1.6); twice as fast, 32%.
         // Toward center it only resists speed above the Self Centering Speed. Near center it is scaled by the
         // position-based torque: Min / Max Torque (here 10 / 30, a third) at center.
         var s = new AxisSettings
         {
-            FullLeftPosition = -10000, FullRightPosition = 10000, FrictionPercent = 10, MinTorquePercent = 10, MaxTorquePercent = 30
+            FullLeftPosition = -10000, FullRightPosition = 10000, TurnDampingPercent = 10, MinTorquePercent = 10, MaxTorquePercent = 30
         };
-        Assert.Equal(16.0, TorqueMath.FrictionDisplayPercent(10000, 10.0, s, 5.0), 6);
-        Assert.Equal(32.0, TorqueMath.FrictionDisplayPercent(10000, 20.0, s, 5.0), 6);
-        Assert.Equal(0.0, TorqueMath.FrictionDisplayPercent(10000, -4.0, s, 5.0), 6);
-        Assert.Equal(8.0, TorqueMath.FrictionDisplayPercent(10000, -10.0, s, 5.0), 6);
-        Assert.Equal(16.0 / 3.0, TorqueMath.FrictionDisplayPercent(0, 10.0, s, 5.0), 6);
-        Assert.Equal(32.0 / 3.0, TorqueMath.FrictionDisplayPercent(5000, 10.0, s, 5.0), 6); // halfway: 20 of 30 Max
+        Assert.Equal(16.0, TorqueMath.TurnDampingDisplayPercent(10000, 10.0, s, 5.0), 6);
+        Assert.Equal(32.0, TorqueMath.TurnDampingDisplayPercent(10000, 20.0, s, 5.0), 6);
+        Assert.Equal(0.0, TorqueMath.TurnDampingDisplayPercent(10000, -4.0, s, 5.0), 6);
+        Assert.Equal(8.0, TorqueMath.TurnDampingDisplayPercent(10000, -10.0, s, 5.0), 6);
+        Assert.Equal(16.0 / 3.0, TorqueMath.TurnDampingDisplayPercent(0, 10.0, s, 5.0), 6);
+        Assert.Equal(32.0 / 3.0, TorqueMath.TurnDampingDisplayPercent(5000, 10.0, s, 5.0), 6); // halfway: 20 of 30 Max
+    }
+
+    // ---- Renamed settings (2026-12-08): files saved with the old names keep their values ----
+    [Fact]
+    public void AxisSettings_Json_OldNames_AreMigrated()
+    {
+        var back = JsonSerializer.Deserialize<AxisSettings>("{\"Dampening\":33,\"FrictionPercent\":55}")!;
+        Assert.Equal(33, back.MotorResponse);
+        Assert.Equal(55, back.TurnDampingPercent);
+    }
+
+    [Fact]
+    public void AxisSettings_Json_WritesOnlyTheNewNames()
+    {
+        var json = JsonSerializer.Serialize(new AxisSettings { MotorResponse = 33, TurnDampingPercent = 55 });
+        Assert.Contains("\"MotorResponse\":33", json);
+        Assert.Contains("\"TurnDampingPercent\":55", json);
+        Assert.DoesNotContain("\"Dampening\"", json);
+        Assert.DoesNotContain("FrictionPercent", json);
+    }
+
+    [Fact]
+    public void AxisSettings_Json_NewNames_AreRead()
+    {
+        var back = JsonSerializer.Deserialize<AxisSettings>("{\"MotorResponse\":33,\"TurnDampingPercent\":55}")!;
+        Assert.Equal(33, back.MotorResponse);
+        Assert.Equal(55, back.TurnDampingPercent);
     }
 
     [Fact]

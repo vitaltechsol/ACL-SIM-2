@@ -73,11 +73,11 @@ namespace ACL_SIM_2.ViewModels
                 if (e.PropertyName == nameof(AxisViewModel.EncoderPosition))
                 {
                     OnPropertyChanged(nameof(EncoderPosition));
-                    OnPropertyChanged(nameof(FrictionNowPercent));
+                    OnPropertyChanged(nameof(TurnDampingNowPercent));
                 }
                 else if (e.PropertyName == nameof(AxisViewModel.CurrentTorque))
                 {
-                    OnPropertyChanged(nameof(FrictionNowPercent)); // a fading friction changes the torque, not the position
+                    OnPropertyChanged(nameof(TurnDampingNowPercent)); // a fading turn damping changes the torque, not the position
                 }
                 else if (e.PropertyName == nameof(AxisViewModel.IsCentering))
                 {
@@ -108,8 +108,8 @@ namespace ACL_SIM_2.ViewModels
             DecrementMaxTorqueCommand = new RelayCommand(_ => MaxTorquePercent = Math.Max(0, MaxTorquePercent - 1));
             IncrementSelfCenteringSpeedCommand = new RelayCommand(_ => SelfCenteringSpeed = Math.Min(100, SelfCenteringSpeed + 1));
             DecrementSelfCenteringSpeedCommand = new RelayCommand(_ => SelfCenteringSpeed = Math.Max(1, SelfCenteringSpeed - 1));
-            IncrementDampeningCommand = new RelayCommand(_ => Dampening = Math.Min(100, Dampening + 1));
-            DecrementDampeningCommand = new RelayCommand(_ => Dampening = Math.Max(0, Dampening - 1));
+            IncrementMotorResponseCommand = new RelayCommand(_ => MotorResponse = Math.Min(100, MotorResponse + 1));
+            DecrementMotorResponseCommand = new RelayCommand(_ => MotorResponse = Math.Max(0, MotorResponse - 1));
             IncrementAutopilotOverrideCommand = new RelayCommand(_ => AutopilotOverridePercent = Math.Min(100, AutopilotOverridePercent + 1));
             DecrementAutopilotOverrideCommand = new RelayCommand(_ => AutopilotOverridePercent = Math.Max(1, AutopilotOverridePercent - 1));
             IncrementMotorSpeedCommand = new RelayCommand(_ => MotorSpeedRpm = Math.Min(50, MotorSpeedRpm + 1));
@@ -293,16 +293,16 @@ namespace ACL_SIM_2.ViewModels
             }
         }
 
-        public double Dampening
+        public double MotorResponse
         {
-            get => Settings.Dampening;
+            get => Settings.MotorResponse;
             set
             {
-                if (Settings.Dampening == value) return;
-                Settings.Dampening = value;
-                OnPropertyChanged(nameof(Dampening));
+                if (Settings.MotorResponse == value) return;
+                Settings.MotorResponse = value;
+                OnPropertyChanged(nameof(MotorResponse));
 
-                _axisManager?.SendDampening(AxisSettings.ConvertDampeningToActual(value));
+                _axisManager?.SendMotorResponse(AxisSettings.ConvertMotorResponseToActual(value));
             }
         }
 
@@ -317,22 +317,22 @@ namespace ACL_SIM_2.ViewModels
             }
         }
 
-        /// <summary>Friction (Tiller): applied on the next encoder reading, like the torque settings.</summary>
-        public double FrictionPercent
+        /// <summary>Turn Damping (Tiller): applied on the next encoder reading, like the torque settings.</summary>
+        public double TurnDampingPercent
         {
-            get => Settings.FrictionPercent;
+            get => Settings.TurnDampingPercent;
             set
             {
                 var clamped = Math.Clamp(value, 0.0, 100.0);
-                if (Settings.FrictionPercent == clamped) return;
-                Settings.FrictionPercent = clamped;
-                OnPropertyChanged(nameof(FrictionPercent));
-                OnPropertyChanged(nameof(FrictionNowPercent));
+                if (Settings.TurnDampingPercent == clamped) return;
+                Settings.TurnDampingPercent = clamped;
+                OnPropertyChanged(nameof(TurnDampingPercent));
+                OnPropertyChanged(nameof(TurnDampingNowPercent));
             }
         }
 
-        /// <summary>Friction torque (display %) being added right now (before the hydraulic level), refreshed with the encoder.</summary>
-        public double FrictionNowPercent => _axisVm.Underlying.FrictionDisplayPercent;
+        /// <summary>Turn damping torque (display %) being added right now (before the hydraulic level), refreshed with the encoder.</summary>
+        public double TurnDampingNowPercent => _axisVm.Underlying.TurnDampingDisplayPercent;
 
         public double AutopilotOverridePercent
         {
@@ -623,8 +623,8 @@ namespace ACL_SIM_2.ViewModels
         public ICommand DecrementMaxTorqueCommand { get; }
         public ICommand IncrementSelfCenteringSpeedCommand { get; }
         public ICommand DecrementSelfCenteringSpeedCommand { get; }
-        public ICommand IncrementDampeningCommand { get; }
-        public ICommand DecrementDampeningCommand { get; }
+        public ICommand IncrementMotorResponseCommand { get; }
+        public ICommand DecrementMotorResponseCommand { get; }
         public ICommand IncrementAutopilotOverrideCommand { get; }
         public ICommand DecrementAutopilotOverrideCommand { get; }
         public ICommand IncrementMotorSpeedCommand { get; }
@@ -690,10 +690,10 @@ namespace ACL_SIM_2.ViewModels
                 Settings.MovingTorquePercentage = loaded.MovingTorquePercentage;
                 Settings.TrimTorquePercent = loaded.TrimTorquePercent;
                 Settings.SelfCenteringSpeed = loaded.SelfCenteringSpeed;
-                Settings.Dampening = loaded.Dampening;
+                Settings.MotorResponse = loaded.MotorResponse;
                 Settings.HydraulicOffTorquePercent = loaded.HydraulicOffTorquePercent;
                 Settings.AutopilotOverridePercent = loaded.AutopilotOverridePercent;
-                Settings.FrictionPercent = Math.Clamp(loaded.FrictionPercent, 0.0, 100.0);
+                Settings.TurnDampingPercent = Math.Clamp(loaded.TurnDampingPercent, 0.0, 100.0);
                 Settings.OutputIntervalMs = loaded.OutputIntervalMs;
                 Settings.SpeedRateLimitPercent = loaded.SpeedRateLimitPercent;
                 Settings.InputIntervalMs = loaded.InputIntervalMs;

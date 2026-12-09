@@ -104,23 +104,23 @@ public class TorqueMathTests
     public void ToRegisterValue_ScalesRoundsAndClamps(double display, int expected)
         => Assert.Equal(expected, TorqueMath.ToRegisterValue(display));
 
-    // ---- Friction ----
+    // ---- Turn damping ----
 
     // Settings(): sides 1000 and 2000 -> average side travel 1500 units, so 1.5 units/ms = one side's travel per second.
-    // Min Torque = Max Torque in these cases, so the position factor is 1 everywhere. Friction 10 × FrictionSettingScale 1.6 = 16.
+    // Min Torque = Max Torque in these cases, so the position factor is 1 everywhere. Turn Damping 10 × TurnDampingScale 1.6 = 16.
 
     [Theory]
     //          position  velocity  centering  expected
     [InlineData(500.0,    1.5,      0.5,       16.0)] // away (right), whole speed counts
     [InlineData(-200.0,   -0.75,    0.5,       8.0)]  // away (left), half the speed
     [InlineData(0.0,      -1.5,     0.5,       16.0)] // at center: counts as away
-    [InlineData(500.0,    -0.4,     0.5,       0.0)]  // toward center slower than self-centering: drive assists, no friction
+    [InlineData(500.0,    -0.4,     0.5,       0.0)]  // toward center slower than self-centering: drive assists, no turn damping
     [InlineData(500.0,    -2.0,     0.5,       16.0)] // toward center faster: only the 1.5 above self-centering speed
     [InlineData(-300.0,   2.0,      0.5,       16.0)] // same from the left
-    public void Friction_ResistsSpeedAwayFromCenter_AndAboveSelfCenteringSpeedTowardIt(
+    public void TurnDamping_ResistsSpeedAwayFromCenter_AndAboveSelfCenteringSpeedTowardIt(
         double position, double velocity, double centering, double expected)
-        => Assert.Equal(expected, TorqueMath.FrictionDisplayPercent(position, velocity,
-            Settings(s => { s.FrictionPercent = 10; s.MinTorquePercent = 50; }), centering), 6);
+        => Assert.Equal(expected, TorqueMath.TurnDampingDisplayPercent(position, velocity,
+            Settings(s => { s.TurnDampingPercent = 10; s.MinTorquePercent = 50; }), centering), 6);
 
     [Theory]
     //          position  factor (Min 10, Max 50; right side 2000, left side 1000)
@@ -129,25 +129,25 @@ public class TorqueMathTests
     [InlineData(-500.0,   0.6)]  // half left
     [InlineData(2000.0,   1.0)]  // full right
     [InlineData(-3000.0,  1.0)]  // beyond full left
-    public void FrictionPositionFactor_FollowsPositionTorque(double position, double expected)
-        => Assert.Equal(expected, TorqueMath.FrictionPositionFactor(position, Settings()), 6);
+    public void TurnDampingPositionFactor_FollowsPositionTorque(double position, double expected)
+        => Assert.Equal(expected, TorqueMath.TurnDampingPositionFactor(position, Settings()), 6);
 
     [Fact]
-    public void Friction_IsLowerNearCenter()
+    public void TurnDamping_IsLowerNearCenter()
     {
-        var s = Settings(s => s.FrictionPercent = 10);
-        Assert.Equal(3.2, TorqueMath.FrictionDisplayPercent(0, 1.5, s, 0.5), 6); // 10 × 1.6 scale × 0.2 at center
-        Assert.Equal(16.0, TorqueMath.FrictionDisplayPercent(2000, 1.5, s, 0.5), 6);
+        var s = Settings(s => s.TurnDampingPercent = 10);
+        Assert.Equal(3.2, TorqueMath.TurnDampingDisplayPercent(0, 1.5, s, 0.5), 6); // 10 × 1.6 scale × 0.2 at center
+        Assert.Equal(16.0, TorqueMath.TurnDampingDisplayPercent(2000, 1.5, s, 0.5), 6);
     }
 
     [Fact]
-    public void FrictionPositionFactor_IsOne_WithoutMaxTorque()
-        => Assert.Equal(1.0, TorqueMath.FrictionPositionFactor(0, Settings(s => { s.MinTorquePercent = 0; s.MaxTorquePercent = 0; })));
+    public void TurnDampingPositionFactor_IsOne_WithoutMaxTorque()
+        => Assert.Equal(1.0, TorqueMath.TurnDampingPositionFactor(0, Settings(s => { s.MinTorquePercent = 0; s.MaxTorquePercent = 0; })));
 
     [Theory]
     [InlineData(0.0, 1.5)]
     [InlineData(10.0, 0.0)]
     [InlineData(10.0, double.NaN)]
-    public void Friction_IsZero_WhenOffOrNotMoving(double friction, double velocity)
-        => Assert.Equal(0.0, TorqueMath.FrictionDisplayPercent(500, velocity, Settings(s => s.FrictionPercent = friction), 0.5));
+    public void TurnDamping_IsZero_WhenOffOrNotMoving(double turnDamping, double velocity)
+        => Assert.Equal(0.0, TorqueMath.TurnDampingDisplayPercent(500, velocity, Settings(s => s.TurnDampingPercent = turnDamping), 0.5));
 }

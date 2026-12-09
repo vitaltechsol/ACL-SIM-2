@@ -450,13 +450,13 @@ namespace ACL_SIM_2.ViewModels
                 // ignore if axis setup fails at startup
             }
 
-            // Send initial centering speed and dampening values to all enabled axes
+            // Send initial centering speed and motor response values to all enabled axes
             foreach (var axisName in AxisNames)
             {
                 if (_axisManagers.TryGetValue(axisName, out var mgr) && mgr != null && _axisSettings.TryGetValue(axisName, out var s))
                 {
                     mgr.ApplyCenteringSpeed(); // the configured speed, or 0 for Pitch / Rudder without hydraulic power
-                    mgr.SendDampening(AxisSettings.ConvertDampeningToActual(s.Dampening));
+                    mgr.SendMotorResponse(AxisSettings.ConvertMotorResponseToActual(s.MotorResponse));
                 }
             }
         }

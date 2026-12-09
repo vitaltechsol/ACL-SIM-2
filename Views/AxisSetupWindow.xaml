@@ -355,9 +355,10 @@
                         <controls:SettingSlider Label="Self centering speed"
                                                 Minimum="1" Maximum="100"
                                                 Value="{Binding SelfCenteringSpeed}"/>
-                        <controls:SettingSlider Label="Dampening"
+                        <controls:SettingSlider Label="Motor response"
+                                                Description="How quickly the motor reacts. Adjust to remove oscillation when you release the control."
                                                 Minimum="0" Maximum="100"
-                                                Value="{Binding Dampening}"/>
+                                                Value="{Binding MotorResponse}"/>
                     </StackPanel>
                 </Border>
 
@@ -498,13 +499,13 @@
                 <Border Style="{StaticResource TillerOnlyCard}">
                     <StackPanel>
                         <TextBlock Text="Tiller Extras" Style="{StaticResource CardTitle}"/>
-                        <controls:SettingSlider Label="Friction" Unit="%"
+                        <controls:SettingSlider Label="Turn damping" Unit="%"
                                                 Description="Resistance that grows with turning speed, like turning through thick liquid. Lighter near center. 0 = off; try 40–70."
                                                 Minimum="0" Maximum="100"
-                                                Value="{Binding FrictionPercent}"/>
+                                                Value="{Binding TurnDampingPercent}"/>
                         <TextBlock Style="{StaticResource CaptionText}" Margin="0,4,0,0">
                             <Run Text="Adding now:"/>
-                            <Run Text="{Binding FrictionNowPercent, StringFormat={}{0:F1} %, Mode=OneWay}" FontWeight="SemiBold"/>
+                            <Run Text="{Binding TurnDampingNowPercent, StringFormat={}{0:F1} %, Mode=OneWay}" FontWeight="SemiBold"/>
                         </TextBlock>
                     </StackPanel>
                 </Border>

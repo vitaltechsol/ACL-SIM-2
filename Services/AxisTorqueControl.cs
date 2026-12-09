@@ -258,16 +258,16 @@ namespace ACL_SIM_2.Services
         }
 
         /// <summary>
-        /// Set dampening register for the configured driver.
+        /// Set Motor Response (register 192 = Pn192, current loop proportional gain) for the configured driver.
         /// </summary>
-        public void SetDampening(int dampening)
+        public void SetMotorResponse(int gain)
         {
             if (!_enabled) return;
 
             lock (_modbusLock)
             {
                 if (!_registers.Connected) return;
-                _registers.WriteSingleRegister(_driverId, 192, dampening);
+                _registers.WriteSingleRegister(_driverId, 192, gain);
             }
         }
 

@@ -148,7 +148,7 @@ public class AxisTests
         Assert.Equal(10.0, expired.DisplayPercent, 6);
     }
 
-    // ---- Friction (control speed from encoder readings) ----
+    // ---- Turn damping (control speed from encoder readings) ----
 
     private const double T0 = 1_000_000; // Stopwatch ms of the first reading in these tests
 
@@ -166,62 +166,62 @@ public class AxisTests
     }
 
     [Fact]
-    public void Friction_AddsToPositionalTorque_WhileMovingAway()
+    public void TurnDamping_AddsToPositionalTorque_WhileMovingAway()
     {
-        var a = Make("Tiller", s => s.FrictionPercent = 10); // sides 1000 / 2000: 1.5 units/ms = one travel per second
+        var a = Make("Tiller", s => s.TurnDampingPercent = 10); // sides 1000 / 2000: 1.5 units/ms = one travel per second
         var position = Move(a, 0, 1.5, T0, 300);              // ends at +450
         var r = a.ComputeTorque(position, Environment.TickCount64);
         var positional = 10 + 40 * (position / 2000.0);
-        Assert.Equal(positional + 10 * AxisSettings.FrictionSettingScale * positional / 50.0, r.DisplayPercent, 1); // friction scaled by position torque / Max
+        Assert.Equal(positional + 10 * AxisSettings.TurnDampingScale * positional / 50.0, r.DisplayPercent, 1); // turn damping scaled by position torque / Max
     }
 
     [Fact]
-    public void Friction_FallsSlowly_WhenTheControlStops()
+    public void TurnDamping_FallsSlowly_WhenTheControlStops()
     {
-        // A slow push never has a steady speed: friction that followed every dip pumped the torque limit (vibration).
-        var a = Make("Tiller", s => s.FrictionPercent = 10);
+        // A slow push never has a steady speed: turn damping that followed every dip pumped the torque limit (vibration).
+        var a = Make("Tiller", s => s.TurnDampingPercent = 10);
         var position = Move(a, 0, 1.5, T0, 300);
-        var moving = a.FrictionDisplayPercent;
+        var moving = a.TurnDampingDisplayPercent;
         Assert.True(moving > 1.0);
 
         Move(a, position, 0.0, T0 + 300, 150); // stopped, still pushed away (no movement toward center)
-        Assert.InRange(a.FrictionDisplayPercent, 0.5 * moving, 0.7 * moving); // ~exp(-150 / 300) = 0.61
+        Assert.InRange(a.TurnDampingDisplayPercent, 0.5 * moving, 0.7 * moving); // ~exp(-150 / 300) = 0.61
     }
 
     [Fact]
-    public void Friction_FallsQuickly_WhenTheControlReturnsTowardCenter()
+    public void TurnDamping_FallsQuickly_WhenTheControlReturnsTowardCenter()
     {
-        var a = Make("Tiller", s => s.FrictionPercent = 10);
+        var a = Make("Tiller", s => s.TurnDampingPercent = 10);
         var position = Move(a, 0, 1.5, T0, 300);
-        var moving = a.FrictionDisplayPercent;
+        var moving = a.TurnDampingDisplayPercent;
 
         Move(a, position, -0.2, T0 + 300, 150); // back toward center, slower than the self-centering speed
-        Assert.True(a.FrictionDisplayPercent < 0.15 * moving);
+        Assert.True(a.TurnDampingDisplayPercent < 0.15 * moving);
     }
 
     [Fact]
-    public void Friction_IsZero_WhileTheMotorMovesTheControl()
+    public void TurnDamping_IsZero_WhileTheMotorMovesTheControl()
     {
-        var a = Make("Tiller", s => s.FrictionPercent = 10);
+        var a = Make("Tiller", s => s.TurnDampingPercent = 10);
         a.MotorIsMoving = true;
         Move(a, 0, 1.5, T0, 300);
         a.MotorIsMoving = false;
-        Assert.Equal(0.0, a.FrictionDisplayPercent);
+        Assert.Equal(0.0, a.TurnDampingDisplayPercent);
     }
 
     [Fact]
-    public void Friction_IsZero_AtOnce_WhenTheSettingIsSetToZero()
+    public void TurnDamping_IsZero_AtOnce_WhenTheSettingIsSetToZero()
     {
-        var a = Make("Tiller", s => s.FrictionPercent = 10);
+        var a = Make("Tiller", s => s.TurnDampingPercent = 10);
         Move(a, 0, 1.5, T0, 300);
-        a.Settings.FrictionPercent = 0;
-        Assert.Equal(0.0, a.FrictionDisplayPercent);
+        a.Settings.TurnDampingPercent = 0;
+        Assert.Equal(0.0, a.TurnDampingDisplayPercent);
     }
 
     [Fact]
-    public void Friction_NotApplied_WhileMotorMovesOrWithoutHydraulics()
+    public void TurnDamping_NotApplied_WhileMotorMovesOrWithoutHydraulics()
     {
-        var a = Make("Tiller", s => { s.FrictionPercent = 10; s.MovingTorquePercentage = 20; s.HydraulicOffTorquePercent = 30; });
+        var a = Make("Tiller", s => { s.TurnDampingPercent = 10; s.MovingTorquePercentage = 20; s.HydraulicOffTorquePercent = 30; });
         var position = Move(a, 0, 1.5, T0, 300);
 
         a.MotorIsMoving = true;

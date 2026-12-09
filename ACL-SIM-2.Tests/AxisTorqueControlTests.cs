@@ -205,7 +205,7 @@ public class AxisTorqueControlTests
     {
         using var t = Make(enabled);
         t.SetTorqueRight(10); t.SetTorqueLeft(10); t.SetTorqueBoth(10, 10);
-        t.SetCenteringSpeed(100); t.SetDampening(50);
+        t.SetCenteringSpeed(100); t.SetMotorResponse(50);
     }
 
     [Theory]

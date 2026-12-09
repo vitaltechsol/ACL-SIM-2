@@ -23,7 +23,7 @@ public class AxisManagerTests : IDisposable
             FullLeftPosition = -2000,
             FullRightPosition = 2000,
             SelfCenteringSpeed = 50,
-            Dampening = 10,
+            MotorResponse = 10,
             RS485Ip = "" // empty so no torque control is created
         };
         var axis = new Axis("Pitch", settings);
@@ -107,7 +107,7 @@ public class AxisManagerTests : IDisposable
     }
 
     // ------------------------------------------------------------------
-    // ApplyCenteringSpeed / SendDampening (no-ops without torque control)
+    // ApplyCenteringSpeed / SendMotorResponse (no-ops without torque control)
     // ------------------------------------------------------------------
 
     [Fact]
@@ -117,9 +117,9 @@ public class AxisManagerTests : IDisposable
     }
 
     [Fact]
-    public void SendDampening_WithoutTorqueControl_DoesNotThrow()
+    public void SendMotorResponse_WithoutTorqueControl_DoesNotThrow()
     {
-        _manager.SendDampening(500);
+        _manager.SendMotorResponse(500);
     }
 
     // ------------------------------------------------------------------

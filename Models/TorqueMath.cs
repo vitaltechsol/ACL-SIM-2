@@ -116,29 +116,29 @@ namespace ACL_SIM_2.Models
         }
 
         /// <summary>
-        /// Friction torque (display scale, not clamped): <see cref="AxisSettings.FrictionPercent"/> ×
-        /// <see cref="AxisSettings.FrictionSettingScale"/> per side's travel
+        /// Turn damping torque (display scale, not clamped): <see cref="AxisSettings.TurnDampingPercent"/> ×
+        /// <see cref="AxisSettings.TurnDampingScale"/> per side's travel
         /// (average of the two calibrated sides) per second of the speed the drive can resist, scaled by the position
-        /// (<see cref="FrictionPositionFactor"/>: full at full travel, Min / Max Torque at center).
+        /// (<see cref="TurnDampingPositionFactor"/>: full at full travel, Min / Max Torque at center).
         /// <para>The drive pushes toward its command (center) at the torque limit whenever the pilot moves the control away,
         /// whatever the speed, so a raised limit is felt as resistance: the whole speed counts. Moving toward center, the
         /// drive's speed loop pushes toward center up to the self-centering speed and brakes only above it, so only the
         /// speed beyond <paramref name="centeringSpeedUnitsPerMs"/> counts: a raised limit below it would pull the control
-        /// toward center harder, the opposite of friction.</para>
+        /// toward center harder, the opposite of damping.</para>
         /// </summary>
         /// <param name="relativePosition">Encoder position minus center offset (negative = left).</param>
         /// <param name="velocityUnitsPerMs">Control speed, encoder units per ms (same sign convention as the position).</param>
         /// <param name="centeringSpeedUnitsPerMs">Self-centering speed in encoder units per ms.</param>
-        public static double FrictionDisplayPercent(double relativePosition, double velocityUnitsPerMs, AxisSettings settings,
+        public static double TurnDampingDisplayPercent(double relativePosition, double velocityUnitsPerMs, AxisSettings settings,
             double centeringSpeedUnitsPerMs)
         {
-            var friction = settings.FrictionPercent * AxisSettings.FrictionSettingScale;
-            if (!(friction > 0.0) || !(Math.Abs(velocityUnitsPerMs) > 0.0)) return 0.0; // also maps NaN to 0
+            var damping = settings.TurnDampingPercent * AxisSettings.TurnDampingScale;
+            if (!(damping > 0.0) || !(Math.Abs(velocityUnitsPerMs) > 0.0)) return 0.0; // also maps NaN to 0
 
             var speed = Math.Abs(velocityUnitsPerMs);
             var awayFromCenter = relativePosition * velocityUnitsPerMs >= 0.0;
             var resisted = awayFromCenter ? speed : Math.Max(0.0, speed - centeringSpeedUnitsPerMs);
-            return friction * FrictionPositionFactor(relativePosition, settings) * (resisted * 1000.0 / AverageSideTravel(settings));
+            return damping * TurnDampingPositionFactor(relativePosition, settings) * (resisted * 1000.0 / AverageSideTravel(settings));
         }
 
         /// <summary>Average of the two calibrated sides' travel (encoder units, at least 1).</summary>
@@ -146,11 +146,11 @@ namespace ACL_SIM_2.Models
             => Math.Max(1.0, (settings.FullRightPosition + Math.Abs(settings.FullLeftPosition)) / 2.0);
 
         /// <summary>
-        /// Share of the friction applied at <paramref name="relativePosition"/>: it follows the position-based torque,
+        /// Share of the turn damping applied at <paramref name="relativePosition"/>: it follows the position-based torque,
         /// Min Torque / Max Torque at center rising to 1 at full travel. Near center, where the torque limit is low, a
-        /// full-strength friction changed the limit by a large share of itself and was felt as ticks on slow turns.
+        /// full-strength damping changed the limit by a large share of itself and was felt as ticks on slow turns.
         /// </summary>
-        public static double FrictionPositionFactor(double relativePosition, AxisSettings settings)
+        public static double TurnDampingPositionFactor(double relativePosition, AxisSettings settings)
         {
             var max = settings.MaxTorquePercent;
             if (!(max > 0.0)) return 1.0;
