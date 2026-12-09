@@ -215,7 +215,7 @@ Configures how the motor moves when following autopilot commands or trim changes
 
 When the autopilot is engaged, the motor actively holds the controls at the commanded position. If the pilot physically pushes against the control with enough force, the autopilot should disengage.
 
-When the motor's measured external torque exceeds the Moving Torque plus this override value, the motor stops, the autopilot is disengaged via ProSim, and the control returns to center (Roll: to the current aileron trim position). The return uses Moving Torque and is checked against the drive's position until it lands within tolerance; if you are still holding the control, it settles there as soon as you let go.
+When the motor's measured external torque exceeds the Moving Torque plus this override value, the motor stops, the autopilot is disengaged via ProSim, and the control returns to center (Roll: to the current aileron trim position). The torque goes back to the normal feel for the control's position at once (eased over 0.3 s), since you are now flying it; when you let go, the control returns to center at the Self Centering Speed. (When the autopilot is turned off by its button or by ProSim, nobody is holding the control: that return uses Moving Torque and is checked against the drive's position until it lands within tolerance.)
 
 **Low (1–10%):**
 - ✅ Very light touch disengages autopilot.

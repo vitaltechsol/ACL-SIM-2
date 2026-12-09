@@ -26,6 +26,9 @@ public partial class AxisManager
     private Task? _returnTask;
     private readonly object _returnLock = new object();
     private long _overrideTriggeredAtTick;
+    // Set by a manual override until the autopilot engages again: the pilot flies the control, so the return to trim
+    // that follows (and the one ProSim's AP-off may start after it) runs without Moving Torque.
+    private volatile bool _overrideReleased;
 
     /// <summary>Result of the most recent autopilot return-to-trim (for diagnostics and tests).</summary>
     public ReturnToCenterResult? LastReturnResult { get; private set; }
@@ -55,6 +58,7 @@ public partial class AxisManager
                 _returnSkippedUnpowered = false;
                 lock (_overrideLock) _overrideDetector.Arm(Environment.TickCount64);
                 Interlocked.Exchange(ref _overrideTriggeredAtTick, 0);
+                _overrideReleased = false;
 
                 // Ramp first, so the encoder thread never writes Moving Torque in one step.
                 StartMovingTorqueRamp(AUTOPILOT_TORQUE_RAMP_MS);
@@ -75,7 +79,8 @@ public partial class AxisManager
                     _logger?.Log($"[{_name}] ProSim reported AP off {Environment.TickCount64 - overrideTick} ms after manual override");
 
                 // AP disengaged: stop the loop and return to the trimmed center (or keep the return already
-                // started by a manual override). MotorIsMoving stays true (moving torque) until the return finishes.
+                // started by a manual override). MotorIsMoving stays true (moving torque) until the return finishes,
+                // except after a manual override (already released).
                 StartReturnToCenter(fromOverride: false);
             }
 
@@ -208,6 +213,9 @@ public partial class AxisManager
         // Ask ProSim to disengage and start returning right away, without waiting for ProSim's AP-off
         // event. The return stops the drive first, so nothing further is commanded against the hand.
         Interlocked.Exchange(ref _overrideTriggeredAtTick, Environment.TickCount64);
+        // The pilot is flying the control: back to the normal feel at once (ramped), not Moving Torque during the return.
+        _overrideReleased = true;
+        ReleaseMovingTorque(OVERRIDE_TORQUE_RELEASE_MS);
         RequestDisengage();
         StartReturnToCenter(fromOverride: true);
     }
@@ -330,13 +338,20 @@ public partial class AxisManager
                 return;
             }
 
-            // Keep moving torque while returning (position torque is near its minimum at center).
-            _axis.MotorIsMoving = true;
-            await UpdateTorqueAsync();
+            // Keep moving torque while returning (position torque is near its minimum at center). Not after a manual
+            // override: the pilot holds the control, and Moving Torque pulling it toward center for the whole return
+            // (2-3 s at 50 %) made it hard to fly. The drive command still goes to the trimmed center; released, the
+            // control returns there at Self Centering Speed.
+            var released = _overrideReleased;
+            if (!released)
+            {
+                _axis.MotorIsMoving = true;
+                await UpdateTorqueAsync();
+            }
 
             var target = TrimMath.TrimmedCenter(_trimBaseCenterOffset, _name, usedRawTrim, _axis.Settings);
             ApplyRuntimeCenterOffset(target);
-            _logger?.Log($"[{_name}] Returning to trimmed center ({(fromOverride ? "override" : "AP off")}): target={target:F0} " +
+            _logger?.Log($"[{_name}] Returning to trimmed center ({(fromOverride ? "override" : "AP off")}{(released ? ", normal torque" : ", Moving Torque")}): target={target:F0} " +
                          $"(calibrated center={_trimBaseCenterOffset:F0}, trim={usedRawTrim:F2}), setup {stopwatch.ElapsedMilliseconds} ms");
 
             var result = await _returnController.RunAsync(target, loopTask, cts.Token);

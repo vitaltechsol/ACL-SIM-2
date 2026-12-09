@@ -29,6 +29,13 @@ public partial class AxisManager
     private double _movingTorqueRampFrom;
     private int _movingTorqueRampMs;
 
+    // Release ramp (StartTorqueReleaseRamp): leaving Moving Torque, the torque falls from the torque applied until then
+    // to the normal torque over a set time instead of in one step. Guarded by _torqueLock; start 0 = none.
+    private const int OVERRIDE_TORQUE_RELEASE_MS = 300; // after a manual autopilot override
+    private long _releaseRampStartTick;
+    private double _releaseRampFrom;
+    private int _releaseRampMs;
+
     private void ProSimManager_OnSpeedIasChanged(object? sender, DataRefValueChangedEventArgs e)
     {
         if (_isDisposed) return;
@@ -133,13 +140,58 @@ public partial class AxisManager
     /// Re-applies the torque every 50 ms until the Moving Torque ramp has finished, so it rises smoothly between
     /// encoder readings (and without an encoder). Completes once Moving Torque is applied.
     /// </summary>
-    private async Task RunMovingTorqueRampAsync(CancellationToken cancellationToken = default)
+    private Task RunMovingTorqueRampAsync(CancellationToken cancellationToken = default)
+        => RunTorqueRampAsync(MovingTorqueRampRemainingMs, cancellationToken);
+
+    /// <summary>
+    /// Leaves Moving Torque without a step: the torque falls from the torque applied now to the normal torque for the
+    /// position over <paramref name="durationMs"/> (<see cref="ApplyReleaseRamp"/>). Clears MotorIsMoving.
+    /// </summary>
+    internal void ReleaseMovingTorque(int durationMs)
+    {
+        lock (_torqueLock)
+        {
+            var applied = Volatile.Read(ref _appliedTorqueDisplay);
+            _releaseRampFrom = double.IsNaN(applied) ? 0.0 : applied;
+            _releaseRampMs = durationMs;
+            _releaseRampStartTick = Math.Max(1, Environment.TickCount64);
+            _axis.MotorIsMoving = false;
+        }
+        _observer?.StateChanged(AxisStateChange.MotorIsMoving);
+        _ = Task.Run(() => RunTorqueRampAsync(ReleaseRampRemainingMs));
+    }
+
+    // Caller holds _torqueLock.
+    private long ReleaseRampRemainingMs(long nowTick)
+        => _releaseRampStartTick == 0 ? 0 : _releaseRampStartTick + _releaseRampMs - nowTick;
+
+    /// <summary>
+    /// While a release ramp runs (<see cref="ReleaseMovingTorque"/>), moves linearly from the torque felt before to
+    /// <paramref name="torque"/>. Caller holds _torqueLock (ApplyTorque).
+    /// </summary>
+    private double ApplyReleaseRamp(double torque)
+    {
+        if (_releaseRampStartTick == 0) return torque;
+        var now = Environment.TickCount64;
+        if (ReleaseRampRemainingMs(now) <= 0)
+        {
+            _releaseRampStartTick = 0;
+            return torque;
+        }
+        return TorqueMath.LinearRamp(_releaseRampFrom, torque, _releaseRampStartTick, now, _releaseRampMs);
+    }
+
+    /// <summary>
+    /// Re-applies the torque every 50 ms until a ramp has finished (<paramref name="remainingMs"/>, read under
+    /// _torqueLock), so it changes smoothly between encoder readings (and without an encoder).
+    /// </summary>
+    private async Task RunTorqueRampAsync(Func<long, long> remainingMs, CancellationToken cancellationToken = default)
     {
         const int RAMP_STEP_MS = 50;
         while (!_isDisposed)
         {
             long remaining;
-            lock (_torqueLock) remaining = MovingTorqueRampRemainingMs(Environment.TickCount64);
+            lock (_torqueLock) remaining = remainingMs(Environment.TickCount64);
             await UpdateTorqueAsync();
             if (remaining <= 0) return;
             await Task.Delay((int)Math.Min(RAMP_STEP_MS, remaining), cancellationToken);
@@ -161,7 +213,7 @@ public partial class AxisManager
             var result = _axis.ComputeTorque(encoderPosition, Environment.TickCount64);
             var display = result.Mode == TorqueMode.Moving
                 ? ApplyMovingTorqueRamp(result.DisplayPercent)
-                : result.DisplayPercent;
+                : ApplyReleaseRamp(result.DisplayPercent);
             Volatile.Write(ref _appliedTorqueDisplay, display);
 
             if (_torqueControl == null) return;
