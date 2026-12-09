@@ -15,7 +15,7 @@ public class TrimMotionTests
     [InlineData(5000, 220, 20, 20)] // capped at Motor Max Speed
     [InlineData(-37, 220, 20, 1)]
     public void TrimRpm_LastsAboutOneInterval(int units, double intervalMs, int maxRpm, int expected)
-        => Assert.Equal(expected, AxisManager.TrimRpmFor(units, intervalMs, maxRpm));
+        => Assert.Equal(expected, TrimMoveController.RpmFor(units, intervalMs, maxRpm));
 
     [Fact]
     public void Ramp_MovesAtOneFullFadePerFadeTime_AndStopsAtTheTarget()

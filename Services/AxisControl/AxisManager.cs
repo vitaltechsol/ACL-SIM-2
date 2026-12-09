@@ -107,6 +107,9 @@ namespace ACL_SIM_2.Services.AxisControl
                 _ = Task.Run(() => RunSpeedLoopModeLoopAsync(speedLoopCts.Token));
             }
 
+            // Trim (Roll, Rudder): after the trace recorder exists, before ProSim can send a trim.
+            _trim = new TrimMoveController(_axisMovement, _axis, new TrimHost(this), TraceLog, _trimTrace);
+
             // Subscribe to ProSim hydraulics changes
             if (_proSimManager != null)
             {
