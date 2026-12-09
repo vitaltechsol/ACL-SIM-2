@@ -192,7 +192,7 @@ namespace ACL_SIM_2.Services.AxisControl
                     catch (OperationCanceledException) { break; }
                     catch (Exception ex)
                     {
-                        Debug.WriteLine($"[{_name}] Autopilot tracking error: {ex.Message}");
+                        _logger?.Log($"[{_name}] Autopilot tracking error: {ex.Message}");
                         try { await Task.Delay(AUTOPILOT_LOOP_INTERVAL_MS, token); }
                         catch (OperationCanceledException) { break; }
                     }
@@ -255,7 +255,7 @@ namespace ACL_SIM_2.Services.AxisControl
         {
             if (_proSimManager == null) return;
             try { _proSimManager.DisengageAP(); }
-            catch (Exception ex) { Debug.WriteLine($"[{_name}] DisengageAP failed: {ex.Message}"); }
+            catch (Exception ex) { _logger?.Log($"[{_name}] DisengageAP failed: {ex.Message}"); }
         }
 
         /// <summary>

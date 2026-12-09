@@ -25,6 +25,7 @@ namespace ACL_SIM_2
             // Register services as singletons
             services.AddSingleton<IAppLogger, AppLogger>();
             services.AddSingleton<IAircraftManager, ProSimManager>();
+            services.AddSingleton<ISettingsService>(sp => new JsonSettingsService(sp.GetRequiredService<IAppLogger>()));
 
             // Register ViewModels
             services.AddTransient<MainViewModel>();

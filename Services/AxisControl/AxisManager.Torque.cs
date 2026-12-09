@@ -219,7 +219,8 @@ namespace ACL_SIM_2.Services.AxisControl
 
             return Task.Run(() =>
             {
-                try { ApplyTorque(LatestEncoderPosition); } catch { }
+                try { ApplyTorque(LatestEncoderPosition); }
+                catch (Exception ex) { _logger?.Log($"[{_name}] Torque update failed: {ex.Message}"); } // write failures are handled inside
 
                 System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
                 {

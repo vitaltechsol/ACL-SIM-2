@@ -8,10 +8,14 @@ namespace ACL_SIM_2.ViewModels
 {
     public class GlobalSettingsViewModel : INotifyPropertyChanged
     {
-        public GlobalSettingsViewModel()
+        private readonly ISettingsService _settingsService;
+
+        public GlobalSettingsViewModel(ISettingsService settingsService)
         {
+            _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
+
             // load existing or default
-            var loaded = SettingsService.LoadGlobalSettings();
+            var loaded = _settingsService.LoadGlobalSettings();
             Settings = loaded ?? new GlobalSettings();
 
             SaveCommand = new RelayCommand(_ => Save());
@@ -60,7 +64,15 @@ namespace ACL_SIM_2.ViewModels
 
         private void Save()
         {
-            SettingsService.SaveGlobalSettings(Settings);
+            try
+            {
+                _settingsService.SaveGlobalSettings(Settings);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Global settings could not be saved: {ex.Message}", "Save", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
             MessageBox.Show("Global settings saved.", "Save", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 

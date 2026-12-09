@@ -17,6 +17,7 @@ namespace ACL_SIM_2.ViewModels
         private readonly Dictionary<string, AxisEncoder> _axisEncoders = new Dictionary<string, AxisEncoder>();
         private readonly IAircraftManager _proSimManager;
         private readonly IAppLogger _appLogger;
+        private readonly ISettingsService _settingsService;
         private readonly Dictionary<string, AxisManager?> _axisManagers = new Dictionary<string, AxisManager?>();
         private readonly Dictionary<string, AxisViewModel> _axes = new Dictionary<string, AxisViewModel>();
         private readonly Dictionary<string, AxisSettings> _axisSettings = new Dictionary<string, AxisSettings>();
@@ -272,10 +273,11 @@ namespace ACL_SIM_2.ViewModels
                 dispatcher.BeginInvoke(new Action(CommandManager.InvalidateRequerySuggested));
         }
 
-        public MainViewModel(IAircraftManager aircraftManager, IAppLogger appLogger)
+        public MainViewModel(IAircraftManager aircraftManager, IAppLogger appLogger, ISettingsService settingsService)
         {
             _proSimManager = aircraftManager ?? throw new ArgumentNullException(nameof(aircraftManager));
             _appLogger = appLogger ?? throw new ArgumentNullException(nameof(appLogger));
+            _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
 
             // Configure logger to write to the error log
             if (_appLogger is AppLogger logger)
@@ -284,7 +286,7 @@ namespace ACL_SIM_2.ViewModels
             }
 
             // Load global settings for ProSim IP
-            var globalSettings = SettingsService.LoadGlobalSettings();
+            var globalSettings = _settingsService.LoadGlobalSettings();
             if (globalSettings != null)
             {
                 ProSimIp = globalSettings.ProsimIp ?? "127.0.0.1";
@@ -324,7 +326,7 @@ namespace ACL_SIM_2.ViewModels
             // Load settings and create ViewModels for all axes
             foreach (var axisName in AxisNames)
             {
-                var settings = SettingsService.LoadAxisSettings(axisName)
+                var settings = _settingsService.LoadAxisSettings(axisName)
                     ?? new AxisSettings { DriverId = DefaultDriverIds[axisName] };
 
                 _axisSettings[axisName] = settings;
@@ -429,10 +431,10 @@ namespace ACL_SIM_2.ViewModels
                     _modbusRegistry.Register(axisName, settings.RS485Ip, (byte)settings.DriverId);
             }
 
-            // Create one AxisEncoder per axis, then one AxisManager wired to it
-            try
+            // Create one AxisEncoder per axis, then one AxisManager wired to it. One axis failing does not stop the others.
+            foreach (var axisName in AxisNames)
             {
-                foreach (var axisName in AxisNames)
+                try
                 {
                     var axisVm = _axes[axisName];
                     var modbusClient = _modbusRegistry.GetModbusClient(axisName);
@@ -440,12 +442,12 @@ namespace ACL_SIM_2.ViewModels
                     if (!axisVm.Enabled || modbusClient == null || modbusLock == null) continue;
 
                     var encoder = CreateEncoder(axisName, axisVm, modbusClient, modbusLock);
-                    _axisManagers[axisName] = new AxisManager(axisName, axisVm, modbusClient, modbusLock, _proSimManager, _appLogger, encoder);
+                    _axisManagers[axisName] = new AxisManager(axisName, axisVm, modbusClient, modbusLock, _proSimManager, _appLogger, encoder, _settingsService);
                 }
-            }
-            catch
-            {
-                // ignore if axis setup fails at startup
+                catch (Exception ex)
+                {
+                    LogError($"[{axisName}] Axis setup failed at startup: {ex.Message}");
+                }
             }
 
             // Send initial centering speed and motor response values to all enabled axes
@@ -543,17 +545,25 @@ namespace ACL_SIM_2.ViewModels
             return AutoCenterGate.WaitingFor(ProSimConnectionState == ConnectionState.Connected, axes);
         }
 
+        // async void (command handler): an exception would crash the app, so it is logged here.
         private async void ToggleProSimConnection()
         {
-            if (_proSimManager == null) return;
+            try
+            {
+                if (_proSimManager == null) return;
 
-            if (ProSimConnectionState == ConnectionState.Connected)
-            {
-                _proSimManager.Disconnect();
+                if (ProSimConnectionState == ConnectionState.Connected)
+                {
+                    _proSimManager.Disconnect();
+                }
+                else
+                {
+                    await ConnectProSimAsync();
+                }
             }
-            else
+            catch (Exception ex)
             {
-                await ConnectProSimAsync();
+                LogError($"[ProSim] Connect / disconnect failed: {ex.Message}");
             }
         }
 
@@ -596,7 +606,7 @@ namespace ACL_SIM_2.ViewModels
             _axisManagers.TryGetValue(axisName, out var axisManager);
 
             // Open the axis setup window with AxisManager for position testing
-            var vm = new AxisSetupViewModel(axisVm, axisManager, () => GetProSimAxisValue(axisName), _proSimManager);
+            var vm = new AxisSetupViewModel(axisVm, _settingsService, _appLogger, axisManager, () => GetProSimAxisValue(axisName), _proSimManager);
 
             // Subscribe to settings saved event to update encoder registration
             vm.OnSettingsSaved += (savedAxisName, rs485Ip, connectionSettingsChanged) =>
@@ -634,7 +644,7 @@ namespace ACL_SIM_2.ViewModels
                                 if (modbusClient != null && modbusLock != null)
                                 {
                                     var encoder = CreateEncoder(savedAxisName, axisVm, modbusClient, modbusLock);
-                                    _axisManagers[savedAxisName] = new AxisManager(savedAxisName, axisVm, modbusClient, modbusLock, _proSimManager, _appLogger, encoder);
+                                    _axisManagers[savedAxisName] = new AxisManager(savedAxisName, axisVm, modbusClient, modbusLock, _proSimManager, _appLogger, encoder, _settingsService);
                                 }
 
                                 LogError($"[{savedAxisName}] Connection settings changed - encoder and torque control reconnected");
@@ -659,13 +669,13 @@ namespace ACL_SIM_2.ViewModels
 
         private void OnGlobalSettings()
         {
-            var vm = new GlobalSettingsViewModel();
+            var vm = new GlobalSettingsViewModel(_settingsService);
             var win = new Views.GlobalSettingsWindow(vm);
             win.Owner = Application.Current?.MainWindow;
             win.ShowDialog();
 
             // Reload ProSim IP after settings window closes
-            var globalSettings = SettingsService.LoadGlobalSettings();
+            var globalSettings = _settingsService.LoadGlobalSettings();
             if (globalSettings != null)
             {
                 var newIp = globalSettings.ProsimIp ?? "127.0.0.1";
@@ -747,9 +757,17 @@ namespace ACL_SIM_2.ViewModels
             }
         }
 
+        // async void (command handler): an exception would crash the app, so it is logged here.
         private async void CenterAllControls()
         {
-            await CenterAllControlsAsync();
+            try
+            {
+                await CenterAllControlsAsync();
+            }
+            catch (Exception ex)
+            {
+                LogError($"[Center] Centering failed: {ex.Message}");
+            }
         }
 
         /// <returns>True when at least one axis was centered.</returns>
@@ -919,7 +937,18 @@ namespace ACL_SIM_2.ViewModels
 
         private void HandleAxisEnabledChanged(string axisName, AxisViewModel vm, string rs485Ip, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName != nameof(AxisViewModel.Enabled) || _modbusRegistry == null) return;
+            if (e.PropertyName != nameof(AxisViewModel.Enabled)) return;
+
+            try
+            {
+                _settingsService.SaveAxisSettings(axisName, vm.Underlying.Settings);
+            }
+            catch (Exception ex)
+            {
+                LogError($"[{axisName}] Could not save the Enabled setting: {ex.Message}");
+            }
+
+            if (_modbusRegistry == null) return;
 
             if (vm.Enabled)
             {
@@ -939,7 +968,7 @@ namespace ACL_SIM_2.ViewModels
                     if (modbusClient != null && modbusLock != null)
                     {
                         var encoder = CreateEncoder(axisName, vm, modbusClient, modbusLock);
-                        _axisManagers[axisName] = new AxisManager(axisName, vm, modbusClient, modbusLock, _proSimManager, _appLogger, encoder);
+                        _axisManagers[axisName] = new AxisManager(axisName, vm, modbusClient, modbusLock, _proSimManager, _appLogger, encoder, _settingsService);
                     }
 
                     LogError($"[{axisName}] Encoder and torque control enabled");

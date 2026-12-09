@@ -19,15 +19,10 @@ namespace ACL_SIM_2.ViewModels
         public AxisViewModel(Axis axis)
         {
             _axis = axis;
-            // initialize enabled from persisted settings if present
-            try { _enabled = _axis.Settings.Enabled; } catch { }
+            _enabled = _axis.Settings.Enabled; // from the saved settings
 
-            try
-            {
-                if (!string.IsNullOrWhiteSpace(_axis.Settings.RS485Ip))
-                    _connectionState = EncoderConnectionState.Failed; // will be updated by EncoderManager
-            }
-            catch { }
+            if (!string.IsNullOrWhiteSpace(_axis.Settings.RS485Ip))
+                _connectionState = EncoderConnectionState.Failed; // updated once the encoder connects
         }
 
         public string Name => _axis.Name;

@@ -21,6 +21,7 @@ namespace ACL_SIM_2.Services.AxisControl
         private readonly AxisMovement _axisMovement;
         private readonly IAircraftManager? _proSimManager;
         private readonly IAppLogger? _logger;
+        private readonly ISettingsService? _settingsService;
         private readonly string _name;
         private bool _isDisposed;
         private volatile bool _centeringPerformed;
@@ -41,12 +42,15 @@ namespace ACL_SIM_2.Services.AxisControl
                 _axisMovement.Stop();
         }
 
-        public AxisManager(string name, AxisViewModel axisVm, ModbusClient? modbusClient, object? modbusLock, IAircraftManager? proSimManager, IAppLogger? logger, AxisEncoder? axisEncoder = null)
+        /// <param name="settingsService">Where the learned centering gain is saved; null keeps it in memory only (tests).</param>
+        public AxisManager(string name, AxisViewModel axisVm, ModbusClient? modbusClient, object? modbusLock, IAircraftManager? proSimManager,
+            IAppLogger? logger, AxisEncoder? axisEncoder = null, ISettingsService? settingsService = null)
         {
             _name = name ?? throw new ArgumentNullException(nameof(name));
             _axisVm = axisVm ?? throw new ArgumentNullException(nameof(axisVm));
             _proSimManager = proSimManager;
             _logger = logger;
+            _settingsService = settingsService;
             _trimBaseCenterOffset = _axisVm.Underlying.EncoderCenterOffset;
             _torqueLock = modbusLock ?? new object();
 
@@ -66,9 +70,10 @@ namespace ACL_SIM_2.Services.AxisControl
                         );
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Torque control creation failed, will operate without it
+                    // The axis still runs, but without any torque or drive parameter writes.
+                    _logger?.Log($"[{_name}] Torque control could not be created, the axis runs without it: {ex.Message}");
                 }
             }
 
@@ -216,7 +221,7 @@ namespace ACL_SIM_2.Services.AxisControl
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[{_name}] Motion tuning preview failed: {ex.Message}");
+                _logger?.Log($"[{_name}] Motion tuning preview failed: {ex.Message}");
             }
 
             _ = UpdateTorqueAsync();
@@ -264,7 +269,7 @@ namespace ACL_SIM_2.Services.AxisControl
         {
             if (_isDisposed || _torqueControl == null) return;
             try { _torqueControl.SetMotorResponse(gain); }
-            catch { /* Motor write failed, continue */ }
+            catch (Exception ex) { _logger?.Log($"[{_name}] Could not write Motor Response (Pn192 = {gain}) to the drive: {ex.Message}"); }
         }
 
         public void Dispose()

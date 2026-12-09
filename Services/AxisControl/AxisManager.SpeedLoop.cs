@@ -27,7 +27,7 @@ namespace ACL_SIM_2.Services.AxisControl
                 catch (OperationCanceledException) { break; }
 
                 try { UpdateSpeedLoopMode(); }
-                catch (Exception ex) { Debug.WriteLine($"[{_name}] Speed loop update failed: {ex.Message}"); }
+                catch (Exception ex) { _logger?.Log($"[{_name}] Speed loop update failed: {ex.Message}"); }
             }
         }
 
@@ -213,7 +213,7 @@ namespace ACL_SIM_2.Services.AxisControl
             _ = Task.Run(() =>
             {
                 try { UpdateSpeedLoopMode(); }
-                catch (Exception ex) { Debug.WriteLine($"[{_name}] Speed loop update failed: {ex.Message}"); }
+                catch (Exception ex) { _logger?.Log($"[{_name}] Speed loop update failed: {ex.Message}"); }
             });
         }
     }

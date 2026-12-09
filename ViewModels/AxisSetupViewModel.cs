@@ -13,6 +13,8 @@ namespace ACL_SIM_2.ViewModels
     {
         private readonly AxisViewModel _axisVm;
         private readonly AxisManager? _axisManager;
+        private readonly ISettingsService _settingsService;
+        private readonly IAppLogger? _logger;
         private readonly IAircraftManager? _proSimManager;
         private readonly Func<double> _getProSimValue;
         private double _calibrationDisplayOffset;
@@ -37,9 +39,12 @@ namespace ACL_SIM_2.ViewModels
         private EventHandler? _proSimTimerTickHandler;
         private PropertyChangedEventHandler? _axisVmPropertyChangedHandler;
 
-        public AxisSetupViewModel(AxisViewModel axisVm, AxisManager? axisManager = null, Func<double>? getProSimValue = null, IAircraftManager? proSimManager = null)
+        public AxisSetupViewModel(AxisViewModel axisVm, ISettingsService settingsService, IAppLogger? logger = null, AxisManager? axisManager = null,
+            Func<double>? getProSimValue = null, IAircraftManager? proSimManager = null)
         {
             _axisVm = axisVm ?? throw new ArgumentNullException(nameof(axisVm));
+            _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
+            _logger = logger;
             _axisManager = axisManager;
             _proSimManager = proSimManager;
             _getProSimValue = getProSimValue ?? (() => 512.0);
@@ -624,7 +629,7 @@ namespace ACL_SIM_2.ViewModels
 
         private void LoadSettings()
         {
-            var loaded = SettingsService.LoadAxisSettings(AxisName);
+            var loaded = _settingsService.LoadAxisSettings(AxisName);
             if (loaded != null)
             {
                 // copy loaded values into existing settings instance
@@ -667,7 +672,16 @@ namespace ACL_SIM_2.ViewModels
         private void Save()
         {
             Settings.AirspeedAdditionalTorquePercent = Math.Max(1.0, Math.Min(50.0, Settings.AirspeedAdditionalTorquePercent));
-            SettingsService.SaveAxisSettings(AxisName, Settings);
+            try
+            {
+                _settingsService.SaveAxisSettings(AxisName, Settings);
+            }
+            catch (Exception ex)
+            {
+                _logger?.Log($"[{AxisName}] Settings could not be saved: {ex.Message}");
+                ShowToastNotification($"⚠ Settings could not be saved: {ex.Message}");
+                return;
+            }
             _savedSettingsSnapshot = Settings.Clone();
 
             // Check if connection-related settings changed
@@ -790,7 +804,15 @@ namespace ACL_SIM_2.ViewModels
 
                 // Auto-save calibration results so the snapshot is up to date
                 // and CleanupAndCenterAsync won't restore stale values on close.
-                SettingsService.SaveAxisSettings(AxisName, Settings);
+                try
+                {
+                    _settingsService.SaveAxisSettings(AxisName, Settings);
+                }
+                catch (Exception ex)
+                {
+                    // Calibration stays applied in memory; Save can be retried.
+                    _logger?.Log($"[{AxisName}] Calibration could not be saved: {ex.Message}");
+                }
                 _savedSettingsSnapshot = Settings.Clone();
 
                 // Center the axis via AxisManager so EncoderCenterOffset is set from the actual encoder
@@ -841,7 +863,7 @@ namespace ACL_SIM_2.ViewModels
                 if (!simWasAlreadyPaused)
                 {
                     try { _proSimManager?.PauseSim(); }
-                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[{AxisName}] Failed to pause sim: {ex.Message}"); }
+                    catch (Exception ex) { _logger?.Log($"[{AxisName}] Failed to pause sim: {ex.Message}"); }
                 }
 
                 // Enable AutopilotOn so AxisManager sends movement torque to the motor
@@ -851,14 +873,14 @@ namespace ACL_SIM_2.ViewModels
 
                 await _axisManager!.CenterToProSimPositionAsync(
                     getProSimValue: _getProSimValue,
-                    log: message => System.Diagnostics.Debug.WriteLine($"[{AxisName}] {message}")
+                    log: message => _logger?.Log($"[{AxisName}] {message}")
                 );
 
                 ShowToastNotification("✓ Calibration complete – axis centered");
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[{AxisName}] Post-calibration centering failed: {ex.Message}");
+                _logger?.Log($"[{AxisName}] Post-calibration centering failed: {ex.Message}");
                 ShowToastNotification($"⚠ Centering failed: {ex.Message}");
             }
             finally
@@ -875,7 +897,7 @@ namespace ACL_SIM_2.ViewModels
                 if (!simWasAlreadyPaused)
                 {
                     try { _proSimManager?.UnpauseSim(); }
-                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[{AxisName}] Failed to unpause sim: {ex.Message}"); }
+                    catch (Exception ex) { _logger?.Log($"[{AxisName}] Failed to unpause sim: {ex.Message}"); }
                 }
 
                 // Clear flag so closing the window doesn't trigger a second centering pass
@@ -903,7 +925,7 @@ namespace ACL_SIM_2.ViewModels
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[{AxisName}] Failed to disengage MCP AP before centering: {ex.Message}");
+                _logger?.Log($"[{AxisName}] Failed to disengage MCP AP before centering: {ex.Message}");
             }
         }
 
@@ -953,6 +975,11 @@ namespace ACL_SIM_2.ViewModels
             catch (TaskCanceledException)
             {
                 // Verification was cancelled, this is expected when slider moves
+            }
+            catch (Exception ex)
+            {
+                // async void: an exception here would crash the app.
+                _logger?.Log($"[{AxisName}] Position test verification failed: {ex.Message}");
             }
         }
 
@@ -1033,7 +1060,7 @@ namespace ACL_SIM_2.ViewModels
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine($"[{AxisName}] Tracking test loop error: {ex.Message}");
+                    _logger?.Log($"[{AxisName}] Tracking test loop error: {ex.Message}");
                 }
             }, token);
         }
@@ -1072,6 +1099,11 @@ namespace ACL_SIM_2.ViewModels
             {
                 // Toast was cancelled, hide it immediately
                 ShowToast = false;
+            }
+            catch (Exception ex)
+            {
+                // async void: an exception here would crash the app.
+                _logger?.Log($"[{AxisName}] Toast failed: {ex.Message}");
             }
         }
 
@@ -1121,14 +1153,14 @@ namespace ACL_SIM_2.ViewModels
 
                         await _axisManager.CenterToProSimPositionAsync(
                             getProSimValue: _getProSimValue,
-                            log: message => System.Diagnostics.Debug.WriteLine($"[{AxisName}] {message}")
+                            log: message => _logger?.Log($"[{AxisName}] {message}")
                         );
 
                         System.Diagnostics.Debug.WriteLine($"[{AxisName}] Centering complete");
                     }
                     catch (Exception ex)
                     {
-                        System.Diagnostics.Debug.WriteLine($"[{AxisName}] Centering failed: {ex.Message}");
+                        _logger?.Log($"[{AxisName}] Centering failed: {ex.Message}");
                     }
                     finally
                     {

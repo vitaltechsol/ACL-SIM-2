@@ -1,3 +1,4 @@
+using ACL_SIM_2.Services.Infrastructure;
 using ProSimSDK;
 
 namespace ACL_SIM_2.Services.Simulator
@@ -89,8 +90,11 @@ namespace ACL_SIM_2.Services.Simulator
             { SPEED_GROUND, false }
         };
 
-        public ProSimManager()
+        private readonly IAppLogger? _logger;
+
+        public ProSimManager(IAppLogger? logger = null)
         {
+            _logger = logger;
             connection = new ProSimConnect();
             connection.onConnect += Connection_onConnect;
             connection.onDisconnect += Connection_onDisconnect;
@@ -426,7 +430,8 @@ namespace ACL_SIM_2.Services.Simulator
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error initializing DataRefs: {ex.Message}");
+                // Without these the axes get no ProSim values (positions, autopilot, trim, hydraulics).
+                _logger?.Log($"[ProSim] Error initializing DataRefs: {ex.Message}");
             }
         }
 
@@ -450,7 +455,7 @@ namespace ACL_SIM_2.Services.Simulator
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error cleaning up DataRefs: {ex.Message}");
+                _logger?.Log($"[ProSim] Error cleaning up DataRefs: {ex.Message}");
             }
         }
 

@@ -217,7 +217,7 @@ namespace ACL_SIM_2.Services.AxisControl
         {
             if (_isDisposed || _torqueControl == null) return;
             try { _torqueControl.SetCenteringSpeed(speed); }
-            catch { /* Motor write failed, continue */ }
+            catch (Exception ex) { _logger?.Log($"[{_name}] Could not write the centering speed (Pn051 = {speed}) to the drive: {ex.Message}"); }
         }
     }
 }

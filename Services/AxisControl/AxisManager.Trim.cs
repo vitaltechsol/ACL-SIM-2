@@ -323,7 +323,7 @@ namespace ACL_SIM_2.Services.AxisControl
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[{_name}] Trim move failed: {ex.Message}");
+                _logger?.Log($"[{_name}] Trim move failed: {ex.Message}");
             }
             finally
             {

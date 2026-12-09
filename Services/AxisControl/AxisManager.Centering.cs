@@ -109,13 +109,14 @@ namespace ACL_SIM_2.Services.AxisControl
             settings.CenteringGain = gain;
             settings.CenteringGainReversedMotor = settings.ReversedMotor;
 
+            if (_settingsService == null) return; // in memory only
             try
             {
-                var onDisk = SettingsService.LoadAxisSettings(_name);
+                var onDisk = _settingsService.LoadAxisSettings(_name);
                 if (onDisk == null) return;
                 onDisk.CenteringGain = gain;
                 onDisk.CenteringGainReversedMotor = settings.ReversedMotor;
-                SettingsService.SaveAxisSettings(_name, onDisk);
+                _settingsService.SaveAxisSettings(_name, onDisk);
             }
             catch (Exception ex)
             {
