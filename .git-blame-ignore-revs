@@ -1,0 +1,5 @@
+# Formatting-only commits, skipped by git blame (GitHub reads this file; locally run:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs)
+
+# Use file-scoped namespaces
+d124f1a2f1c1f92b8929cdbb531712e2a01a9411
