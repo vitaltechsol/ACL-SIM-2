@@ -12,6 +12,7 @@ Rules and hard-won lessons that are not obvious from the code. User-facing behav
 - `FullLeftPosition` (negative) and `FullRightPosition` (positive) are **distances from center**, not absolute encoder values. `CenterPosition` is always 0; the raw encoder center is never persisted.
 - `EncoderCenterOffset` is 0 at startup and set by `AxisManager.CenterToProSimPositionAsync` (Center Controls) so `rawEncoder - EncoderCenterOffset == 0` at center. ProSim axis range is 0–1024, center 512.
 - Centering is done by `CenteringController` (approach, slow two-direction sweep with a line fit, park). The learned encoder-per-ProSim gain is saved to `CenteringGain` and ignored if `ReversedMotor` changed since.
+- Moving Torque is never applied in one step: `AxisManager.StartMovingTorqueRamp` ramps it from the torque applied until then (`ApplyMovingTorqueRamp`, `TorqueMath.LinearRamp`), 2 s when the autopilot engages, `CenteringTorqueRampMs` = 3 s before the first centering move (centering waits for it via `RunMovingTorqueRampAsync`: a step made the controls jump at startup and on Center Controls). Start the ramp **before** setting `MotorIsMoving` (callers run `PrepareCentering` first), else the encoder thread writes Moving Torque in one step first.
 - Auto-center on startup waits on `AutoCenterGate` (ProSim connected, every enabled drive answering, ProSim value received).
 - Calibration: `AxisSetupViewModel.SetCenter()` sets `EncoderCenterOffset` to the raw encoder; `_calibrationDisplayOffset` only makes the setup window show center as 0.
 

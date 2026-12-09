@@ -882,7 +882,9 @@ namespace ACL_SIM_2.ViewModels
                 // Capture whether the sim was already paused before we touch it
                 simWasAlreadyPaused = _proSimManager?.Pause ?? false;
 
-                // Show centering overlay and enable movement torque
+                // Show centering overlay and enable movement torque (PrepareCentering first: it starts the torque
+                // ramp, so Moving Torque is never applied in one step)
+                _axisManager?.PrepareCentering();
                 _axisVm.Underlying.MotorIsMoving = true;
                 _axisVm.IsCentering = true;
                 _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.MotorIsMoving));

@@ -61,7 +61,7 @@ The main window shows a live dashboard for all four axes: **Pitch**, **Roll**, *
 | Element | Description |
 |---|---|
 | **Settings** | Opens the global settings window. |
-| **Center All** | Commands all enabled axes to find their physical center point simultaneously. The simulator is paused during centering. Each axis moves smoothly toward center, then sweeps slowly through center once in each direction to find exactly where ProSim reads it as centered, and parks there. Keep hands off the controls while this runs (a few seconds). The first run on an axis also makes a small test move to learn its direction; this is remembered for later runs. |
+| **Center All** | Commands all enabled axes to find their physical center point simultaneously. The simulator is paused during centering. Each axis first raises its torque gradually to Moving Torque over 3 seconds (so the controls do not jump), then moves smoothly toward center, then sweeps slowly through center once in each direction to find exactly where ProSim reads it as centered, and parks there. Keep hands off the controls while this runs (a few seconds). The first run on an axis also makes a small test move to learn its direction; this is remembered for later runs. |
 | **Connect / Disconnect** | Connects or disconnects from ProSim. |
 | **Enable checkbox** | Enables or disables an axis. Disabled axes send no motor commands. |
 | **Setup button** | Opens the Axis Setup window for that axis. |

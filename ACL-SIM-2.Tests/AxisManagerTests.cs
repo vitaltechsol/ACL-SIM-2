@@ -137,6 +137,45 @@ public class AxisManagerTests : IDisposable
     }
 
     // ------------------------------------------------------------------
+    // Centering torque ramp: Moving Torque is reached gradually, never in one step
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public async Task PrepareCentering_MovingTorqueRisesFromTheTorqueFeltBefore()
+    {
+        _vm.Underlying.Settings.MinTorquePercent = 10;
+        _vm.Underlying.Settings.MovingTorquePercentage = 40;
+        _manager.CenteringTorqueRampMs = 10_000;
+        await _manager.UpdateTorqueAsync();
+        Assert.Equal(10, _manager.AppliedTorqueDisplay, 3); // Min Torque at center
+
+        _manager.PrepareCentering();
+        _vm.Underlying.MotorIsMoving = true; // Moving Torque
+        await _manager.UpdateTorqueAsync();
+
+        Assert.InRange(_manager.AppliedTorqueDisplay, 10, 15); // just started rising, not 40
+    }
+
+    [Fact]
+    public async Task CenterToProSimPositionAsync_WaitsForTheTorqueRampBeforeMoving()
+    {
+        _vm.Underlying.Settings.MovingTorquePercentage = 40;
+        _manager.CenteringTorqueRampMs = 400;
+        _vm.Underlying.MotorIsMoving = true;
+        var messages = new List<string>();
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        await _manager.CenterToProSimPositionAsync(() => 512.0, messages.Add);
+
+        Assert.True(stopwatch.ElapsedMilliseconds >= 350, $"centering started after {stopwatch.ElapsedMilliseconds} ms");
+        Assert.Equal(40, _manager.AppliedTorqueDisplay, 3);
+        // The centering itself (servo unavailable here) only starts once the ramp is done.
+        var rampLine = messages.FindIndex(m => m.Contains("Torque raised to"));
+        var approachLine = messages.FindIndex(m => m.Contains("Approach cruise speed"));
+        Assert.True(rampLine >= 0 && rampLine < approachLine, string.Join("\n", messages));
+    }
+
+    // ------------------------------------------------------------------
     // CenterToProSimPositionAsync — cancellation path
     // ------------------------------------------------------------------
 

@@ -791,14 +791,16 @@ namespace ACL_SIM_2.ViewModels
                     var axisCts = new CancellationTokenSource();
                     _centeringCtsByAxis[axisName] = axisCts;
 
+                    // Pre-activate centering state so the hydraulics-off handler cannot set
+                    // centering speed to 0 between now and when the async task begins executing.
+                    // Before MotorIsMoving: it starts the torque ramp, so Moving Torque is never applied in one step.
+                    axisManager.PrepareCentering();
+
                     axisVm.Underlying.MotorIsMoving = true;
                     axisVm.IsCentering = true;
                     axisVm.NotifyPropertyChanged(nameof(AxisViewModel.MotorIsMoving));
                     //LogError($"[Center] {axisName} - MotorIsMoving enabled (using Movement Torque)");
 
-                    // Pre-activate centering state so the hydraulics-off handler cannot set
-                    // centering speed to 0 between now and when the async task begins executing.
-                    axisManager.PrepareCentering();
                     toCenter.Add((axisName, axisVm, axisManager, axisCts.Token));
                 }
 

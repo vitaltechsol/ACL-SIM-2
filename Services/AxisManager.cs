@@ -95,9 +95,14 @@ namespace ACL_SIM_2.Services
         private const int SPEED_LOOP_POLL_MS = 100;
         private readonly object _speedLoopLock = new object();
 
-        private const int AUTOPILOT_TORQUE_RAMP_MS = 2000; // Duration of the torque ramp when autopilot engages, in milliseconds
-        private long _autopilotTorqueRampStartTick = 0;
-        private double _autopilotTorqueRampFromTorque = 0.0;
+        // Moving Torque ramp (StartMovingTorqueRamp): Moving Torque is reached from the torque applied before over a set
+        // time, never in one step. Guarded by _torqueLock; start 0 = none; an expired ramp has no effect.
+        private const int AUTOPILOT_TORQUE_RAMP_MS = 2000; // when the autopilot engages
+        /// <summary>Before the first centering move (a step made the controls jump at startup and on Center Controls).</summary>
+        internal int CenteringTorqueRampMs { get; set; } = 3000;
+        private long _movingTorqueRampStartTick;
+        private double _movingTorqueRampFrom;
+        private int _movingTorqueRampMs;
 
         private volatile bool _isPositionTestActive;
         private readonly AxisEncoder? _axisEncoder;
@@ -134,6 +139,7 @@ namespace ACL_SIM_2.Services
         /// </summary>
         public void PrepareCentering()
         {
+            StartMovingTorqueRamp(CenteringTorqueRampMs); // before the caller sets MotorIsMoving (Moving Torque)
             _isCenteringActive = true;
             RequestSpeedLoopUpdate(); // PI for positioning
             ApplyCenteringSpeed();
@@ -744,13 +750,12 @@ namespace ACL_SIM_2.Services
                     lock (_overrideLock) _overrideDetector.Arm(Environment.TickCount64);
                     Interlocked.Exchange(ref _overrideTriggeredAtTick, 0);
 
+                    // Ramp first, so the encoder thread never writes Moving Torque in one step.
+                    StartMovingTorqueRamp(AUTOPILOT_TORQUE_RAMP_MS);
                     // Actual movement is driven by ProSimManager_OnFlightControlChanged (elevator / aileron events).
                     _axisVm.Underlying.MotorIsMoving = true;
                     RequestSpeedLoopUpdate(); // PI while the autopilot positions the control
-
-                    _autopilotTorqueRampStartTick = Environment.TickCount64;
-                    _autopilotTorqueRampFromTorque = _axisVm.CurrentTorque;
-                    _ = Task.Run(RunAutopilotTorqueRampAsync);
+                    _ = Task.Run(() => RunMovingTorqueRampAsync());
 
                     if (!_isPositionTestActive)
                         StartAutopilotTrackingLoop();
@@ -1248,27 +1253,43 @@ namespace ACL_SIM_2.Services
         }
 
         /// <summary>
-        /// Drives the 500 ms autopilot torque ramp by calling UpdateTorqueAsync every 50 ms
-        /// until the ramp window has elapsed or autopilot is no longer active.
+        /// Starts the Moving Torque ramp (<see cref="ApplyMovingTorqueRamp"/>) from the torque applied now (0 before the
+        /// first write) over <paramref name="durationMs"/>. Start it before setting MotorIsMoving.
+        /// <paramref name="unlessRunning"/>: keep a ramp that is still running (<see cref="PrepareCentering"/> starts the
+        /// centering ramp before <see cref="CenterToProSimPositionAsync"/> runs).
         /// </summary>
-        private async Task RunAutopilotTorqueRampAsync()
+        private void StartMovingTorqueRamp(int durationMs, bool unlessRunning = false)
         {
-            const int RAMP_STEP_MS = 50; // Update torque every 50 ms during ramp for smooth transition
-            var startTick = _autopilotTorqueRampStartTick;
-
-            while (!_isDisposed && _axisVm.Underlying.AutopilotOn)
+            lock (_torqueLock)
             {
-                var elapsed = Environment.TickCount64 - startTick;
-                if (elapsed >= AUTOPILOT_TORQUE_RAMP_MS)
-                    break;
-
-                await UpdateTorqueAsync();
-                await Task.Delay(RAMP_STEP_MS);
+                var now = Environment.TickCount64;
+                if (unlessRunning && MovingTorqueRampRemainingMs(now) > 0) return;
+                var applied = Volatile.Read(ref _appliedTorqueDisplay);
+                _movingTorqueRampFrom = double.IsNaN(applied) ? 0.0 : applied;
+                _movingTorqueRampMs = durationMs;
+                _movingTorqueRampStartTick = Math.Max(1, now);
             }
+        }
 
-            // Final update to land exactly on MovingTorquePercentage
-            if (!_isDisposed && _axisVm.Underlying.AutopilotOn)
+        // Caller holds _torqueLock.
+        private long MovingTorqueRampRemainingMs(long nowTick)
+            => _movingTorqueRampStartTick == 0 ? 0 : _movingTorqueRampStartTick + _movingTorqueRampMs - nowTick;
+
+        /// <summary>
+        /// Re-applies the torque every 50 ms until the Moving Torque ramp has finished, so it rises smoothly between
+        /// encoder readings (and without an encoder). Completes once Moving Torque is applied.
+        /// </summary>
+        private async Task RunMovingTorqueRampAsync(CancellationToken cancellationToken = default)
+        {
+            const int RAMP_STEP_MS = 50;
+            while (!_isDisposed)
+            {
+                long remaining;
+                lock (_torqueLock) remaining = MovingTorqueRampRemainingMs(Environment.TickCount64);
                 await UpdateTorqueAsync();
+                if (remaining <= 0) return;
+                await Task.Delay((int)Math.Min(RAMP_STEP_MS, remaining), cancellationToken);
+            }
         }
 
         /// <summary>
@@ -1584,7 +1605,7 @@ namespace ACL_SIM_2.Services
             {
                 var result = _axisVm.Underlying.ComputeTorque(encoderPosition, Environment.TickCount64);
                 var display = result.Mode == TorqueMode.Moving
-                    ? ApplyAutopilotTorqueRamp(result.DisplayPercent)
+                    ? ApplyMovingTorqueRamp(result.DisplayPercent)
                     : result.DisplayPercent;
                 Volatile.Write(ref _appliedTorqueDisplay, display);
 
@@ -1605,20 +1626,14 @@ namespace ACL_SIM_2.Services
         }
 
         /// <summary>
-        /// When the autopilot has just engaged, ramps the moving torque from the torque felt before engagement
-        /// to <paramref name="movingTorque"/> over AUTOPILOT_TORQUE_RAMP_MS.
+        /// While a Moving Torque ramp runs (<see cref="StartMovingTorqueRamp"/>: autopilot engaged, centering), moves
+        /// linearly from the torque felt before to <paramref name="movingTorque"/>. Caller holds _torqueLock (ApplyTorque).
         /// </summary>
-        private double ApplyAutopilotTorqueRamp(double movingTorque)
-        {
-            var rampStart = _autopilotTorqueRampStartTick;
-            if (!_axisVm.Underlying.AutopilotOn || rampStart == 0) return movingTorque;
-
-            var elapsed = Environment.TickCount64 - rampStart;
-            if (elapsed >= AUTOPILOT_TORQUE_RAMP_MS) return movingTorque;
-
-            var t = Math.Max(0.0, (double)elapsed / AUTOPILOT_TORQUE_RAMP_MS);
-            return _autopilotTorqueRampFromTorque + t * (movingTorque - _autopilotTorqueRampFromTorque);
-        }
+        private double ApplyMovingTorqueRamp(double movingTorque)
+            => _movingTorqueRampStartTick == 0
+                ? movingTorque
+                : TorqueMath.LinearRamp(_movingTorqueRampFrom, movingTorque, _movingTorqueRampStartTick,
+                    Environment.TickCount64, _movingTorqueRampMs);
 
         /// <summary>Latest raw encoder reading, or the view-model position before the first reading (or without an encoder).</summary>
         private double LatestEncoderPosition
@@ -1642,7 +1657,7 @@ namespace ACL_SIM_2.Services
         /// Re-applies torque right away after a state change (hydraulics, calibration, moving, trim, airspeed, stall)
         /// instead of waiting for the next encoder reading, then refreshes the torque display on the UI thread.
         /// </summary>
-        private Task UpdateTorqueAsync()
+        internal Task UpdateTorqueAsync()
         {
             if (_isDisposed) return Task.CompletedTask;
 
@@ -1761,6 +1776,7 @@ namespace ACL_SIM_2.Services
             log($"[{_name}] Centering started - EncoderCenterOffset = {_axisVm.Underlying.EncoderCenterOffset:F2}" +
                 (savedGain != 0 ? $", saved gain {savedGain:F3}" : settings.CenteringGain != 0 ? ", saved gain ignored (Motor Reversed changed or out of range)" : ""));
 
+            StartMovingTorqueRamp(CenteringTorqueRampMs, unlessRunning: true);
             _isCenteringActive = true;
             ApplyCenteringSpeed(); // the configured speed while centering, even without hydraulic power
             // PI before the first centering move (centering needs the integral to land exactly).
@@ -1769,6 +1785,10 @@ namespace ACL_SIM_2.Services
             var stopwatch = Stopwatch.StartNew();
             try
             {
+                // Raise the torque gradually before the first move: a step to Moving Torque made the controls jump.
+                await RunMovingTorqueRampAsync(cancellationToken);
+                log($"[{_name}] Torque raised to {AppliedTorqueDisplay:F0}% over {CenteringTorqueRampMs} ms (waited {stopwatch.ElapsedMilliseconds} ms)");
+
                 var options = CenteringOptions.ForAxis(settings);
                 log($"[{_name}] Approach cruise speed {options.ApproachMaxRpm} RPM (Motor Max Speed)");
                 var controller = new CenteringController(_axisMovement, getProSimValue, options, log: m => log($"[{_name}] {m}"));
