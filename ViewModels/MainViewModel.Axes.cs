@@ -89,8 +89,8 @@ public partial class MainViewModel
 
     /// <summary>
     /// Connects one axis (startup, Enabled turned on, new connection settings): its shared Modbus connection, the
-    /// encoder, the <see cref="AxisManager"/> wired to both, and the drive parameters (Pn051 centering speed, Pn192
-    /// Motor Response). False without an RS485 IP or Modbus registry.
+    /// encoder, and the <see cref="AxisManager"/> wired to both (which sends the drive parameters once the drive
+    /// answers). False without an RS485 IP or Modbus registry.
     /// </summary>
     private bool StartAxis(string axisName)
     {
@@ -107,8 +107,7 @@ public partial class MainViewModel
         var manager = new AxisManager(axisName, axisVm.Underlying, axisVm, modbusClient, modbusLock, _proSimManager, _appLogger, encoder, _settingsService);
         _axisManagers[axisName] = manager;
 
-        manager.ApplyCenteringSpeed(); // the configured speed, or 0 for Pitch / Rudder without hydraulic power
-        manager.SendMotorResponse(AxisSettings.ConvertMotorResponseToActual(settings.MotorResponse));
+        // The AxisManager sends the drive parameters (Pn051, Pn192) once the drive answers: not connected yet here.
         return true;
     }
 

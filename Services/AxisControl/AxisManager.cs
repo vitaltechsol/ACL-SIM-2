@@ -91,6 +91,7 @@ public partial class AxisManager : IDisposable
             _axisEncoder = axisEncoder;
             _axisEncoder.ReadHandler = OnEncoderRead;
             _axisEncoder.ValueUpdated += OnEncoderValueUpdated;
+            _axisEncoder.ErrorOccurred += OnEncoderError;
 
             // Every axis with a drive: trims (Roll, Rudder) and hydraulic power changes (all) are traced.
             var settings = axis.Settings;
@@ -159,8 +160,45 @@ public partial class AxisManager : IDisposable
     /// </summary>
     private void OnEncoderValueUpdated(int value)
     {
+        // The drive answers: send the drive parameters if it has not got them yet (not on the encoder thread's time).
+        if (_driveParametersPending)
+        {
+            _driveParametersPending = false;
+            _ = Task.Run(SendDriveParameters);
+        }
+
         try { _observer?.EncoderReading(value, AppliedTorqueDisplay); }
         catch { /* the UI must never stop the encoder */ }
+    }
+
+    // Pn051 and Pn192 are written when the drive first answers, and again after any connection failure, lost link or
+    // read error (the drive or the gateway may have restarted with its stored values). Writing them when the axis is
+    // created did nothing: the Modbus client connects only later, in the encoder's read loop.
+    private volatile bool _driveParametersPending = true;
+
+    private void OnEncoderError(string message) => _driveParametersPending = true;
+
+    /// <summary>
+    /// Writes the drive parameters this app sets: the centering speed (Pn051, <see cref="ApplyCenteringSpeed"/>: the
+    /// speed needed now, retried on its own) and Motor Response (Pn192). Pending again when Pn192 did not reach the drive.
+    /// </summary>
+    private void SendDriveParameters()
+    {
+        if (_isDisposed) return;
+        try
+        {
+            ApplyCenteringSpeed();
+            var gain = AxisSettings.ConvertMotorResponseToActual(_axis.Settings.MotorResponse);
+            if (SendMotorResponse(gain))
+                _logger?.Log($"[{_name}] Drive parameters sent: centering speed (Pn051), Motor Response (Pn192 = {gain})");
+            else
+                _driveParametersPending = true; // tried again at the next reading
+        }
+        catch (Exception ex)
+        {
+            _driveParametersPending = true;
+            _logger?.Log($"[{_name}] Sending drive parameters failed: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -241,11 +279,19 @@ public partial class AxisManager : IDisposable
     /// Sends Motor Response to the drive: register 192 = Pn192, the current loop proportional gain.
     /// </summary>
     /// <param name="gain">Pn192 value (see <see cref="AxisSettings.ConvertMotorResponseToActual"/>).</param>
-    public void SendMotorResponse(int gain)
+    /// <returns>False when the value did not reach the drive (write failed or drive disconnected).</returns>
+    public bool SendMotorResponse(int gain)
     {
-        if (_isDisposed || _torqueControl == null) return;
-        try { _torqueControl.SetMotorResponse(gain); }
-        catch (Exception ex) { _logger?.Log($"[{_name}] Could not write Motor Response (Pn192 = {gain}) to the drive: {ex.Message}"); }
+        if (_isDisposed || _torqueControl == null) return true; // no drive: nothing to write
+        try
+        {
+            return _torqueControl.SetMotorResponse(gain);
+        }
+        catch (Exception ex)
+        {
+            _logger?.Log($"[{_name}] Could not write Motor Response (Pn192 = {gain}) to the drive: {ex.Message}");
+            return false;
+        }
     }
 
     public void Dispose()
@@ -259,6 +305,7 @@ public partial class AxisManager : IDisposable
             {
                 _axisEncoder.ReadHandler = null;
                 _axisEncoder.ValueUpdated -= OnEncoderValueUpdated;
+                _axisEncoder.ErrorOccurred -= OnEncoderError;
             }
         }
         catch { }

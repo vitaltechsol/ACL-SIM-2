@@ -239,16 +239,19 @@ public class AxisTorqueControl : IDisposable
     }
 
     /// <summary>
-    /// Set Motor Response (register 192 = Pn192, current loop proportional gain) for the configured driver.
+    /// Set Motor Response (register 192 = Pn192, current loop proportional gain) for the configured driver. False when
+    /// the drive is disconnected (the value did not reach it); true when written or when the control is disabled
+    /// (nothing to write). A failed write while connected throws.
     /// </summary>
-    public void SetMotorResponse(int gain)
+    public bool SetMotorResponse(int gain)
     {
-        if (!_enabled) return;
+        if (!_enabled) return true;
 
         lock (_modbusLock)
         {
-            if (!_registers.Connected) return;
+            if (!_registers.Connected) return false;
             _registers.WriteSingleRegister(_driverId, 192, gain);
+            return true;
         }
     }
 

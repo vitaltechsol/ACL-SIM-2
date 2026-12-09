@@ -254,6 +254,24 @@ public class AxisTorqueControlTests
         Assert.Equal(0, bus.Writes);
     }
 
+    // ---- Motor Response (Pn192): the caller sends it again when it did not reach the drive ----
+
+    [Fact]
+    public void SetMotorResponse_Connected_WritesRegister192_AndReportsSuccess()
+    {
+        var (t, bus, _) = MakeFake();
+        Assert.True(t.SetMotorResponse(120));
+        Assert.Equal(120, bus.Regs[192]);
+    }
+
+    [Fact]
+    public void SetMotorResponse_Disconnected_ReportsNotWritten()
+    {
+        var (t, bus, _) = MakeFake(b => b.Connected = false);
+        Assert.False(t.SetMotorResponse(120));
+        Assert.Equal(0, bus.Writes);
+    }
+
     [Fact]
     public void Dispose_Twice_DoesNotThrow()
     {
