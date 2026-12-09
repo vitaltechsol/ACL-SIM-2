@@ -3,13 +3,17 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.AxisControl;
-using ACL_SIM_2.Services.Hardware;
 using ACL_SIM_2.Services.Infrastructure;
 using ACL_SIM_2.Services.Simulator;
 
 namespace ACL_SIM_2.ViewModels;
 
-public class AxisSetupViewModel : INotifyPropertyChanged
+/// <summary>
+/// The axis setup window. Partial class: this file (shared state, constructor, positions shown, load / save, toast,
+/// cleanup when the window closes), <c>.Settings</c> (the setting sliders), <c>.Calibration</c> (calibration steps,
+/// <see cref="AxisCalibration"/>, and the centering after Done), <c>.TestModes</c> (position and hydraulics tests).
+/// </summary>
+public partial class AxisSetupViewModel : ViewModelBase
 {
     private readonly AxisViewModel _axisVm;
     private readonly AxisManager? _axisManager;
@@ -17,23 +21,11 @@ public class AxisSetupViewModel : INotifyPropertyChanged
     private readonly IAppLogger? _logger;
     private readonly IAircraftManager? _proSimManager;
     private readonly Func<double> _getProSimValue;
-    private double _calibrationDisplayOffset;
-    private double _testStartEncoder;
-    private bool _isPositionTestEnabled;
-    private bool _isHydraulicTestEnabled;
-    private bool _isFullLeftSet;
-    private bool _isFullRightSet;
-    private bool _isCalibrationMode;
-    private double _targetPosition = 0.0;
     private string _originalRS485Ip;
     private int _originalDriverId;
-    private CancellationTokenSource? _verificationCts;
-    private CancellationTokenSource? _trackingTestCts;
     private string _toastMessage = string.Empty;
     private bool _showToast;
     private CancellationTokenSource? _toastCts;
-    private bool _calibrationPerformed;
-    private bool _isCenterSet;
     private AxisSettings _savedSettingsSnapshot = new AxisSettings();
     private DispatcherTimer? _proSimTimer;
     private EventHandler? _proSimTimerTickHandler;
@@ -48,9 +40,10 @@ public class AxisSetupViewModel : INotifyPropertyChanged
         _axisManager = axisManager;
         _proSimManager = proSimManager;
         _getProSimValue = getProSimValue ?? (() => 512.0);
+        _calibration = new AxisCalibration(_axisVm.Underlying);
         AxisName = _axisVm.Name;
 
-        // Start a timer to refresh the ProSimPosition display periodically
+        // Refresh the ProSim position display periodically
         try
         {
             _proSimTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
@@ -68,11 +61,11 @@ public class AxisSetupViewModel : INotifyPropertyChanged
         }
 
         // Store original connection settings to detect changes
-        _originalRS485Ip = _axisVm.Underlying.Settings.RS485Ip;
-        _originalDriverId = _axisVm.Underlying.Settings.DriverId;
+        _originalRS485Ip = Settings.RS485Ip;
+        _originalDriverId = Settings.DriverId;
 
-        // Subscribe to AxisViewModel PropertyChanged to update encoder position in real-time
-        _axisVmPropertyChangedHandler = new PropertyChangedEventHandler((s, e) =>
+        // Follow the axis: encoder position, turn damping, centering overlay
+        _axisVmPropertyChangedHandler = (s, e) =>
         {
             if (e.PropertyName == nameof(AxisViewModel.EncoderPosition))
             {
@@ -87,37 +80,32 @@ public class AxisSetupViewModel : INotifyPropertyChanged
             {
                 OnPropertyChanged(nameof(IsCentering));
             }
-        });
+        };
         _axisVm.PropertyChanged += _axisVmPropertyChangedHandler;
 
-        // ProSim mapped position property (bindable) is implemented below
-
-        // Initialize values from underlying settings
         LoadSettings();
 
         SetCenterCommand = new RelayCommand(_ => SetCenter());
-        SetFullRightCommand = new RelayCommand(_ => SetFullRight(), _ => _isFullLeftSet);
-        SetFullLeftCommand = new RelayCommand(_ => SetFullLeft(), _ => _isCenterSet);
-        ToggleReversedCommand = new RelayCommand(_ => ToggleReversed());
+        SetFullRightCommand = new RelayCommand(_ => SetFullRight(), _ => IsFullLeftSet);
+        SetFullLeftCommand = new RelayCommand(_ => SetFullLeft(), _ => IsCenterSet);
+        ToggleReversedCommand = new RelayCommand(_ => Reversed = !Reversed);
         SaveCommand = new RelayCommand(_ => Save());
-        TogglePositionTestCommand = new RelayCommand(_ => TogglePositionTest());
-        ToggleHydraulicTestCommand = new RelayCommand(_ => ToggleHydraulicTest());
+        TogglePositionTestCommand = new RelayCommand(_ => IsPositionTestEnabled = !IsPositionTestEnabled);
+        ToggleHydraulicTestCommand = new RelayCommand(_ => IsHydraulicTestEnabled = !IsHydraulicTestEnabled);
         ToggleCalibrateCommand = new RelayCommand(_ => ToggleCalibrate());
-        CloseCommand = new RelayCommand(o => CloseAction?.Invoke());
+        CloseCommand = new RelayCommand(_ => CloseAction?.Invoke());
     }
 
     public string AxisName { get; }
 
+    /// <summary>ProSim's value for this axis as -100..+100 % (0..1024, 512 = center).</summary>
     public double ProSimPosition
     {
         get
         {
             try
             {
-                var raw = _getProSimValue();
-                // Map 0..1024 to -100..100 where 0 -> -100, 512 -> 0, 1024 -> 100
-                var mapped = (raw - 512.0) / 512.0 * 100.0;
-                return mapped;
+                return (_getProSimValue() - 512.0) / 512.0 * 100.0;
             }
             catch
             {
@@ -126,462 +114,25 @@ public class AxisSetupViewModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Control position (raw encoder); while calibrating, relative to the center set this session.</summary>
     public double EncoderPosition => IsCalibrationMode
-        ? _axisVm.EncoderPosition + _calibrationDisplayOffset
+        ? _calibration.DisplayPosition(_axisVm.EncoderPosition)
         : _axisVm.EncoderPosition;
 
     public AxisSettings Settings => _axisVm.Underlying.Settings;
 
-    // Bindable proxies to common settings (UI sliders expect 0..100 ranges)
-    public double MinTorquePercent
-    {
-        get => Settings.MinTorquePercent;
-        set
-        {
-            if (Settings.MinTorquePercent == value) return;
-            Settings.MinTorquePercent = value;
-            OnPropertyChanged(nameof(MinTorquePercent));
-            OnPropertyChanged(nameof(TrimTorquePercent)); // the default follows Min Torque
-            PreviewTorque();
-        }
-    }
-
-    public double MaxTorquePercent
-    {
-        get => Settings.MaxTorquePercent;
-        set
-        {
-            if (Settings.MaxTorquePercent == value) return;
-            Settings.MaxTorquePercent = value;
-            OnPropertyChanged(nameof(MaxTorquePercent));
-            OnPropertyChanged(nameof(TrimTorquePercent)); // the default is capped at Max Torque
-            PreviewTorque();
-        }
-    }
-
-    /// <summary>
-    /// Trim Torque (Roll, Rudder). Until it is set, shows (and follows) the default: 4x Min Torque, capped at Max Torque.
-    /// </summary>
-    public double TrimTorquePercent
-    {
-        get => Settings.EffectiveTrimTorquePercent;
-        set
-        {
-            if (Math.Abs(Settings.EffectiveTrimTorquePercent - value) < 1e-9) return; // also keeps "not set" when the slider echoes the default
-            Settings.TrimTorquePercent = value;
-            OnPropertyChanged(nameof(TrimTorquePercent));
-            PreviewTorque();
-        }
-    }
-
-    public double MovingTorquePercentage
-    {
-        get => Settings.MovingTorquePercentage;
-        set
-        {
-            if (Settings.MovingTorquePercentage == value) return;
-            Settings.MovingTorquePercentage = value;
-            OnPropertyChanged(nameof(MovingTorquePercentage));
-            ApplyMotionTuningPreview();
-        }
-    }
-
-    public int MotorSpeedRpm
-    {
-        get => Settings.MotorSpeedRpm;
-        set
-        {
-            var clamped = Math.Max(1, Math.Min(50, value));
-            if (Settings.MotorSpeedRpm == clamped) return;
-
-            Settings.MotorSpeedRpm = clamped;
-            OnPropertyChanged(nameof(MotorSpeedRpm));
-            ApplyMotionTuningPreview();
-        }
-    }
-
-    public double MotionSmoothingPercent
-    {
-        get => (1.0 - Settings.TargetFilterAlpha) * 100.0;
-        set
-        {
-            var clamped = Math.Max(0.0, Math.Min(100.0, value));
-            var alpha = 1.0 - (clamped / 100.0);
-            if (Math.Abs(Settings.TargetFilterAlpha - alpha) < 0.0001) return;
-
-            Settings.TargetFilterAlpha = alpha;
-            OnPropertyChanged(nameof(MotionSmoothingPercent));
-            ApplyMotionTuningPreview();
-        }
-    }
-
-    public int MinMotorCommandIntervalMs
-    {
-        get => Settings.MinMotorCommandIntervalMs;
-        set
-        {
-            var clamped = Math.Max(0, Math.Min(1000, value));
-            if (Settings.MinMotorCommandIntervalMs == clamped) return;
-
-            Settings.MinMotorCommandIntervalMs = clamped;
-            OnPropertyChanged(nameof(MinMotorCommandIntervalMs));
-            ApplyMotionTuningPreview();
-        }
-    }
-
-    public int MotorAccelParam1Ms
-    {
-        get => Settings.MotorAccelParam1Ms;
-        set
-        {
-            var max = 3000;
-            var clamped = Math.Max(50, Math.Min(max, value));
-            if (Settings.MotorAccelParam1Ms == clamped) return;
-
-            Settings.MotorAccelParam1Ms = clamped;
-            OnPropertyChanged(nameof(MotorAccelParam1Ms));
-            ApplyMotionTuningPreview();
-        }
-    }
-
-    public int MotorAccelParam2Ms
-    {
-        get => Settings.MotorAccelParam2Ms;
-        set
-        {
-            var clamped = Math.Max(0, Math.Min(1500, value));
-            if (Settings.MotorAccelParam2Ms == clamped) return;
-
-            Settings.MotorAccelParam2Ms = clamped;
-            OnPropertyChanged(nameof(MotorAccelParam2Ms));
-            ApplyMotionTuningPreview();
-        }
-    }
-
-    public double SelfCenteringSpeed
-    {
-        get => Settings.SelfCenteringSpeed;
-        set
-        {
-            if (Settings.SelfCenteringSpeed == value) return;
-            Settings.SelfCenteringSpeed = value;
-            OnPropertyChanged(nameof(SelfCenteringSpeed));
-
-            _axisManager?.ApplyCenteringSpeed(); // stays 0 while Pitch / Rudder have no hydraulic power
-        }
-    }
-
-    public double MotorResponse
-    {
-        get => Settings.MotorResponse;
-        set
-        {
-            if (Settings.MotorResponse == value) return;
-            Settings.MotorResponse = value;
-            OnPropertyChanged(nameof(MotorResponse));
-
-            _axisManager?.SendMotorResponse(AxisSettings.ConvertMotorResponseToActual(value));
-        }
-    }
-
-    public double HydraulicOffTorquePercent
-    {
-        get => Settings.HydraulicOffTorquePercent;
-        set
-        {
-            if (Settings.HydraulicOffTorquePercent == value) return;
-            Settings.HydraulicOffTorquePercent = value;
-            OnPropertyChanged(nameof(HydraulicOffTorquePercent));
-        }
-    }
-
-    /// <summary>Turn Damping (Tiller): applied on the next encoder reading, like the torque settings.</summary>
-    public double TurnDampingPercent
-    {
-        get => Settings.TurnDampingPercent;
-        set
-        {
-            var clamped = Math.Clamp(value, 0.0, 100.0);
-            if (Settings.TurnDampingPercent == clamped) return;
-            Settings.TurnDampingPercent = clamped;
-            OnPropertyChanged(nameof(TurnDampingPercent));
-            OnPropertyChanged(nameof(TurnDampingNowPercent));
-        }
-    }
-
-    /// <summary>Turn damping torque (display %) being added right now (before the hydraulic level), refreshed with the encoder.</summary>
-    public double TurnDampingNowPercent => _axisVm.Underlying.TurnDampingDisplayPercent;
-
-    public double AutopilotOverridePercent
-    {
-        get => Settings.AutopilotOverridePercent;
-        set
-        {
-            if (Settings.AutopilotOverridePercent == value) return;
-            Settings.AutopilotOverridePercent = value;
-            OnPropertyChanged(nameof(AutopilotOverridePercent));
-        }
-    }
-
-    public double AirspeedAdditionalTorquePercent
-    {
-        get => Settings.AirspeedAdditionalTorquePercent;
-        set
-        {
-            var clamped = Math.Max(1.0, Math.Min(50.0, value));
-            if (Math.Abs(Settings.AirspeedAdditionalTorquePercent - clamped) < 0.0001) return;
-
-            Settings.AirspeedAdditionalTorquePercent = clamped;
-            OnPropertyChanged(nameof(AirspeedAdditionalTorquePercent));
-        }
-    }
-
-    // Communication / driver settings
-    public string RS485Ip
-    {
-        get => Settings.RS485Ip;
-        set
-        {
-            if (Settings.RS485Ip == value) return;
-            Settings.RS485Ip = value;
-            OnPropertyChanged(nameof(RS485Ip));
-            Save();
-        }
-    }
-
-    public int DriverId
-    {
-        get => Settings.DriverId;
-        set
-        {
-            if (Settings.DriverId == value) return;
-            Settings.DriverId = value;
-            OnPropertyChanged(nameof(DriverId));
-            Save();
-        }
-    }
-
-    public bool Reversed
-    {
-        get => Settings.ReversedMotor;
-        set
-        {
-            if (Settings.ReversedMotor == value) return;
-            Settings.ReversedMotor = value;
-            OnPropertyChanged(nameof(Reversed));
-        }
-    }
-
-    // Position test mode properties
-    public bool IsPositionTestEnabled
-    {
-        get => _isPositionTestEnabled;
-        set
-        {
-            if (_isPositionTestEnabled == value) return;
-            _isPositionTestEnabled = value;
-            OnPropertyChanged(nameof(IsPositionTestEnabled));
-
-            // Set MotorIsMoving flag to use fixed MovingTorqueDisplay during test mode
-            _axisVm.Underlying.MotorIsMoving = value;
-
-            _axisVm.Underlying.RecalculateTorqueTarget();
-            _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPosition));
-
-            if (value)
-            {
-                // Test mode ENABLED: suspend the ProSim AP loop so it cannot fight the test slider. This also
-                // restores the configured centering speed so the motor can move even if hydraulics are off.
-                if (_axisManager != null)
-                {
-                    _axisManager.SuspendForPositionTest();
-
-                    StartTrackingTestLoop();
-
-                    ShowToastNotification("↯ Position test active – motor connected");
-
-                    // If target position is not 0, start automatic verification
-                    if (Math.Abs(_targetPosition) > 0.01)
-                    {
-                        StartAutomaticVerification();
-                    }
-                }
-                else
-                {
-                    System.Diagnostics.Debug.WriteLine($"[{AxisName}] ERROR: AxisManager is null! Cannot test position control.");
-                    System.Diagnostics.Debug.WriteLine($"[{AxisName}] Make sure the axis is ENABLED and has a valid RS485 IP configured.");
-                    ShowToastNotification("⚠ Cannot test position control. Axis must be enabled with valid RS485 IP.");
-                }
-            }
-            else
-            {
-                // Test mode DISABLED: Stop tracking loop and movement
-                StopTrackingTestLoop();
-
-                if (_axisManager != null)
-                {
-                    _axisManager.Movement.Stop();
-                    // Also restores the hydraulics-correct centering speed now that test mode is done.
-                    _axisManager.ResumeAfterPositionTest();
-                }
-
-                // Cancel any ongoing verification
-                _verificationCts?.Cancel();
-
-                // Reset target to 0 for next time
-                TargetPosition = 0.0;
-            }
-        }
-    }
-
-    // Hydraulic test mode properties
-    public bool IsHydraulicTestEnabled
-    {
-        get => _isHydraulicTestEnabled;
-        set
-        {
-            if (_isHydraulicTestEnabled == value) return;
-            _isHydraulicTestEnabled = value;
-            OnPropertyChanged(nameof(IsHydraulicTestEnabled));
-
-            // The axis behaves as without hydraulic power while the test runs: the torque blends to Hydraulic Off
-            // Torque and Pitch / Rudder stop self-centering. Off again: back to what ProSim reports.
-            if (_axisManager != null)
-                _axisManager.SetHydraulicsTest(value);
-            else
-                _axisVm.Underlying.SetHydraulicPower(value ? 0.0 : 1.0, Environment.TickCount64, immediate: true); // no drive to protect
-
-            // Recalculate torque to apply the new hydraulics state
-            _axisVm.Underlying.RecalculateTorqueTarget();
-
-            // Notify UI of hydraulics state change
-            _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.HydraulicsOn));
-        }
-    }
-
-    public double TargetPosition
-    {
-        get => _targetPosition;
-        set
-        {
-            if (Math.Abs(_targetPosition - value) < 0.01) return;
-            _targetPosition = value;
-            OnPropertyChanged(nameof(TargetPosition));
-
-            // Target will be picked up by the tracking loop on next iteration
-            // No need to manually call anything here - the loop handles it
-
-            // If moving to non-zero position and test is enabled, start automatic verification
-            if (IsPositionTestEnabled && Math.Abs(_targetPosition) > 0.01)
-            {
-                StartAutomaticVerification();
-            }
-        }
-    }
-
-    public bool IsCalibrationMode
-    {
-        get => _isCalibrationMode;
-        set
-        {
-            if (_isCalibrationMode == value) return;
-            _isCalibrationMode = value;
-            OnPropertyChanged(nameof(IsCalibrationMode));
-            OnPropertyChanged(nameof(ShowSetCenterButton));
-            OnPropertyChanged(nameof(ShowSetFullLeftButton));
-            OnPropertyChanged(nameof(ShowSetFullRightButton));
-            OnPropertyChanged(nameof(ShowDoneLabel));
-            OnPropertyChanged(nameof(ProSimPositionIsGood));
-
-            // Set CalibrationMode flag on the underlying Axis to set torque to 0
-            _axisVm.Underlying.CalibrationMode = value;
-
-            // Hydraulic changes are ignored during calibration: catch up with ProSim when it ends.
-            if (!value) _axisManager?.RefreshHydraulics();
-
-            // Recalculate torque to apply the new calibration mode state (torque = 0 when active)
-            _axisVm.Underlying.RecalculateTorqueTarget();
-
-            // Force AxisManager to send updated torque to motor immediately.
-            // Without this, UpdateTorqueAsync only fires on encoder changes, but the
-            // motor may be holding position (torque != 0) preventing encoder movement.
-            _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPosition));
-        }
-    }
+    public bool IsCentering => _axisVm.IsCentering;
 
     public string ToastMessage
     {
         get => _toastMessage;
-        set
-        {
-            if (_toastMessage == value) return;
-            _toastMessage = value;
-            OnPropertyChanged(nameof(ToastMessage));
-        }
+        set => SetProperty(ref _toastMessage, value);
     }
 
     public bool ShowToast
     {
         get => _showToast;
-        set
-        {
-            if (_showToast == value) return;
-            _showToast = value;
-            OnPropertyChanged(nameof(ShowToast));
-        }
-    }
-
-    public bool IsCentering => _axisVm.IsCentering;
-
-    public bool IsCenterSet
-    {
-        get => _isCenterSet;
-        private set
-        {
-            if (_isCenterSet == value) return;
-            _isCenterSet = value;
-            OnPropertyChanged(nameof(IsCenterSet));
-            OnPropertyChanged(nameof(ShowSetCenterButton));
-            OnPropertyChanged(nameof(ShowSetFullLeftButton));
-            OnPropertyChanged(nameof(ShowSetFullRightButton));
-            OnPropertyChanged(nameof(ShowDoneLabel));
-            OnPropertyChanged(nameof(ProSimPositionIsGood));
-            CommandManager.InvalidateRequerySuggested();
-        }
-    }
-
-    public bool IsFullLeftSet
-    {
-        get => _isFullLeftSet;
-        private set
-        {
-            if (_isFullLeftSet == value) return;
-            _isFullLeftSet = value;
-            OnPropertyChanged(nameof(IsFullLeftSet));
-            OnPropertyChanged(nameof(ShowSetCenterButton));
-            OnPropertyChanged(nameof(ShowSetFullLeftButton));
-            OnPropertyChanged(nameof(ShowSetFullRightButton));
-            OnPropertyChanged(nameof(ShowDoneLabel));
-            OnPropertyChanged(nameof(ProSimPositionIsGood));
-            CommandManager.InvalidateRequerySuggested();
-        }
-    }
-
-    public bool ShowSetCenterButton => IsCalibrationMode && !IsCenterSet;
-    public bool ShowSetFullLeftButton => IsCalibrationMode && IsCenterSet && !IsFullLeftSet;
-    public bool ShowSetFullRightButton => IsCalibrationMode && IsCenterSet && IsFullLeftSet && !_isFullRightSet;
-    public bool ShowDoneLabel => IsCalibrationMode && _isFullRightSet;
-
-    public bool ProSimPositionIsGood
-    {
-        get
-        {
-            if (!IsCalibrationMode) return true;
-            var pos = ProSimPosition;
-            if (!IsCenterSet) return Math.Abs(pos) <= 0.8;
-            if (!IsFullLeftSet) return Math.Abs(pos + 100.0) <= 2.0;
-            return Math.Abs(pos - 100.0) <= 2.0;
-        }
+        set => SetProperty(ref _showToast, value);
     }
 
     public ICommand SetCenterCommand { get; }
@@ -599,11 +150,31 @@ public class AxisSetupViewModel : INotifyPropertyChanged
 
     public event Action<string, string, bool>? OnSettingsSaved; // axis name, RS485 IP, connectionSettingsChanged
 
-    public event PropertyChangedEventHandler? PropertyChanged;
+    /// <summary>
+    /// The window closed: ends the position and hydraulics tests and calibration mode, puts back the settings not
+    /// saved (<see cref="RestoreSavedSettingsSnapshot"/>) and stops following the axis. A centering started by
+    /// calibration Done keeps running.
+    /// </summary>
+    public void Cleanup()
+    {
+        try
+        {
+            if (IsPositionTestEnabled) IsPositionTestEnabled = false;
+            if (IsHydraulicTestEnabled) IsHydraulicTestEnabled = false;
+            if (IsCalibrationMode) IsCalibrationMode = false;
+        }
+        catch (Exception ex)
+        {
+            _logger?.Log($"[{AxisName}] Ending the setup window's tests failed: {ex.Message}");
+        }
+        finally
+        {
+            RestoreSavedSettingsSnapshot();
+            StopFollowingAxis();
+        }
+    }
 
-    protected void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-
-    public void DisposeTimerIfNeeded()
+    private void StopFollowingAxis()
     {
         try
         {
@@ -615,7 +186,7 @@ public class AxisSetupViewModel : INotifyPropertyChanged
                 _proSimTimerTickHandler = null;
             }
 
-            if (_axisVm != null && _axisVmPropertyChangedHandler != null)
+            if (_axisVmPropertyChangedHandler != null)
             {
                 _axisVm.PropertyChanged -= _axisVmPropertyChangedHandler;
                 _axisVmPropertyChangedHandler = null;
@@ -697,238 +268,16 @@ public class AxisSetupViewModel : INotifyPropertyChanged
         // Notify that settings have changed
         OnSettingsSaved?.Invoke(AxisName, Settings.RS485Ip, connectionSettingsChanged);
 
-        // Notify AxisViewModel to recalculate EncoderPercentage in case calibration settings changed
-        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPercentage));
-        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderNormalized));
+        // Calibration settings may have changed
+        NotifyAxisPositionChanged();
 
         ShowToastNotification("✓ Settings saved successfully");
     }
 
-    private void SetCenter()
-    {
-        var rawEncoder = _axisVm.EncoderPosition;
-
-        // Temporary display offset so encoder reads 0 at center during calibration
-        _calibrationDisplayOffset = -rawEncoder;
-
-        // CenterPosition is always 0 (raw encoder at center is not persisted)
-        Settings.CenterPosition = 0;
-
-        // Set offset to current raw encoder so all position calculations
-        // (EncoderPercentage, torque, PercentToEncoderPosition) remain correct.
-        _axisVm.Underlying.EncoderCenterOffset = rawEncoder;
-
-        IsCenterSet = true;
-        IsFullLeftSet = false;
-        _isFullRightSet = false;
-        OnPropertyChanged(nameof(ShowDoneLabel));
-
-        OnPropertyChanged(nameof(EncoderPosition));
-        OnPropertyChanged(nameof(Settings));
-
-        // Notify AxisViewModel to recalculate EncoderPercentage
-        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPercentage));
-        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderNormalized));
-
-        ShowToastNotification($"✓ Center set encoder centered position)");
-    }
-
-    private void SetFullRight()
-    {
-        // Store relative distance from center (positive value)
-        var relativePosition = _axisVm.EncoderPosition + _calibrationDisplayOffset;
-        Settings.FullRightPosition = relativePosition;
-        _isFullRightSet = true;
-        OnPropertyChanged(nameof(Settings));
-        OnPropertyChanged(nameof(ShowSetFullRightButton));
-        OnPropertyChanged(nameof(ShowDoneLabel));
-        CommandManager.InvalidateRequerySuggested();
-
-        // Notify AxisViewModel to recalculate EncoderPercentage
-        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPercentage));
-        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderNormalized));
-
-        ShowToastNotification($"✓ Full right position saved: {relativePosition:F2}");
-    }
-
-    private void SetFullLeft()
-    {
-        // Store relative distance from center (negative value)
-        var relativePosition = _axisVm.EncoderPosition + _calibrationDisplayOffset;
-        Settings.FullLeftPosition = relativePosition;
-        IsFullLeftSet = true;
-        _isFullRightSet = false;
-        OnPropertyChanged(nameof(Settings));
-        OnPropertyChanged(nameof(ShowDoneLabel));
-
-        // Notify AxisViewModel to recalculate EncoderPercentage
-        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPercentage));
-        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderNormalized));
-
-        ShowToastNotification($"✓ Full left position saved: {relativePosition:F2}");
-    }
-
-    private void ToggleReversed()
-    {
-        Settings.ReversedMotor = !Settings.ReversedMotor;
-        OnPropertyChanged(nameof(Reversed));
-    }
-
-    private void ToggleCalibrate()
-    {
-        if (IsCalibrationMode)
-        {
-            // Exiting calibration mode (Done): only mark reversed when both endpoints were
-            // captured this session and full left is physically greater than full right.
-            if (_isFullRightSet && Settings.FullLeftPosition > Settings.FullRightPosition)
-            {
-                Settings.FullLeftPosition *= -1;
-                Settings.FullRightPosition *= -1;
-                Reversed = true;
-                OnPropertyChanged(nameof(Reversed));
-                OnPropertyChanged(nameof(Settings));
-            }
-
-            // Restore EncoderCenterOffset to the raw encoder value at calibration center
-            // so GoToPosition(0) targets the correct physical position.
-            // _calibrationDisplayOffset was set to -rawEncoder in SetCenter().
-            _axisVm.Underlying.EncoderCenterOffset = -_calibrationDisplayOffset;
-
-            // Clear temporary calibration display offset
-            _calibrationDisplayOffset = 0;
-
-            // Exit calibration mode (restores torque via the setter)
-            IsCalibrationMode = false;
-
-            _calibrationPerformed = true;
-
-            // Auto-save calibration results so the snapshot is up to date
-            // and CleanupAndCenterAsync won't restore stale values on close.
-            try
-            {
-                _settingsService.SaveAxisSettings(AxisName, Settings);
-            }
-            catch (Exception ex)
-            {
-                // Calibration stays applied in memory; Save can be retried.
-                _logger?.Log($"[{AxisName}] Calibration could not be saved: {ex.Message}");
-            }
-            _savedSettingsSnapshot = Settings.Clone();
-
-            // Center the axis via AxisManager so EncoderCenterOffset is set from the actual encoder
-            if (_axisManager != null)
-            {
-                ShowToastNotification("↻ Centering axis…");
-                _ = CenterAxisViaManagerAsync();
-            }
-            else
-            {
-                ShowToastNotification("⚠ Cannot center – axis not connected");
-            }
-        }
-        else
-        {
-            // Entering calibration mode: reset display offset and all calibration step flags
-            _calibrationDisplayOffset = 0;
-            IsCenterSet = false;
-            IsFullLeftSet = false;
-            _isFullRightSet = false;
-            IsCalibrationMode = true;
-        }
-    }
-
     /// <summary>
-    /// Delegates centering to AxisManager.CenterToProSimPositionAsync and shows toast notifications.
-    /// Handles AutopilotOn/Off around the centering call.
+    /// Puts back the settings as last saved (or loaded): what was changed in the window and not saved is dropped
+    /// when it closes.
     /// </summary>
-    private async Task CenterAxisViaManagerAsync()
-    {
-        var simWasAlreadyPaused = false;
-        try
-        {
-            TryDisengageMcpAutopilot();
-
-            // Capture whether the sim was already paused before we touch it
-            simWasAlreadyPaused = _proSimManager?.Pause ?? false;
-
-            // Show centering overlay and enable movement torque (PrepareCentering first: it starts the torque
-            // ramp, so Moving Torque is never applied in one step)
-            _axisManager?.PrepareCentering();
-            _axisVm.Underlying.MotorIsMoving = true;
-            _axisVm.IsCentering = true;
-            _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.MotorIsMoving));
-            OnPropertyChanged(nameof(IsCentering));
-
-            // Pause the sim only if it wasn't already paused
-            if (!simWasAlreadyPaused)
-            {
-                try { _proSimManager?.PauseSim(); }
-                catch (Exception ex) { _logger?.Log($"[{AxisName}] Failed to pause sim: {ex.Message}"); }
-            }
-
-            // Enable AutopilotOn so AxisManager sends movement torque to the motor
-            _axisVm.Underlying.AutopilotOn = true;
-            _axisVm.Underlying.RecalculateTorqueTarget();
-            _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPosition));
-
-            await _axisManager!.CenterToProSimPositionAsync(
-                getProSimValue: _getProSimValue,
-                log: message => _logger?.Log($"[{AxisName}] {message}")
-            );
-
-            ShowToastNotification("✓ Calibration complete – axis centered");
-        }
-        catch (Exception ex)
-        {
-            _logger?.Log($"[{AxisName}] Post-calibration centering failed: {ex.Message}");
-            ShowToastNotification($"⚠ Centering failed: {ex.Message}");
-        }
-        finally
-        {
-            _axisVm.Underlying.AutopilotOn = false;
-            _axisVm.Underlying.RecalculateTorqueTarget();
-            _axisVm.Underlying.MotorIsMoving = false;
-            _axisVm.IsCentering = false;
-            _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.MotorIsMoving));
-            _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPosition));
-            OnPropertyChanged(nameof(IsCentering));
-
-            // Only unpause if we were the ones who paused it
-            if (!simWasAlreadyPaused)
-            {
-                try { _proSimManager?.UnpauseSim(); }
-                catch (Exception ex) { _logger?.Log($"[{AxisName}] Failed to unpause sim: {ex.Message}"); }
-            }
-
-            // Clear flag so closing the window doesn't trigger a second centering pass
-            _calibrationPerformed = false;
-        }
-    }
-
-    private void PreviewTorque()
-    {
-        // Recalculate torque for current encoder and updated settings for preview
-        _axisVm.Underlying.RecalculateTorqueTarget();
-        OnPropertyChanged(nameof(EncoderPosition));
-    }
-
-    private void ApplyMotionTuningPreview()
-    {
-        _axisManager?.ApplyMotionTuningPreview();
-    }
-
-    private void TryDisengageMcpAutopilot()
-    {
-        try
-        {
-            _proSimManager?.DisengageAP();
-        }
-        catch (Exception ex)
-        {
-            _logger?.Log($"[{AxisName}] Failed to disengage MCP AP before centering: {ex.Message}");
-        }
-    }
-
     private void RestoreSavedSettingsSnapshot()
     {
         // The centering gain is learned (and saved to disk) by Center Controls, not edited in this window:
@@ -944,139 +293,17 @@ public class AxisSetupViewModel : INotifyPropertyChanged
         OnPropertyChanged(string.Empty);
 
         _axisVm.Underlying.RecalculateTorqueTarget();
-        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPercentage));
-        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderNormalized));
+        NotifyAxisPositionChanged();
         _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPosition));
 
         ApplyMotionTuningPreview();
     }
 
-    private async void StartAutomaticVerification()
+    /// <summary>The axis's calibrated position (percent, normalized) changed: the main window shows it.</summary>
+    private void NotifyAxisPositionChanged()
     {
-        // Cancel any existing verification
-        _verificationCts?.Cancel();
-        _verificationCts = new CancellationTokenSource();
-        var token = _verificationCts.Token;
-
-        // Record starting encoder position
-        _testStartEncoder = _axisVm.EncoderPosition;
-
-        try
-        {
-            // Wait 3 seconds for motor to respond
-            await Task.Delay(3000, token);
-
-            // Only verify if still in test mode and not cancelled
-            if (IsPositionTestEnabled && !token.IsCancellationRequested)
-            {
-                VerifyMovementTest();
-            }
-        }
-        catch (TaskCanceledException)
-        {
-            // Verification was cancelled, this is expected when slider moves
-        }
-        catch (Exception ex)
-        {
-            // async void: an exception here would crash the app.
-            _logger?.Log($"[{AxisName}] Position test verification failed: {ex.Message}");
-        }
-    }
-
-    private void VerifyMovementTest()
-    {
-        var delta = Math.Abs(_axisVm.EncoderPosition - _testStartEncoder);
-
-        if (delta < 1e-3)
-        {
-            ShowToastNotification("⚠ Encoder did not change. The moving torque may be too low.");
-        }
-    }
-
-    /// <summary>
-    /// Starts a tracking loop that moves the motor toward <see cref="TargetPosition"/>.
-    /// When the target changes, the previous servo command is cancelled and the RPM
-    /// ramp restarts from 1 RPM. The loop calls <see cref="AxisMovement.MoveToward"/>
-    /// every 100 ms to update pulses and RPM.
-    /// </summary>
-    private void StartTrackingTestLoop()
-    {
-        StopTrackingTestLoop();
-        _trackingTestCts = new CancellationTokenSource();
-        var token = _trackingTestCts.Token;
-
-        System.Diagnostics.Debug.WriteLine($"[{AxisName}] Starting tracking test loop");
-
-        Task.Run(async () =>
-        {
-            const int TRACKING_INTERVAL_MS = 100;
-
-            try
-            {
-                var lastTarget = double.NaN;
-                var arrived = true;
-                var lastMotorCommandTick = 0L;
-
-                while (!token.IsCancellationRequested && _axisManager != null)
-                {
-                    var target = _targetPosition;
-
-                    // When the target changes, cancel the current move and restart the ramp
-                    if (double.IsNaN(lastTarget) || Math.Abs(target - lastTarget) > 0.01)
-                    {
-                        if (arrived)
-                            _axisManager.Movement.BeginMove();
-                        else
-                            _axisManager.Movement.RefreshMoveTimeout();
-                        lastTarget = target;
-                        arrived = false;
-
-                        System.Diagnostics.Debug.WriteLine($"[{AxisName}] New target: {target:F2}%");
-                    }
-
-                    if (!arrived)
-                    {
-                        var now = Environment.TickCount64;
-                        var minIntervalMs = Settings.MinMotorCommandIntervalMs;
-                        if (now - lastMotorCommandTick >= minIntervalMs)
-                        {
-                            arrived = _axisManager.Movement.MoveToward(target);
-
-                            if (arrived)
-                            {
-                                _axisManager.Movement.Stop();
-                                System.Diagnostics.Debug.WriteLine($"[{AxisName}] Target {target:F2}% reached");
-                            }
-                            lastMotorCommandTick = now;
-                        }
-                    }
-
-                    await Task.Delay(TRACKING_INTERVAL_MS, token);
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                System.Diagnostics.Debug.WriteLine($"[{AxisName}] Tracking test loop cancelled");
-            }
-            catch (Exception ex)
-            {
-                _logger?.Log($"[{AxisName}] Tracking test loop error: {ex.Message}");
-            }
-        }, token);
-    }
-
-    /// <summary>
-    /// Stops the tracking test loop.
-    /// </summary>
-    private void StopTrackingTestLoop()
-    {
-        if (_trackingTestCts != null)
-        {
-            _trackingTestCts.Cancel();
-            _trackingTestCts.Dispose();
-            _trackingTestCts = null;
-            System.Diagnostics.Debug.WriteLine($"[{AxisName}] Tracking test loop stopped");
-        }
+        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPercentage));
+        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderNormalized));
     }
 
     private async void ShowToastNotification(string message)
@@ -1104,75 +331,6 @@ public class AxisSetupViewModel : INotifyPropertyChanged
         {
             // async void: an exception here would crash the app.
             _logger?.Log($"[{AxisName}] Toast failed: {ex.Message}");
-        }
-    }
-
-    private void TogglePositionTest()
-    {
-        IsPositionTestEnabled = !IsPositionTestEnabled;
-    }
-
-    private void ToggleHydraulicTest()
-    {
-        IsHydraulicTestEnabled = !IsHydraulicTestEnabled;
-    }
-
-    public async Task CleanupAndCenterAsync()
-    {
-        try
-        {
-            // Stop any active test functions
-            if (IsPositionTestEnabled)
-            {
-                IsPositionTestEnabled = false;
-            }
-
-            if (IsHydraulicTestEnabled)
-            {
-                IsHydraulicTestEnabled = false;
-            }
-
-            // Turn off calibration mode
-            if (IsCalibrationMode)
-            {
-                IsCalibrationMode = false;
-            }
-
-            // Only re-center if calibration was performed during this session
-            if (_calibrationPerformed && _axisManager != null)
-            {
-                try
-                {
-                    System.Diagnostics.Debug.WriteLine($"[{AxisName}] Centering axis after settings window close...");
-                    TryDisengageMcpAutopilot();
-
-                    // Enable AutopilotOn to use Movement Torque during centering
-                    _axisVm.Underlying.AutopilotOn = true;
-                    _axisVm.Underlying.RecalculateTorqueTarget();
-                    _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPosition));
-
-                    await _axisManager.CenterToProSimPositionAsync(
-                        getProSimValue: _getProSimValue,
-                        log: message => _logger?.Log($"[{AxisName}] {message}")
-                    );
-
-                    System.Diagnostics.Debug.WriteLine($"[{AxisName}] Centering complete");
-                }
-                catch (Exception ex)
-                {
-                    _logger?.Log($"[{AxisName}] Centering failed: {ex.Message}");
-                }
-                finally
-                {
-                    _axisVm.Underlying.AutopilotOn = false;
-                    _axisVm.Underlying.RecalculateTorqueTarget();
-                    _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPosition));
-                }
-            }
-        }
-        finally
-        {
-            RestoreSavedSettingsSnapshot();
         }
     }
 }

@@ -11,7 +11,7 @@ namespace ACL_SIM_2.Services.Hardware;
 /// Uses AxisSettings for all configuration (OutputIntervalMs, SpeedRateLimitPercent, InputIntervalMs, TargetFilterAlpha, DeadbandDegrees).
 /// Includes integrated AASD servo control via RS-485 Modbus.
 /// </summary>
-public class AxisMovement : IServoAxis
+public class AxisMovement : IServoAxis, ITrackingAxis
 {
     private readonly Axis _axis;
     private readonly ModbusClient? _modbusClient;

@@ -118,10 +118,8 @@ public partial class AxisManager
         _autopilotLoopTask = Task.Run(async () =>
         {
             Debug.WriteLine($"[{_name}] Autopilot tracking loop started");
-            var lastTarget = double.NaN;
+            var tracker = new TargetTracker(_axisMovement);
             var smoothedTarget = double.NaN;
-            var arrived = true;
-            var lastMotorCommandTick = 0L;
             while (!token.IsCancellationRequested)
             {
                 try
@@ -156,30 +154,8 @@ public partial class AxisManager
                     smoothedTarget = double.IsNaN(smoothedTarget)
                         ? raw
                         : alpha * raw + (1.0 - alpha) * smoothedTarget;
-                    var target = smoothedTarget;
 
-                    if (double.IsNaN(lastTarget) || Math.Abs(target - lastTarget) > 0.01)
-                    {
-                        if (arrived)
-                            _axisMovement.BeginMove();
-                        else
-                            _axisMovement.RefreshMoveTimeout();
-                        lastTarget = target;
-                        arrived = false;
-                    }
-
-                    if (!arrived)
-                    {
-                        var now = Environment.TickCount64;
-                        var minIntervalMs = _axis.Settings.MinMotorCommandIntervalMs;
-                        if (now - lastMotorCommandTick >= minIntervalMs)
-                        {
-                            arrived = _axisMovement.MoveToward(target);
-                            if (arrived)
-                                _axisMovement.Stop();
-                            lastMotorCommandTick = now;
-                        }
-                    }
+                    tracker.Step(smoothedTarget, _axis.Settings.MinMotorCommandIntervalMs);
 
                     CheckAutopilotManualOverride();
                     await Task.Delay(AUTOPILOT_LOOP_INTERVAL_MS, token);

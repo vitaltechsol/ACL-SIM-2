@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
 using ACL_SIM_2.Models;
@@ -6,7 +5,7 @@ using ACL_SIM_2.Services.Infrastructure;
 
 namespace ACL_SIM_2.ViewModels;
 
-public class GlobalSettingsViewModel : INotifyPropertyChanged
+public class GlobalSettingsViewModel : ViewModelBase
 {
     private readonly ISettingsService _settingsService;
 
@@ -27,34 +26,19 @@ public class GlobalSettingsViewModel : INotifyPropertyChanged
     public string ProsimIp
     {
         get => Settings.ProsimIp;
-        set
-        {
-            if (Settings.ProsimIp == value) return;
-            Settings.ProsimIp = value;
-            OnPropertyChanged(nameof(ProsimIp));
-        }
+        set => SetProperty(Settings.ProsimIp, value, v => Settings.ProsimIp = v);
     }
 
     public bool AutoConnectProsim
     {
         get => Settings.AutoConnectProsim;
-        set
-        {
-            if (Settings.AutoConnectProsim == value) return;
-            Settings.AutoConnectProsim = value;
-            OnPropertyChanged(nameof(AutoConnectProsim));
-        }
+        set => SetProperty(Settings.AutoConnectProsim, value, v => Settings.AutoConnectProsim = v);
     }
 
     public bool AutoCenterOnStartup
     {
         get => Settings.AutoCenterOnStartup;
-        set
-        {
-            if (Settings.AutoCenterOnStartup == value) return;
-            Settings.AutoCenterOnStartup = value;
-            OnPropertyChanged(nameof(AutoCenterOnStartup));
-        }
+        set => SetProperty(Settings.AutoCenterOnStartup, value, v => Settings.AutoCenterOnStartup = v);
     }
 
     public ICommand SaveCommand { get; }
@@ -75,7 +59,4 @@ public class GlobalSettingsViewModel : INotifyPropertyChanged
         }
         MessageBox.Show("Global settings saved.", "Save", MessageBoxButton.OK, MessageBoxImage.Information);
     }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-    protected void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }

@@ -19,10 +19,7 @@ public partial class AxisSetupWindow : Window
     {
         base.OnClosed(e);
 
-        // Clean up any active test functions and re-center the axis
-        _ = _viewModel.CleanupAndCenterAsync();
-
-        // Stop ProSim timer in viewmodel if running
-        _viewModel.DisposeTimerIfNeeded();
+        // End the tests and calibration mode, drop unsaved settings, stop following the axis
+        _viewModel.Cleanup();
     }
 }

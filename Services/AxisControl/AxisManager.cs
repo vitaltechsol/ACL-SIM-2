@@ -242,29 +242,6 @@ public partial class AxisManager : IDisposable
     }
 
     /// <summary>
-    /// Suspends the ProSim autopilot tracking loop for the duration of a position test.
-    /// Call ResumeAfterPositionTest when the test ends.
-    /// </summary>
-    public void SuspendForPositionTest()
-    {
-        _isPositionTestActive = true;
-        StopAutopilotTrackingLoop();
-        RequestSpeedLoopUpdate(); // PI for the test moves
-        ApplyCenteringSpeed();    // the motor must be able to move even without hydraulic power
-    }
-
-    /// <summary>
-    /// Lifts the position-test suspension so the autopilot loop can restart
-    /// normally on the next ProSim autopilot-on event.
-    /// </summary>
-    public void ResumeAfterPositionTest()
-    {
-        _isPositionTestActive = false;
-        RequestSpeedLoopUpdate();
-        ApplyCenteringSpeed();    // back to 0 if Pitch / Rudder have no hydraulic power
-    }
-
-    /// <summary>
     /// Gets the axis movement controller for direct access to advanced features.
     /// </summary>
     public AxisMovement Movement => _axisMovement;
@@ -312,6 +289,7 @@ public partial class AxisManager : IDisposable
 
         try { CancelReturnToCenter(); } catch { }
         try { StopAutopilotTrackingLoop(); } catch { }
+        try { CancelPositionTestLoop(); } catch { }
         try { _speedLoopCts?.Cancel(); } catch { }
 
 
