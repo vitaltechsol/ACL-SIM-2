@@ -36,6 +36,17 @@ namespace ACL_SIM_2.Models
         public double HydraulicOffTorquePercent { get; set; } = 80; // 0..100
         public double AutopilotOverridePercent { get; set; } = 5;  // 1..100 (only meaningful for pitch/roll)
 
+        /// <summary>
+        /// Friction (Tiller): this × <see cref="FrictionSettingScale"/> is the torque (display %) added while the control
+        /// moves at one side's travel (center to full) per second, in proportion to the speed — moving away from center,
+        /// and moving toward center faster than the self-centering speed. 0 = off. See <see cref="TorqueMath.FrictionDisplayPercent"/>.
+        /// </summary>
+        public double FrictionPercent { get; set; } = 0; // 0..100
+
+        /// <summary>Torque per side's travel per second for each 1 of <see cref="FrictionPercent"/>: on hardware the
+        /// right feel was at 90–100 of the unscaled setting; scaled, it sits near 60 with room above.</summary>
+        public const double FrictionSettingScale = 1.6;
+
         // Advanced motion tweak settings - used by Axis
         //
         //
@@ -166,6 +177,7 @@ namespace ACL_SIM_2.Models
             Dampening = other.Dampening;
             HydraulicOffTorquePercent = other.HydraulicOffTorquePercent;
             AutopilotOverridePercent = other.AutopilotOverridePercent;
+            FrictionPercent = other.FrictionPercent;
             OutputIntervalMs = other.OutputIntervalMs;
             SpeedRateLimitPercent = other.SpeedRateLimitPercent;
             InputIntervalMs = other.InputIntervalMs;
@@ -448,6 +460,88 @@ namespace ACL_SIM_2.Models
                 EncoderPosition - EncoderCenterOffset, Settings, EffectiveTrimAssist(Environment.TickCount64),
                 CalculateAirspeedAdditionalTorqueDisplayPercent(), IsStallTorqueActive(Environment.TickCount64));
 
+        // Control speed for friction: low-pass filtered from encoder readings (Stopwatch time: TickCount64's ~16 ms steps are
+        // too coarse for a speed). Written by the encoder thread, read by any thread.
+        private readonly object _velocityLock = new object();
+        private double _velocity;                       // encoder units per ms, filtered
+        private double _velocityEncoder = double.NaN;   // last reading
+        private double _velocityMs;                     // its time (StopwatchMs)
+
+        /// <summary>Time constant of the control speed filter (ms): smooths a 10 ms reading's 1-unit steps without lagging the hand.</summary>
+        public const double VelocityFilterMs = 30.0;
+
+        /// <summary>No reading for this long (ms): the speed counts as 0 (and the next reading starts over).</summary>
+        public const double VelocityStaleMs = 100.0;
+
+        /// <summary>Monotonic time in ms (Stopwatch) used for the control speed.</summary>
+        public static double StopwatchMs => System.Diagnostics.Stopwatch.GetTimestamp() * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
+        private double _friction; // friction applied (display %) at _velocityMs: rises with the speed at once, falls slowly
+
+        /// <summary>
+        /// Time constant (ms) the friction falls with when the control slows or stops. It rises at once. A slow push never
+        /// has a steady speed: a friction that followed every dip pumped the low center torque limit up and down, felt as
+        /// vibration. Held near its peak, it acts as a steady resistance.
+        /// </summary>
+        public const double FrictionReleaseMs = 300.0;
+
+        /// <summary>Time constant (ms) the friction falls with while the control returns toward center: there a held friction
+        /// would pull it toward center harder (see <see cref="TorqueMath.FrictionDisplayPercent"/>).</summary>
+        public const double FrictionReleaseTowardCenterMs = 40.0;
+
+        /// <summary>Speed toward center (share of a side's travel per second) above which the friction falls quickly; below,
+        /// the speed of a resting or held control is only reading noise.</summary>
+        public const double FrictionTowardCenterMinSpeed = 0.02;
+
+        /// <summary>Encoder thread: adds a reading at <paramref name="nowMs"/> (<see cref="StopwatchMs"/>) to the control speed
+        /// and updates the friction.</summary>
+        public void NoteEncoderReading(double encoderPosition, double nowMs)
+        {
+            lock (_velocityLock)
+            {
+                var dt = nowMs - _velocityMs;
+                if (double.IsNaN(_velocityEncoder) || dt > VelocityStaleMs)
+                    _velocity = 0.0;
+                else if (dt > 0.0)
+                {
+                    var raw = (encoderPosition - _velocityEncoder) / dt;
+                    _velocity += (1.0 - Math.Exp(-dt / VelocityFilterMs)) * (raw - _velocity);
+                }
+                else return; // same instant: keep the first reading as the reference
+                _friction = NextFriction(encoderPosition, dt);
+                _velocityEncoder = encoderPosition;
+                _velocityMs = nowMs;
+            }
+        }
+
+        // Caller holds _velocityLock; _velocity is already updated.
+        private double NextFriction(double encoderPosition, double dt)
+        {
+            if (MotorIsMoving || !(Settings.FrictionPercent > 0.0)) return 0.0;
+
+            var relative = encoderPosition - EncoderCenterOffset;
+            var target = TorqueMath.FrictionDisplayPercent(relative, _velocity, Settings, CenteringSpeedUnitsPerMs);
+            if (target >= _friction) return target;
+
+            var towardCenter = relative * _velocity < 0.0 &&
+                               Math.Abs(_velocity) * 1000.0 / TorqueMath.AverageSideTravel(Settings) > FrictionTowardCenterMinSpeed;
+            var release = towardCenter ? FrictionReleaseTowardCenterMs : FrictionReleaseMs;
+            return target + (_friction - target) * Math.Exp(-dt / release);
+        }
+
+        private double CenteringSpeedUnitsPerMs
+            => AxisSettings.ConvertCenteringSpeedToActual(Settings.SelfCenteringSpeed) * Services.AxisMovement.UnitsPerMsAtOneRpm;
+
+        /// <summary>Friction torque (display %) from the last encoder reading; 0 at once when the setting is 0.</summary>
+        public double FrictionDisplayPercent
+        {
+            get
+            {
+                if (!(Settings.FrictionPercent > 0.0)) return 0.0;
+                lock (_velocityLock) return _friction;
+            }
+        }
+
         /// <summary>Applies the stall torque boost (positional mode only) until <paramref name="untilTick"/> (Environment.TickCount64).</summary>
         public void ActivateStallTorque(long untilTick) => Interlocked.Exchange(ref _stallTorqueActiveUntilTick, untilTick);
 
@@ -475,11 +569,14 @@ namespace ACL_SIM_2.Models
                     var display = TorqueMath.PositionalDisplayPercent(
                         encoderPosition - EncoderCenterOffset, Settings, EffectiveTrimAssist(nowTick),
                         airspeed, IsStallTorqueActive(nowTick));
+                    var friction = FrictionDisplayPercent;
                     if (hydraulicLevel >= 1.0)
-                        return new TorqueResult(mode, display, airspeed);
-                    // Part-way between powered and unpowered (pressure falling or rising, or the ramp still running).
+                        return new TorqueResult(mode, TorqueMath.ClampDisplay(display + friction), airspeed);
+                    // Part-way between powered and unpowered (pressure falling or rising, or the ramp still running):
+                    // friction fades with the power, like the airspeed share.
                     return new TorqueResult(mode,
-                        HydraulicsMath.Blend(display, Settings.HydraulicOffTorquePercent, hydraulicLevel),
+                        TorqueMath.ClampDisplay(
+                            HydraulicsMath.Blend(display, Settings.HydraulicOffTorquePercent, hydraulicLevel) + friction * hydraulicLevel),
                         airspeed * hydraulicLevel);
             }
         }

@@ -30,6 +30,15 @@
             </Style.Triggers>
         </Style>
 
+        <Style x:Key="TillerOnlyCard" TargetType="Border" BasedOn="{StaticResource CardBorder}">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding AxisName}" Value="Tiller">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
         <Style x:Key="CardTitle" TargetType="TextBlock" BasedOn="{StaticResource SectionTitleText}">
             <Setter Property="Margin" Value="0,0,0,4"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
@@ -482,6 +491,21 @@
                         <controls:SettingSlider Label="Stall additional torque" Unit="%"
                                                 Minimum="30" Maximum="120"
                                                 Value="{Binding Settings.StallAdditionalTorquePercent}"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Tiller extras -->
+                <Border Style="{StaticResource TillerOnlyCard}">
+                    <StackPanel>
+                        <TextBlock Text="Tiller Extras" Style="{StaticResource CardTitle}"/>
+                        <controls:SettingSlider Label="Friction" Unit="%"
+                                                Description="Resistance that grows with turning speed, like turning through thick liquid. Lighter near center. 0 = off; try 40–70."
+                                                Minimum="0" Maximum="100"
+                                                Value="{Binding FrictionPercent}"/>
+                        <TextBlock Style="{StaticResource CaptionText}" Margin="0,4,0,0">
+                            <Run Text="Adding now:"/>
+                            <Run Text="{Binding FrictionNowPercent, StringFormat={}{0:F1} %, Mode=OneWay}" FontWeight="SemiBold"/>
+                        </TextBlock>
                     </StackPanel>
                 </Border>
 

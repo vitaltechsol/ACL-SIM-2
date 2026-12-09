@@ -137,10 +137,12 @@ public class AxisSettingsTests
             Dampening = 25,
             MotorSpeedRpm = 5,
             RS485Ip = "192.168.1.1",
-            DriverId = 2
+            DriverId = 2,
+            FrictionPercent = 12
         };
 
         var clone = original.Clone();
+        Assert.Equal(original.FrictionPercent, clone.FrictionPercent);
 
         Assert.Equal(original.FullLeftPosition, clone.FullLeftPosition);
         Assert.Equal(original.FullRightPosition, clone.FullRightPosition);

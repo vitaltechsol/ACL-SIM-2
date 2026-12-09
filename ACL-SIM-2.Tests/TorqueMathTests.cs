@@ -103,4 +103,51 @@ public class TorqueMathTests
     [InlineData(double.NaN, 0)]
     public void ToRegisterValue_ScalesRoundsAndClamps(double display, int expected)
         => Assert.Equal(expected, TorqueMath.ToRegisterValue(display));
+
+    // ---- Friction ----
+
+    // Settings(): sides 1000 and 2000 -> average side travel 1500 units, so 1.5 units/ms = one side's travel per second.
+    // Min Torque = Max Torque in these cases, so the position factor is 1 everywhere. Friction 10 × FrictionSettingScale 1.6 = 16.
+
+    [Theory]
+    //          position  velocity  centering  expected
+    [InlineData(500.0,    1.5,      0.5,       16.0)] // away (right), whole speed counts
+    [InlineData(-200.0,   -0.75,    0.5,       8.0)]  // away (left), half the speed
+    [InlineData(0.0,      -1.5,     0.5,       16.0)] // at center: counts as away
+    [InlineData(500.0,    -0.4,     0.5,       0.0)]  // toward center slower than self-centering: drive assists, no friction
+    [InlineData(500.0,    -2.0,     0.5,       16.0)] // toward center faster: only the 1.5 above self-centering speed
+    [InlineData(-300.0,   2.0,      0.5,       16.0)] // same from the left
+    public void Friction_ResistsSpeedAwayFromCenter_AndAboveSelfCenteringSpeedTowardIt(
+        double position, double velocity, double centering, double expected)
+        => Assert.Equal(expected, TorqueMath.FrictionDisplayPercent(position, velocity,
+            Settings(s => { s.FrictionPercent = 10; s.MinTorquePercent = 50; }), centering), 6);
+
+    [Theory]
+    //          position  factor (Min 10, Max 50; right side 2000, left side 1000)
+    [InlineData(0.0,      0.2)]  // center: Min / Max
+    [InlineData(1000.0,   0.6)]  // half right
+    [InlineData(-500.0,   0.6)]  // half left
+    [InlineData(2000.0,   1.0)]  // full right
+    [InlineData(-3000.0,  1.0)]  // beyond full left
+    public void FrictionPositionFactor_FollowsPositionTorque(double position, double expected)
+        => Assert.Equal(expected, TorqueMath.FrictionPositionFactor(position, Settings()), 6);
+
+    [Fact]
+    public void Friction_IsLowerNearCenter()
+    {
+        var s = Settings(s => s.FrictionPercent = 10);
+        Assert.Equal(3.2, TorqueMath.FrictionDisplayPercent(0, 1.5, s, 0.5), 6); // 10 × 1.6 scale × 0.2 at center
+        Assert.Equal(16.0, TorqueMath.FrictionDisplayPercent(2000, 1.5, s, 0.5), 6);
+    }
+
+    [Fact]
+    public void FrictionPositionFactor_IsOne_WithoutMaxTorque()
+        => Assert.Equal(1.0, TorqueMath.FrictionPositionFactor(0, Settings(s => { s.MinTorquePercent = 0; s.MaxTorquePercent = 0; })));
+
+    [Theory]
+    [InlineData(0.0, 1.5)]
+    [InlineData(10.0, 0.0)]
+    [InlineData(10.0, double.NaN)]
+    public void Friction_IsZero_WhenOffOrNotMoving(double friction, double velocity)
+        => Assert.Equal(0.0, TorqueMath.FrictionDisplayPercent(500, velocity, Settings(s => s.FrictionPercent = friction), 0.5));
 }

@@ -20,8 +20,9 @@
 11. [Axis Setup – Hydraulics](#11-axis-setup--hydraulics)
 12. [Axis Setup – Position Movement Test](#12-axis-setup--position-movement-test)
 13. [Axis Setup – Pitch Extras *(Pitch only)*](#13-axis-setup--pitch-extras-pitch-only)
-14. [Per-Axis Feature Summary](#14-per-axis-feature-summary)
-15. [Saving Settings](#15-saving-settings)
+14. [Axis Setup – Tiller Extras *(Tiller only)*](#14-axis-setup--tiller-extras-tiller-only)
+15. [Per-Axis Feature Summary](#15-per-axis-feature-summary)
+16. [Saving Settings](#16-saving-settings)
 
 ---
 
@@ -528,7 +529,37 @@ After 2 seconds the stall torque fades and normal torque resumes.
 
 ---
 
-## 14. Per-Axis Feature Summary
+## 14. Axis Setup – Tiller Extras *(Tiller only)*
+
+These settings are only available on the **Tiller** axis setup window.
+
+### Friction (%)
+
+| Default | Range |
+|---|---|
+| 0% (off) | 0 – 100% |
+
+Makes the tiller feel like it turns through a thick liquid: the faster you turn it, the harder it resists. It adds torque on top of the normal position-based torque, in proportion to how fast the tiller moves. Near full travel, each 1 of **Friction** adds 1.6% of torque when the tiller moves one full side's travel (center to full left or right) per second: at Friction 60, 96% at that speed (capped at 100%), and half that at half the speed. Holding the tiller still adds nothing.
+
+Friction follows the position-based torque: it is lighter near center and full at full travel. At center it is the setting × Min Torque / Max Torque (with Min 5 and Max 15, a third). This keeps slow turns near center smooth: there the torque is low, and full-strength friction made the motor tick.
+
+- **Turning away from center:** the whole speed is resisted.
+- **Turning back toward center:** the motor already pulls the tiller toward center up to the **Self Centering Speed** (§9). Friction only resists you turning it back faster than that. Releasing the tiller still returns it at the Self Centering Speed: lower that setting for a slower, heavier return.
+
+The control's speed is measured from the encoder readings (about every 10 ms, smoothed over about 30 ms), and the torque follows on the next reading. Friction rises at once when you turn faster but falls back slowly (over about 0.3 s) when you slow down or stop: a slow push is never perfectly steady, and a friction that followed every small dip moved the low torque near center up and down, felt as vibration. When the tiller returns toward center, friction drops within a few hundredths of a second. Like the position-based torque, friction does not apply while the motor moves the tiller (centering, position test), and it fades out with the hydraulic power (none without hydraulics). The total is capped at 100% (300 actual).
+
+**Low (up to about 30%):**
+- ✅ Light damping; quick flicks feel heavier, slow turns feel normal.
+
+**High (about 50–70%):**
+- ✅ Strong "thick liquid" feel.
+- ❌ Fast turns can reach the motor's full torque; the tiller can feel stiff.
+
+> **Tip:** Changes apply right away (the "Adding now" line under the slider shows the friction torque being added as you turn the tiller; 0 when it stands still). Start around 40% and raise it until fast turns feel right; about 60% suits most.
+
+---
+
+## 15. Per-Axis Feature Summary
 
 This table shows which settings and automatic behaviors are active for each axis.
 
@@ -553,6 +584,7 @@ This table shows which settings and automatic behaviors are active for each axis
 | **Hydraulic systems** | A, B | A, B | A, B, Standby | A (B on ALT) |
 | **Airspeed Additional Torque** | ✅ | ❌ | ❌ | ❌ |
 | **Stall Additional Torque** | ✅ | ❌ | ❌ | ❌ |
+| **Friction** | ❌ | ❌ | ❌ | ✅ |
 
 ### Pitch
 
@@ -581,11 +613,12 @@ This table shows which settings and automatic behaviors are active for each axis
 
 - No autopilot tracking or trim.
 - Self-centering and position-based torque operate normally.
+- **Friction** (§14) adds speed-dependent resistance (off by default).
 - Hydraulics Off Torque applies when nose wheel steering loses its pressure (system A, or B with NOSE WHEEL STEERING at ALT); the tiller keeps self-centering.
 
 ---
 
-## 15. Saving Settings
+## 16. Saving Settings
 
 Click **Save** at the bottom of the Axis Setup window to persist all settings for that axis to disk. The window also shows a brief blue toast notification confirming the save.
 

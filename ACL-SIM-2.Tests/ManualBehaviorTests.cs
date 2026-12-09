@@ -82,7 +82,7 @@ public class ManualBehaviorTests
         Assert.True(s.FullLeftPosition < 0 && s.FullRightPosition > 0);
     }
 
-    // ---- Manual §15: settings stored as JSON; round-trip must preserve every value ----
+    // ---- Manual §16: settings stored as JSON; round-trip must preserve every value ----
     [Fact]
     public void AxisSettings_JsonRoundTrip_PreservesAllValues()
     {
@@ -90,11 +90,35 @@ public class ManualBehaviorTests
         {
             FullLeftPosition = -1234, FullRightPosition = 4321, ReversedMotor = true, RS485Ip = "10.0.0.7",
             DriverId = 3, MotorSpeedRpm = 12, TargetFilterAlpha = 0.35, Enabled = true, Dampening = 33,
-            HydraulicOffTorquePercent = 66, AutopilotOverridePercent = 12, StallAdditionalTorquePercent = 90
+            HydraulicOffTorquePercent = 66, AutopilotOverridePercent = 12, StallAdditionalTorquePercent = 90,
+            FrictionPercent = 15
         };
         var back = JsonSerializer.Deserialize<AxisSettings>(JsonSerializer.Serialize(s))!;
         Assert.Equal(JsonSerializer.Serialize(s), JsonSerializer.Serialize(back));
         Assert.Equal("10.0.0.7", back.RS485Ip);
+    }
+
+    // ---- Manual §14 Tiller Friction ----
+    [Fact]
+    public void Friction_DefaultsToOff()
+        => Assert.Equal(0, new AxisSettings().FrictionPercent);
+
+    [Fact]
+    public void Friction_AddsSettingPerSideTravelPerSecond()
+    {
+        // Manual: Friction 10, near full travel, at one center-to-full travel per second, adds 16% (× 1.6); twice as fast, 32%.
+        // Toward center it only resists speed above the Self Centering Speed. Near center it is scaled by the
+        // position-based torque: Min / Max Torque (here 10 / 30, a third) at center.
+        var s = new AxisSettings
+        {
+            FullLeftPosition = -10000, FullRightPosition = 10000, FrictionPercent = 10, MinTorquePercent = 10, MaxTorquePercent = 30
+        };
+        Assert.Equal(16.0, TorqueMath.FrictionDisplayPercent(10000, 10.0, s, 5.0), 6);
+        Assert.Equal(32.0, TorqueMath.FrictionDisplayPercent(10000, 20.0, s, 5.0), 6);
+        Assert.Equal(0.0, TorqueMath.FrictionDisplayPercent(10000, -4.0, s, 5.0), 6);
+        Assert.Equal(8.0, TorqueMath.FrictionDisplayPercent(10000, -10.0, s, 5.0), 6);
+        Assert.Equal(16.0 / 3.0, TorqueMath.FrictionDisplayPercent(0, 10.0, s, 5.0), 6);
+        Assert.Equal(32.0 / 3.0, TorqueMath.FrictionDisplayPercent(5000, 10.0, s, 5.0), 6); // halfway: 20 of 30 Max
     }
 
     [Fact]

@@ -315,6 +315,7 @@ namespace ACL_SIM_2.Services
         private void OnEncoderRead(int value)
         {
             Volatile.Write(ref _latestEncoderPosition, value);
+            _axisVm.Underlying.NoteEncoderReading(value, Axis.StopwatchMs); // control speed, for friction
             ApplyTorque(value);
             if (_trimTrace != null) RecordTrimTrace(_trimTrace, value);
         }

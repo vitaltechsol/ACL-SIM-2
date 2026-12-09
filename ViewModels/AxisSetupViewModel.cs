@@ -73,6 +73,11 @@ namespace ACL_SIM_2.ViewModels
                 if (e.PropertyName == nameof(AxisViewModel.EncoderPosition))
                 {
                     OnPropertyChanged(nameof(EncoderPosition));
+                    OnPropertyChanged(nameof(FrictionNowPercent));
+                }
+                else if (e.PropertyName == nameof(AxisViewModel.CurrentTorque))
+                {
+                    OnPropertyChanged(nameof(FrictionNowPercent)); // a fading friction changes the torque, not the position
                 }
                 else if (e.PropertyName == nameof(AxisViewModel.IsCentering))
                 {
@@ -311,6 +316,23 @@ namespace ACL_SIM_2.ViewModels
                 OnPropertyChanged(nameof(HydraulicOffTorquePercent));
             }
         }
+
+        /// <summary>Friction (Tiller): applied on the next encoder reading, like the torque settings.</summary>
+        public double FrictionPercent
+        {
+            get => Settings.FrictionPercent;
+            set
+            {
+                var clamped = Math.Clamp(value, 0.0, 100.0);
+                if (Settings.FrictionPercent == clamped) return;
+                Settings.FrictionPercent = clamped;
+                OnPropertyChanged(nameof(FrictionPercent));
+                OnPropertyChanged(nameof(FrictionNowPercent));
+            }
+        }
+
+        /// <summary>Friction torque (display %) being added right now (before the hydraulic level), refreshed with the encoder.</summary>
+        public double FrictionNowPercent => _axisVm.Underlying.FrictionDisplayPercent;
 
         public double AutopilotOverridePercent
         {
@@ -671,6 +693,7 @@ namespace ACL_SIM_2.ViewModels
                 Settings.Dampening = loaded.Dampening;
                 Settings.HydraulicOffTorquePercent = loaded.HydraulicOffTorquePercent;
                 Settings.AutopilotOverridePercent = loaded.AutopilotOverridePercent;
+                Settings.FrictionPercent = Math.Clamp(loaded.FrictionPercent, 0.0, 100.0);
                 Settings.OutputIntervalMs = loaded.OutputIntervalMs;
                 Settings.SpeedRateLimitPercent = loaded.SpeedRateLimitPercent;
                 Settings.InputIntervalMs = loaded.InputIntervalMs;
