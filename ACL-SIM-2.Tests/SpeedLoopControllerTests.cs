@@ -1,0 +1,230 @@
+using ACL_SIM_2.Models;
+using ACL_SIM_2.Services.AxisControl;
+
+namespace ACL_SIM_2.Tests;
+
+/// <summary>
+/// <see cref="SpeedLoopController"/> against a fake drive and clock. Axis travel ±10000, so the control rests on the drive
+/// command within 50 units (0.5 %), and "little effort" is a drive torque ≤ 15 (5 %, register scale) and ≤ half the torque
+/// limit written to the drive.
+/// </summary>
+public class SpeedLoopControllerTests
+{
+    private sealed class FakeDrive : ISpeedLoopDrive
+    {
+        public bool IsAvailable { get; set; } = true;
+        public bool HasMonitors { get; set; } = true;
+        public bool MonitorsReadable { get; set; } = true;
+        public bool FailWrites { get; set; }
+        public int Torque { get; set; }
+        public int Deviation { get; set; }
+        public List<bool> Writes { get; } = new(); // true = P only
+
+        public bool SetProportionalControl(bool proportionalOnly)
+        {
+            if (FailWrites) return false;
+            Writes.Add(proportionalOnly);
+            return true;
+        }
+
+        public bool TryReadMonitors(out int driveTorque, out int deviation)
+        {
+            driveTorque = Torque;
+            deviation = Deviation;
+            return MonitorsReadable;
+        }
+    }
+
+    private readonly FakeDrive _drive = new();
+    private readonly List<string> _log = new();
+    private readonly SpeedLoopController _controller;
+    private long _now = 10_000;
+    private bool _wantsP;
+    private double _encoder;
+    private double _appliedTorque = 10; // display %: torque limit 30 on the register scale
+
+    public SpeedLoopControllerTests()
+    {
+        var axis = new Axis("Roll", new AxisSettings { FullLeftPosition = -10000, FullRightPosition = 10000, MinTorquePercent = 2 });
+        _controller = new SpeedLoopController(_drive, axis, () => _wantsP, () => _encoder, () => _appliedTorque, _log.Add,
+            clock: () => _now);
+    }
+
+    /// <summary>Updates every 100 ms (like the poll) for <paramref name="ms"/>.</summary>
+    private void Poll(int ms)
+    {
+        for (var t = 0; t < ms; t += 100)
+        {
+            _now += 100;
+            _controller.Update();
+        }
+    }
+
+    private void StartInPI()
+    {
+        _wantsP = false;
+        _controller.Update();
+        Assert.Equal(SpeedLoopMode.PI, _controller.Mode);
+        _drive.Writes.Clear();
+        _log.Clear();
+    }
+
+    [Fact]
+    public void FirstUpdate_WritesTheWantedMode()
+    {
+        _controller.Update();
+        Assert.Equal(new[] { false }, _drive.Writes);
+        Assert.Equal(SpeedLoopMode.PI, _controller.Mode);
+    }
+
+    [Fact]
+    public void UnchangedMode_IsNotWrittenAgain()
+    {
+        StartInPI();
+        Poll(1000);
+        Assert.Empty(_drive.Writes);
+    }
+
+    [Fact]
+    public void ToP_WaitsUntilTheControlHasRestedOnTheCommandForSettleMs()
+    {
+        StartInPI();
+        _wantsP = true;
+        _drive.Deviation = 3;
+        _drive.Torque = 6;
+
+        _controller.Update(); // the rest starts here
+        _now += SpeedLoopController.SettleMs - 1;
+        _controller.Update();
+        Assert.Empty(_drive.Writes);
+
+        _now += 1;
+        _controller.Update();
+        Assert.Equal(new[] { true }, _drive.Writes);
+        Assert.Equal(SpeedLoopMode.P, _controller.Mode);
+        Assert.Contains(_log, l => l.StartsWith("Speed loop: P only"));
+    }
+
+    [Fact]
+    public void ToP_ControlHeldAwayFromTheCommand_StaysPI_AndLogsTheLongWaitOnce()
+    {
+        StartInPI();
+        _wantsP = true;
+        _drive.Deviation = 500; // a hand holds the control 500 units from the drive command
+
+        Poll(2500);
+
+        Assert.Empty(_drive.Writes);
+        Assert.Equal(SpeedLoopMode.PI, _controller.Mode);
+        Assert.Single(_log, l => l.Contains("staying PI until the control rests"));
+    }
+
+    [Fact]
+    public void ToP_DriveTorqueAboveHalfTheLimit_StaysPI()
+    {
+        // Trace 2026-12-08 (Roll): resting on the command with the drive torque at its (low) limit hides the integral
+        // behind it. 12 is little effort (≤ 15) but more than half of a 6 % limit (18).
+        StartInPI();
+        _wantsP = true;
+        _appliedTorque = 6;
+        _drive.Torque = 12;
+
+        Poll(2000);
+
+        Assert.Empty(_drive.Writes);
+    }
+
+    [Fact]
+    public void ToP_ControlMovingThroughTheCommand_StartsTheSettleAgain()
+    {
+        StartInPI();
+        _wantsP = true;
+
+        _controller.Update(); // resting at 0: the settle starts
+        _now += 200;
+        _encoder = 60;        // moved more than 50 units: still moving through, the settle is dropped
+        _controller.Update();
+        _now += 200;
+        _controller.Update(); // the next reading at rest (at 60) starts it again
+        _now += SpeedLoopController.SettleMs - 1;
+        _controller.Update();
+        Assert.Empty(_drive.Writes);
+
+        _now += 1;
+        _controller.Update();
+        Assert.Equal(new[] { true }, _drive.Writes);
+    }
+
+    [Fact]
+    public void ToP_MonitorsUnreadable_SwitchesAfterUnreadableMs()
+    {
+        StartInPI();
+        _wantsP = true;
+        _drive.MonitorsReadable = false;
+
+        _controller.Update();
+        _now += SpeedLoopController.UnreadableMs - 1;
+        _controller.Update();
+        Assert.Empty(_drive.Writes);
+
+        _now += 1;
+        _controller.Update();
+        Assert.Equal(new[] { true }, _drive.Writes);
+        Assert.Contains(_log, l => l.Contains("unreadable"));
+    }
+
+    [Fact]
+    public void ToP_WithoutMonitors_SwitchesRightAway()
+    {
+        _drive.HasMonitors = false;
+        StartInPI();
+        _wantsP = true;
+        _drive.Deviation = 500;
+
+        _controller.Update();
+
+        Assert.Equal(new[] { true }, _drive.Writes);
+    }
+
+    [Fact]
+    public void ToPI_IsRightAway_EvenWithTheControlHeld()
+    {
+        StartInPI();
+        _wantsP = true;
+        Poll(SpeedLoopController.SettleMs + 100);
+        Assert.Equal(SpeedLoopMode.P, _controller.Mode);
+
+        _wantsP = false;
+        _drive.Deviation = 500;
+        _controller.Update();
+
+        Assert.Equal(new[] { true, false }, _drive.Writes);
+        Assert.Equal(SpeedLoopMode.PI, _controller.Mode);
+    }
+
+    [Fact]
+    public void DriveUnavailable_ForgetsTheMode_AndWritesItAgainWhenBack()
+    {
+        StartInPI();
+        _drive.IsAvailable = false;
+        _controller.Update();
+        Assert.Equal(SpeedLoopMode.Unknown, _controller.Mode);
+
+        _drive.IsAvailable = true; // after a reconnect the drive may be back to its default
+        _controller.Update();
+        Assert.Equal(new[] { false }, _drive.Writes);
+        Assert.Equal(SpeedLoopMode.PI, _controller.Mode);
+    }
+
+    [Fact]
+    public void FailedWrite_KeepsTheOldMode_AndIsRetried()
+    {
+        _drive.FailWrites = true;
+        _controller.Update();
+        Assert.Equal(SpeedLoopMode.Unknown, _controller.Mode);
+
+        _drive.FailWrites = false;
+        _controller.Update();
+        Assert.Equal(SpeedLoopMode.PI, _controller.Mode);
+    }
+}

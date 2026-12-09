@@ -32,7 +32,7 @@ namespace ACL_SIM_2.Services.AxisControl
 
                 var axis = _axis;
                 var now = Environment.TickCount64;
-                var speedLoop = Volatile.Read(ref _speedLoopMode) switch { SpeedLoopPI => "PI", SpeedLoopP => "P", _ => null };
+                var speedLoop = _speedLoop?.Mode switch { SpeedLoopMode.PI => "PI", SpeedLoopMode.P => "P", _ => null };
                 trace.AddSample(new TrimTraceSample(ms, value, deviation, driveTorque, axis.EncoderCenterOffset,
                     axis.IsTrimming, axis.EffectiveTrimAssist(now), axis.TrimControlHeld,
                     Volatile.Read(ref _appliedTorqueDisplay), axis.HydraulicPowerLevel(now), speedLoop));

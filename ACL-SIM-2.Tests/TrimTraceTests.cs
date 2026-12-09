@@ -122,13 +122,13 @@ public class TrimTraceTests
         }
     }
 
-    // Speed loop mode (AxisManager.WantsProportionalSpeedLoop): P only while the torque limits set the feel, PI while the
+    // Speed loop mode (SpeedLoopController.WantsProportional): P only while the torque limits set the feel, PI while the
     // motor positions the control.
     [Fact]
     public void SpeedLoop_FlyingOrTrimming_IsProportionalOnly()
     {
-        Assert.True(AxisManager.WantsProportionalSpeedLoop(true, false, false, false, false, motorIsMoving: false, isTrimming: false, hydraulicsOn: true));
-        Assert.True(AxisManager.WantsProportionalSpeedLoop(true, false, false, false, false, motorIsMoving: true, isTrimming: true, hydraulicsOn: true));
+        Assert.True(SpeedLoopController.WantsProportional(true, false, false, false, false, motorIsMoving: false, isTrimming: false, hydraulicsOn: true));
+        Assert.True(SpeedLoopController.WantsProportional(true, false, false, false, false, motorIsMoving: true, isTrimming: true, hydraulicsOn: true));
     }
 
     [Theory]
@@ -139,12 +139,12 @@ public class TrimTraceTests
     [InlineData(true, false, false, false, true, true)]    // autopilot
     [InlineData(true, false, false, false, false, true)]   // motor moving the control (not trimming)
     public void SpeedLoop_MotorPositioningTheControl_KeepsPi(bool centered, bool centering, bool positionTest, bool returning, bool autopilot, bool moving)
-        => Assert.False(AxisManager.WantsProportionalSpeedLoop(centered, centering, positionTest, returning, autopilot, moving, isTrimming: false, hydraulicsOn: true));
+        => Assert.False(SpeedLoopController.WantsProportional(centered, centering, positionTest, returning, autopilot, moving, isTrimming: false, hydraulicsOn: true));
 
     [Fact]
     public void SpeedLoop_HydraulicsOff_KeepsPi()
         // Unpowered, Pitch / Rudder stop self-centering (Pn051 = 0): only the integral keeps the control where it is left.
-        => Assert.False(AxisManager.WantsProportionalSpeedLoop(true, false, false, false, false, false, false, hydraulicsOn: false));
+        => Assert.False(SpeedLoopController.WantsProportional(true, false, false, false, false, false, false, hydraulicsOn: false));
 
     [Fact]
     public void Recorder_EventBetweenTrims_IsInTheNextTracesHistory()
@@ -249,7 +249,7 @@ public class TrimTraceTests
         }
     }
 
-    // PI -> P waits for the control to rest on the drive command with little effort (AxisManager.DriveRestsOnCommand):
+    // PI -> P waits for the control to rest on the drive command with little effort (SpeedLoopController.DriveRestsOnCommand):
     // the drive keeps the speed loop integral when it turns P only.
     [Theory]
     [InlineData(1, 1, 17, true)]        // at rest on the command, drive torque well below its limit (trace 2026-12-08 07:17)
@@ -260,7 +260,7 @@ public class TrimTraceTests
     [InlineData(2, 93, 132, false)]     // on the command but the drive pushes hard (a hand holds it there)
     [InlineData(9999, 0, 60, false)]    // deviation at the drive's reporting limit
     public void SpeedLoop_TurnsPOnlyOnlyWhenTheDriveRestsOnItsCommand(int deviation, int torque, int torqueLimit, bool expected)
-        => Assert.Equal(expected, AxisManager.DriveRestsOnCommand(deviation, torque, maxDeviation: 50,
+        => Assert.Equal(expected, SpeedLoopController.DriveRestsOnCommand(deviation, torque, maxDeviation: 50,
             maxTorqueRegister: 15, torqueLimitRegister: torqueLimit));
 
     [Theory]

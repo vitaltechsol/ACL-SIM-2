@@ -100,6 +100,8 @@ namespace ACL_SIM_2.Services.AxisControl
                     log: m => _logger?.Log(m));
 
                 // Every axis with a drive: the same feel (P-only speed loop while flying), trim or not.
+                _speedLoop = new SpeedLoopController(new SpeedLoopDrive(this), axis, WantsProportionalSpeedLoop,
+                    () => LatestEncoderPosition, () => AppliedTorqueDisplay, TraceLog, _trimTrace);
                 var speedLoopCts = new CancellationTokenSource();
                 _speedLoopCts = speedLoopCts;
                 _ = Task.Run(() => RunSpeedLoopModeLoopAsync(speedLoopCts.Token));
