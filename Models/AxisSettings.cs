@@ -1,225 +1,224 @@
-namespace ACL_SIM_2.Models
+namespace ACL_SIM_2.Models;
+
+// Settings that can be persisted and adjusted by the user.
+public class AxisSettings
 {
-    // Settings that can be persisted and adjusted by the user.
-    public class AxisSettings
+    // Encoder position calibration
+    // CenterPosition is always 0 — the raw encoder value at center is not persisted.
+    // EncoderCenterOffset is initialized to 0 on startup and updated at runtime after centering.
+    public double CenterPosition { get; set; } = 0.0;
+    // FullLeftPosition / FullRightPosition: relative distances from center.
+    // FullLeftPosition is always negative, FullRightPosition is always positive.
+    // Range sliders are presented 0..100 in UI. Actual motor uses different ranges (example torque 0..300).
+    public double FullLeftPosition { get; set; } = -2000; // relative distance from center (negative)
+    public double FullRightPosition { get; set; } = 2000;  // relative distance from center (positive)
+    public double MinTorquePercent { get; set; } = 5; // 0..100
+    public double MaxTorquePercent { get; set; } = 30; // 0..100
+    public bool ReversedMotor { get; set; } = false;
+    public double MovingTorquePercentage { get; set; } = 20; // 0..100 (display value for UI slider)
+
+    /// <summary>
+    /// Torque (0..100) used near the trim center while a trim move runs (Roll, Rudder): enough force to move the control
+    /// against its springs and friction to the new trim position. Null = not set: 4x Min Torque (capped at Max Torque),
+    /// see <see cref="EffectiveTrimTorquePercent"/>.
+    /// </summary>
+    public double? TrimTorquePercent { get; set; }
+
+    /// <summary>Trim Torque in use: the setting, or 4x Min Torque (capped at Max Torque) when it is not set.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double EffectiveTrimTorquePercent
+        => TrimTorquePercent ?? Math.Min(MaxTorquePercent, MinTorquePercent * TorqueMath.TrimAssistMinTorqueMultiplier);
+    public double SelfCenteringSpeed { get; set; } = 50; // 1..100
+    /// <summary>
+    /// Motor Response (0..100): how quickly the motor reacts; tuned to remove oscillation on release. Written to the
+    /// drive's current loop proportional gain Pn192 (<see cref="ConvertMotorResponseToActual"/>). Was "Dampening".
+    /// </summary>
+    public double MotorResponse { get; set; } = 10; // 0..100
+    public double HydraulicOffTorquePercent { get; set; } = 80; // 0..100
+    public double AutopilotOverridePercent { get; set; } = 5;  // 1..100 (only meaningful for pitch/roll)
+
+    /// <summary>
+    /// Turn Damping (Tiller): this × <see cref="TurnDampingScale"/> is the torque (display %) added while the control
+    /// moves at one side's travel (center to full) per second, in proportion to the speed — moving away from center,
+    /// and moving toward center faster than the self-centering speed. 0 = off. See <see cref="TorqueMath.TurnDampingDisplayPercent"/>.
+    /// </summary>
+    public double TurnDampingPercent { get; set; } = 0; // 0..100
+
+    /// <summary>Torque per side's travel per second for each 1 of <see cref="TurnDampingPercent"/>: on hardware the
+    /// right feel was at 90–100 of the unscaled setting; scaled, it sits near 60 with room above.</summary>
+    public const double TurnDampingScale = 1.6;
+
+    // Migration of renamed settings (2026-12-08): settings files saved earlier use the old names. Read only: the getters
+    // return null, so the old names are never written back.
+
+    /// <summary>Old name of <see cref="MotorResponse"/>.</summary>
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonPropertyName("Dampening")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    private double? LegacyDampening
     {
-        // Encoder position calibration
-        // CenterPosition is always 0 — the raw encoder value at center is not persisted.
-        // EncoderCenterOffset is initialized to 0 on startup and updated at runtime after centering.
-        public double CenterPosition { get; set; } = 0.0;
-        // FullLeftPosition / FullRightPosition: relative distances from center.
-        // FullLeftPosition is always negative, FullRightPosition is always positive.
-        // Range sliders are presented 0..100 in UI. Actual motor uses different ranges (example torque 0..300).
-        public double FullLeftPosition { get; set; } = -2000; // relative distance from center (negative)
-        public double FullRightPosition { get; set; } = 2000;  // relative distance from center (positive)
-        public double MinTorquePercent { get; set; } = 5; // 0..100
-        public double MaxTorquePercent { get; set; } = 30; // 0..100
-        public bool ReversedMotor { get; set; } = false;
-        public double MovingTorquePercentage { get; set; } = 20; // 0..100 (display value for UI slider)
+        get => null;
+        set { if (value is double v) MotorResponse = v; }
+    }
 
-        /// <summary>
-        /// Torque (0..100) used near the trim center while a trim move runs (Roll, Rudder): enough force to move the control
-        /// against its springs and friction to the new trim position. Null = not set: 4x Min Torque (capped at Max Torque),
-        /// see <see cref="EffectiveTrimTorquePercent"/>.
-        /// </summary>
-        public double? TrimTorquePercent { get; set; }
+    /// <summary>Old name of <see cref="TurnDampingPercent"/>.</summary>
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonPropertyName("FrictionPercent")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    private double? LegacyFrictionPercent
+    {
+        get => null;
+        set { if (value is double v) TurnDampingPercent = v; }
+    }
 
-        /// <summary>Trim Torque in use: the setting, or 4x Min Torque (capped at Max Torque) when it is not set.</summary>
-        [System.Text.Json.Serialization.JsonIgnore]
-        public double EffectiveTrimTorquePercent
-            => TrimTorquePercent ?? Math.Min(MaxTorquePercent, MinTorquePercent * TorqueMath.TrimAssistMinTorqueMultiplier);
-        public double SelfCenteringSpeed { get; set; } = 50; // 1..100
-        /// <summary>
-        /// Motor Response (0..100): how quickly the motor reacts; tuned to remove oscillation on release. Written to the
-        /// drive's current loop proportional gain Pn192 (<see cref="ConvertMotorResponseToActual"/>). Was "Dampening".
-        /// </summary>
-        public double MotorResponse { get; set; } = 10; // 0..100
-        public double HydraulicOffTorquePercent { get; set; } = 80; // 0..100
-        public double AutopilotOverridePercent { get; set; } = 5;  // 1..100 (only meaningful for pitch/roll)
+    // Advanced motion tweak settings - used by Axis
+    //
+    //
+    // service
 
-        /// <summary>
-        /// Turn Damping (Tiller): this × <see cref="TurnDampingScale"/> is the torque (display %) added while the control
-        /// moves at one side's travel (center to full) per second, in proportion to the speed — moving away from center,
-        /// and moving toward center faster than the self-centering speed. 0 = off. See <see cref="TorqueMath.TurnDampingDisplayPercent"/>.
-        /// </summary>
-        public double TurnDampingPercent { get; set; } = 0; // 0..100
+    /// <summary>
+    /// Output update rate (milliseconds). Controls how often the output value is sent to the motor.
+    /// 10 ms = 100 updates per second (100 Hz).
+    /// </summary>
+    public int OutputIntervalMs { get; set; } = 10;
 
-        /// <summary>Torque per side's travel per second for each 1 of <see cref="TurnDampingPercent"/>: on hardware the
-        /// right feel was at 90–100 of the unscaled setting; scaled, it sits near 60 with room above.</summary>
-        public const double TurnDampingScale = 1.6;
+    /// <summary>
+    /// Maximum needle movement (percentage of maximum speed). Limits how fast the axis can move.
+    /// Range: 0-100. Higher values = faster movement.
+    /// </summary>
+    public int SpeedRateLimitPercent { get; set; } = 50;
 
-        // Migration of renamed settings (2026-12-08): settings files saved earlier use the old names. Read only: the getters
-        // return null, so the old names are never written back.
+    /// <summary>
+    /// How often the system samples new target values (milliseconds).
+    /// 10 ms = 100 Hz target updates.
+    /// </summary>
+    public int InputIntervalMs { get; set; } = 10;
 
-        /// <summary>Old name of <see cref="MotorResponse"/>.</summary>
-        [System.Text.Json.Serialization.JsonInclude]
-        [System.Text.Json.Serialization.JsonPropertyName("Dampening")]
-        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        private double? LegacyDampening
-        {
-            get => null;
-            set { if (value is double v) MotorResponse = v; }
-        }
+    /// <summary>
+    /// Target smoothing factor (0–1). Low-pass filter applied to incoming data before the axis moves toward it.
+    /// 0.0 = maximum smoothing (very slow response), 1.0 = no smoothing (instant response).
+    /// Default 0.2 provides 80% smoothing for smooth autopilot tracking.
+    /// For manual slider control: Use higher values (0.7-1.0) for immediate response
+    /// For autopilot/simulator tracking: Use lower values (0.1-0.3) for smooth motion
+    /// </summary>
+    public double TargetFilterAlpha { get; set; } = 0.2;
 
-        /// <summary>Old name of <see cref="TurnDampingPercent"/>.</summary>
-        [System.Text.Json.Serialization.JsonInclude]
-        [System.Text.Json.Serialization.JsonPropertyName("FrictionPercent")]
-        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        private double? LegacyFrictionPercent
-        {
-            get => null;
-            set { if (value is double v) TurnDampingPercent = v; }
-        }
+    /// <summary>
+    /// Minimum time between motor commands (milliseconds). Prevents overwhelming the servo with commands.
+    /// When tracking targets rapidly, commands are throttled to this interval.
+    /// Lower = more responsive, Higher = smoother motion with less command churn
+    /// Default: 100ms for smooth autopilot tracking (matches well with 250ms autopilot loop)
+    /// </summary>
+    public int MinMotorCommandIntervalMs { get; set; } = 100;
 
-        // Advanced motion tweak settings - used by Axis
-        //
-        //
-        // service
+    // Servo motor position control settings
 
-        /// <summary>
-        /// Output update rate (milliseconds). Controls how often the output value is sent to the motor.
-        /// 10 ms = 100 updates per second (100 Hz).
-        /// </summary>
-        public int OutputIntervalMs { get; set; } = 10;
+    /// <summary>
+    /// Motor speed in RPM for position movements.
+    /// Valid range is 1-50 RPM. A good range is usually 15-25 RPM; slower is smoother but can fall behind the target.
+    /// </summary>
+    public int MotorSpeedRpm { get; set; } = 8;
 
-        /// <summary>
-        /// Maximum needle movement (percentage of maximum speed). Limits how fast the axis can move.
-        /// Range: 0-100. Higher values = faster movement.
-        /// </summary>
-        public int SpeedRateLimitPercent { get; set; } = 50;
+    /// <summary>
+    /// Motor acceleration mode (not used by servo — always AccelMode.None; software RPM ramp controls acceleration).
+    /// </summary>
+    public int MotorAccelMode { get; set; } = 0;
 
-        /// <summary>
-        /// How often the system samples new target values (milliseconds).
-        /// 10 ms = 100 Hz target updates.
-        /// </summary>
-        public int InputIntervalMs { get; set; } = 10;
+    /// <summary>
+    /// Software acceleration ramp time (ms): time to ramp from 0 to max RPM.
+    /// Default 1000ms for visible aircraft-like smooth acceleration.
+    /// </summary>
+    public int MotorAccelParam1Ms { get; set; } = 1000;
 
-        /// <summary>
-        /// Target smoothing factor (0–1). Low-pass filter applied to incoming data before the axis moves toward it.
-        /// 0.0 = maximum smoothing (very slow response), 1.0 = no smoothing (instant response).
-        /// Default 0.2 provides 80% smoothing for smooth autopilot tracking.
-        /// For manual slider control: Use higher values (0.7-1.0) for immediate response
-        /// For autopilot/simulator tracking: Use lower values (0.1-0.3) for smooth motion
-        /// </summary>
-        public double TargetFilterAlpha { get; set; } = 0.2;
+    /// <summary>
+    /// Curve smoothness: cosine transition width within the software ramp (ms).
+    /// 0 = pure linear ramp. Must be ≤ Param1/2. Default 300ms for a balanced S-curve.
+    /// </summary>
+    public int MotorAccelParam2Ms { get; set; } = 300;
 
-        /// <summary>
-        /// Minimum time between motor commands (milliseconds). Prevents overwhelming the servo with commands.
-        /// When tracking targets rapidly, commands are throttled to this interval.
-        /// Lower = more responsive, Higher = smoother motion with less command churn
-        /// Default: 100ms for smooth autopilot tracking (matches well with 250ms autopilot loop)
-        /// </summary>
-        public int MinMotorCommandIntervalMs { get; set; } = 100;
+    // Conversion constants (example). These map display [0..100] to actual values used by motors.
+    public const double TorqueActualMax = 300.0;
+    public const double CenteringSpeedActualMax = 1000;
+    public const double MotorResponseActualMin = 5.0;
+    public const double MotorResponseActualMax = 1000.0;
 
-        // Servo motor position control settings
+    public static int ConvertCenteringSpeedToActual(double display)
+    {
+        var clamped = Math.Max(0, Math.Min(100.0, display));
+        return (int)Math.Round(clamped / 100.0 * CenteringSpeedActualMax);
+    }
 
-        /// <summary>
-        /// Motor speed in RPM for position movements.
-        /// Valid range is 1-50 RPM. A good range is usually 15-25 RPM; slower is smoother but can fall behind the target.
-        /// </summary>
-        public int MotorSpeedRpm { get; set; } = 8;
+    public static int ConvertMotorResponseToActual(double display)
+    {
+        var clamped = Math.Max(0, Math.Min(100.0, display));
+        return (int)Math.Round(MotorResponseActualMin + (clamped / 100.0 * (MotorResponseActualMax - MotorResponseActualMin)));
+    }
+    // Persisted flag whether this axis is enabled for user interaction
+    public bool Enabled { get; set; } = false;
 
-        /// <summary>
-        /// Motor acceleration mode (not used by servo — always AccelMode.None; software RPM ramp controls acceleration).
-        /// </summary>
-        public int MotorAccelMode { get; set; } = 0;
+    // Communication / driver settings for this axis
+    public string RS485Ip { get; set; } = "";
+    public int DriverId { get; set; } = 1;
 
-        /// <summary>
-        /// Software acceleration ramp time (ms): time to ramp from 0 to max RPM.
-        /// Default 1000ms for visible aircraft-like smooth acceleration.
-        /// </summary>
-        public int MotorAccelParam1Ms { get; set; } = 1000;
+    // Pitch-specific tuning
+    public double AirspeedAdditionalTorquePercent { get; set; } = 10.0; // 1..50
+    public double StallAdditionalTorquePercent { get; set; } = 30.0; // 30..120
 
-        /// <summary>
-        /// Curve smoothness: cosine transition width within the software ramp (ms).
-        /// 0 = pure linear ramp. Must be ≤ Param1/2. Default 300ms for a balanced S-curve.
-        /// </summary>
-        public int MotorAccelParam2Ms { get; set; } = 300;
+    /// <summary>
+    /// Learned by Center Controls: encoder units per ProSim axis unit (signed). 0 = not learned yet.
+    /// Lets the next centering skip the direction probe.
+    /// </summary>
+    public double CenteringGain { get; set; } = 0.0;
 
-        // Conversion constants (example). These map display [0..100] to actual values used by motors.
-        public const double TorqueActualMax = 300.0;
-        public const double CenteringSpeedActualMax = 1000;
-        public const double MotorResponseActualMin = 5.0;
-        public const double MotorResponseActualMax = 1000.0;
+    /// <summary>The <see cref="ReversedMotor"/> value when <see cref="CenteringGain"/> was learned; a change invalidates the gain.</summary>
+    public bool CenteringGainReversedMotor { get; set; } = false;
 
-        public static int ConvertCenteringSpeedToActual(double display)
-        {
-            var clamped = Math.Max(0, Math.Min(100.0, display));
-            return (int)Math.Round(clamped / 100.0 * CenteringSpeedActualMax);
-        }
+    public double ConvertTorqueDisplayToActual(double display)
+    {
+        const double TorqueDisplayMax = 100.0;
+        var clamped = Math.Max(0, Math.Min(TorqueDisplayMax, display));
+        return (clamped / TorqueDisplayMax) * TorqueActualMax;
+    }
 
-        public static int ConvertMotorResponseToActual(double display)
-        {
-            var clamped = Math.Max(0, Math.Min(100.0, display));
-            return (int)Math.Round(MotorResponseActualMin + (clamped / 100.0 * (MotorResponseActualMax - MotorResponseActualMin)));
-        }
-        // Persisted flag whether this axis is enabled for user interaction
-        public bool Enabled { get; set; } = false;
+    public AxisSettings Clone()
+    {
+        return new AxisSettings().CopyFrom(this);
+    }
 
-        // Communication / driver settings for this axis
-        public string RS485Ip { get; set; } = "";
-        public int DriverId { get; set; } = 1;
+    public AxisSettings CopyFrom(AxisSettings other)
+    {
+        if (other == null) throw new ArgumentNullException(nameof(other));
 
-        // Pitch-specific tuning
-        public double AirspeedAdditionalTorquePercent { get; set; } = 10.0; // 1..50
-        public double StallAdditionalTorquePercent { get; set; } = 30.0; // 30..120
+        CenterPosition = other.CenterPosition;
+        FullLeftPosition = other.FullLeftPosition;
+        FullRightPosition = other.FullRightPosition;
+        MinTorquePercent = other.MinTorquePercent;
+        MaxTorquePercent = other.MaxTorquePercent;
+        ReversedMotor = other.ReversedMotor;
+        MovingTorquePercentage = other.MovingTorquePercentage;
+        TrimTorquePercent = other.TrimTorquePercent;
+        SelfCenteringSpeed = other.SelfCenteringSpeed;
+        MotorResponse = other.MotorResponse;
+        HydraulicOffTorquePercent = other.HydraulicOffTorquePercent;
+        AutopilotOverridePercent = other.AutopilotOverridePercent;
+        TurnDampingPercent = other.TurnDampingPercent;
+        OutputIntervalMs = other.OutputIntervalMs;
+        SpeedRateLimitPercent = other.SpeedRateLimitPercent;
+        InputIntervalMs = other.InputIntervalMs;
+        TargetFilterAlpha = other.TargetFilterAlpha;
+        MinMotorCommandIntervalMs = other.MinMotorCommandIntervalMs;
+        MotorSpeedRpm = other.MotorSpeedRpm;
+        MotorAccelMode = other.MotorAccelMode;
+        MotorAccelParam1Ms = other.MotorAccelParam1Ms;
+        MotorAccelParam2Ms = other.MotorAccelParam2Ms;
+        Enabled = other.Enabled;
+        RS485Ip = other.RS485Ip;
+        DriverId = other.DriverId;
+        AirspeedAdditionalTorquePercent = other.AirspeedAdditionalTorquePercent;
+        StallAdditionalTorquePercent = other.StallAdditionalTorquePercent;
+        CenteringGain = other.CenteringGain;
+        CenteringGainReversedMotor = other.CenteringGainReversedMotor;
 
-        /// <summary>
-        /// Learned by Center Controls: encoder units per ProSim axis unit (signed). 0 = not learned yet.
-        /// Lets the next centering skip the direction probe.
-        /// </summary>
-        public double CenteringGain { get; set; } = 0.0;
-
-        /// <summary>The <see cref="ReversedMotor"/> value when <see cref="CenteringGain"/> was learned; a change invalidates the gain.</summary>
-        public bool CenteringGainReversedMotor { get; set; } = false;
-
-        public double ConvertTorqueDisplayToActual(double display)
-        {
-            const double TorqueDisplayMax = 100.0;
-            var clamped = Math.Max(0, Math.Min(TorqueDisplayMax, display));
-            return (clamped / TorqueDisplayMax) * TorqueActualMax;
-        }
-
-        public AxisSettings Clone()
-        {
-            return new AxisSettings().CopyFrom(this);
-        }
-
-        public AxisSettings CopyFrom(AxisSettings other)
-        {
-            if (other == null) throw new ArgumentNullException(nameof(other));
-
-            CenterPosition = other.CenterPosition;
-            FullLeftPosition = other.FullLeftPosition;
-            FullRightPosition = other.FullRightPosition;
-            MinTorquePercent = other.MinTorquePercent;
-            MaxTorquePercent = other.MaxTorquePercent;
-            ReversedMotor = other.ReversedMotor;
-            MovingTorquePercentage = other.MovingTorquePercentage;
-            TrimTorquePercent = other.TrimTorquePercent;
-            SelfCenteringSpeed = other.SelfCenteringSpeed;
-            MotorResponse = other.MotorResponse;
-            HydraulicOffTorquePercent = other.HydraulicOffTorquePercent;
-            AutopilotOverridePercent = other.AutopilotOverridePercent;
-            TurnDampingPercent = other.TurnDampingPercent;
-            OutputIntervalMs = other.OutputIntervalMs;
-            SpeedRateLimitPercent = other.SpeedRateLimitPercent;
-            InputIntervalMs = other.InputIntervalMs;
-            TargetFilterAlpha = other.TargetFilterAlpha;
-            MinMotorCommandIntervalMs = other.MinMotorCommandIntervalMs;
-            MotorSpeedRpm = other.MotorSpeedRpm;
-            MotorAccelMode = other.MotorAccelMode;
-            MotorAccelParam1Ms = other.MotorAccelParam1Ms;
-            MotorAccelParam2Ms = other.MotorAccelParam2Ms;
-            Enabled = other.Enabled;
-            RS485Ip = other.RS485Ip;
-            DriverId = other.DriverId;
-            AirspeedAdditionalTorquePercent = other.AirspeedAdditionalTorquePercent;
-            StallAdditionalTorquePercent = other.StallAdditionalTorquePercent;
-            CenteringGain = other.CenteringGain;
-            CenteringGainReversedMotor = other.CenteringGainReversedMotor;
-
-            return this;
-        }
+        return this;
     }
 }

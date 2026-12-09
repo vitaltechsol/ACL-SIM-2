@@ -1,16 +1,15 @@
 ﻿using System.Windows;
 
-namespace ACL_SIM_2
+namespace ACL_SIM_2;
+
+/// <summary>
+/// Interaction logic for MainWindow.xaml
+/// </summary>
+public partial class MainWindow : Window
 {
-    /// <summary>
-    /// Interaction logic for MainWindow.xaml
-    /// </summary>
-    public partial class MainWindow : Window
+    public MainWindow()
     {
-        public MainWindow()
-        {
-            InitializeComponent();
-            // DataContext is set by App.xaml.cs during startup
-        }
+        InitializeComponent();
+        // DataContext is set by App.xaml.cs during startup
     }
 }
