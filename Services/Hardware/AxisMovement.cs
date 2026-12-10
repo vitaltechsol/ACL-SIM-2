@@ -15,7 +15,7 @@ public class AxisMovement : IServoAxis, ITrackingAxis
 {
     private readonly Axis _axis;
     private readonly ModbusClient? _modbusClient;
-    private readonly AxisTorqueControl? _torqueControl;
+    private readonly Action? _applyTorque; // writes the torque the axis wants now (AxisManager.ApplyTorque)
     private readonly AxisEncoder? _axisEncoder;
     private readonly object _servoLock = new object();
     private readonly object? _modbusLock; // Shared lock for thread-safe Modbus access
@@ -92,11 +92,11 @@ public class AxisMovement : IServoAxis, ITrackingAxis
     /// <summary>Minimum RPM the software ramp will issue during acceleration and deceleration.</summary>
     private const int MIN_RAMP_RPM = 1;
 
-    public AxisMovement(Axis axis, ModbusClient? modbusClient = null, AxisTorqueControl? torqueControl = null, object? modbusLock = null, IAppLogger? logger = null, AxisEncoder? axisEncoder = null)
+    public AxisMovement(Axis axis, ModbusClient? modbusClient = null, Action? applyTorque = null, object? modbusLock = null, IAppLogger? logger = null, AxisEncoder? axisEncoder = null)
     {
         _axis = axis ?? throw new ArgumentNullException(nameof(axis));
         _modbusClient = modbusClient;
-        _torqueControl = torqueControl;
+        _applyTorque = applyTorque;
         _modbusLock = modbusLock;
         _logger = logger;
         _axisEncoder = axisEncoder;
@@ -628,38 +628,13 @@ public class AxisMovement : IServoAxis, ITrackingAxis
         WritePn(Pn182, 100);    // Speed loop PI structure (drive default): the PC input (P only) needs it
         // Keep the speed loop mode chosen so far (SetProportionalControl may have run before the first move).
         if (_proportionalControl) SetBitLow(Pn071, BIT_PC); else SetBitHigh(Pn071, BIT_PC);
+        // The torque limits before the servo is enabled: the torque the axis wants now (AxisManager.ApplyTorque, normally
+        // already written by the encoder thread). Moving Torque was written here, in one step: at startup the first speed
+        // loop write lands here, with the control at rest (Min Torque), and the encoder thread wrote it back ~10 ms later.
+        _applyTorque?.Invoke();
         SetBitLow(Pn070, BIT_SON); // Enable servo (active-low)
 
-        // Set torque limit for position movements using MovingTorqueDisplay
-        SetMovingTorqueLimit();
-
         _logger?.Log($"[{_axis.Name}] Servo initialized successfully");
-    }
-
-    /// <summary>
-    /// Sets the moving torque limit for position movements based on MovingTorqueDisplay setting.
-    /// MovingTorqueDisplay is 0-100 (display scale) which maps to 0-300 (actual motor torque scale).
-    /// Uses SetTorqueRight and SetTorqueLeft to set the torque for both directions.
-    /// </summary>
-    private void SetMovingTorqueLimit()
-    {
-        if (_torqueControl == null)
-        {
-            System.Diagnostics.Debug.WriteLine($"[{_axis.Name}] TorqueControl not available, skipping moving torque limit");
-            return;
-        }
-
-        // Convert MovingTorquePercentage (0-100) to actual motor torque (0-300)
-        var torqueActual = _axis.Settings.ConvertTorqueDisplayToActual(_axis.Settings.MovingTorquePercentage);
-        var torqueInt = (int)Math.Round(torqueActual);
-
-        // Clamp to valid range (0-300)
-        torqueInt = Math.Max(0, Math.Min(300, torqueInt));
-
-        // Set torque for both directions using AxisTorqueControl
-        _torqueControl.SetTorqueBoth(torqueInt, torqueInt);
-
-        System.Diagnostics.Debug.WriteLine($"[{_axis.Name}] Moving torque limit set to {torqueInt} (from display value {_axis.Settings.MovingTorquePercentage})");
     }
 
     public void ServoMoveTo(int pulses, int rpm)

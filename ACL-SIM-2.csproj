@@ -27,7 +27,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="EasyModbusTCP" />
+    <!-- A .NET Framework package (NU1701): it works on .NET 10, checked on hardware. -->
+    <PackageReference Include="EasyModbusTCP" NoWarn="NU1701" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="System.IO.Ports" />
     <PackageReference Include="System.ServiceModel.Duplex" />

@@ -6,7 +6,7 @@ namespace ACL_SIM_2.Services.AxisControl;
 // Trim (Roll, Rudder): the ProSim trim value, when trim moves are allowed, and the TrimMoveController that follows it.
 public partial class AxisManager
 {
-    private readonly TrimMoveController _trim;
+    private TrimMoveController _trim; // replaced only by UseTrimClockForTests
     private double _trimBaseCenterOffset; // the last Center Controls result: trim centers are offsets from it
     private double _lastRawTrimValue;     // latest ProSim trim, re-applied after centering, return to trim, power back
 
@@ -38,6 +38,16 @@ public partial class AxisManager
         ApplyRuntimeCenterOffset(center);
     }
 
+
+    /// <summary>
+    /// Test hook: the trim loop on simulated time (<paramref name="clock"/> in ms, <paramref name="delay"/> advancing
+    /// it), so trim tests do not depend on how busy the machine is. Call before the first trim.
+    /// </summary>
+    internal void UseTrimClockForTests(Func<long> clock, Func<int, Task> delay)
+        => _trim = new TrimMoveController(_axisMovement, _axis, new TrimHost(this), TraceLog, _trimTrace, clock, delay);
+
+    /// <summary>Test hook: the trim loop started last (also a restart), null before the first trim.</summary>
+    internal Task? TrimLoopTaskForTests => _trim.LoopTask;
     /// <summary>Test hook: a ProSim trim value, as if received from the simulator.</summary>
     internal void ReceiveTrimForTests(double rawTrim)
         => ProSimManager_OnTrimChanged(this, new DataRefValueChangedEventArgs("trim", rawTrim));

@@ -5,5 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- Report the .editorconfig code-style rules during build (they are suggestions, so they do not fail it). -->
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- No warning goes unnoticed: every warning fails the build (code style rules that are suggestions do not). -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 </Project>

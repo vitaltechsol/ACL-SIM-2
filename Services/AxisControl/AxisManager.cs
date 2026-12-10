@@ -81,7 +81,7 @@ public partial class AxisManager : IDisposable
         }
 
         // Create axis movement controller with ModbusClient, TorqueControl and shared lock for servo control
-        _axisMovement = new AxisMovement(axis, modbusClient, _torqueControl, modbusLock, _logger, axisEncoder);
+        _axisMovement = new AxisMovement(axis, modbusClient, () => ApplyTorque(LatestEncoderPosition), modbusLock, _logger, axisEncoder);
         _returnController = new ReturnToCenterController(_axisMovement, new ReturnToCenterOptions { Rpm = RETURN_TO_CENTER_RPM });
 
         // Torque is computed and written on the encoder thread right after each read (ReadHandler);

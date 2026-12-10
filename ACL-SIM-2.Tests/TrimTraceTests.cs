@@ -74,7 +74,7 @@ public class TrimTraceTests
     }
 
     [Fact]
-    public void Recorder_WritesTheTraceWithHistory_JumpLogLines_AndASummary()
+    public async Task Recorder_WritesTheTraceWithHistory_JumpLogLines_AndASummary()
     {
         var dir = Path.Combine(Path.GetTempPath(), "acl-sim-trim-trace-" + Guid.NewGuid().ToString("N"));
         var log = new List<string>();
@@ -98,8 +98,8 @@ public class TrimTraceTests
             recorder.EndTrim(4000);
             for (var ms = 4000; ms <= 4000 + TrimTraceRecorder.PostMs; ms += 50) recorder.AddSample(At(ms, -194, 0, 1, false, 2.0));
 
-            Assert.True(written.Task.Wait(5000), "trace not written");
-            var lines = File.ReadAllLines(written.Task.Result);
+            var path = await written.Task.WaitAsync(TimeSpan.FromSeconds(5)); // TimeoutException: trace not written
+            var lines = File.ReadAllLines(path);
 
             Assert.StartsWith("# ", lines[0]);
             Assert.Contains("max wrong way 53 units", lines[0]);
@@ -147,7 +147,7 @@ public class TrimTraceTests
         => Assert.False(SpeedLoopController.WantsProportional(true, false, false, false, false, false, false, hydraulicsOn: false));
 
     [Fact]
-    public void Recorder_EventBetweenTrims_IsInTheNextTracesHistory()
+    public async Task Recorder_EventBetweenTrims_IsInTheNextTracesHistory()
     {
         var dir = Path.Combine(Path.GetTempPath(), "acl-sim-trim-trace-" + Guid.NewGuid().ToString("N"));
         var recorder = new TrimTraceRecorder("Roll", WrongWayUnits, FastUnitsPerMs, null, dir);
@@ -165,8 +165,8 @@ public class TrimTraceTests
             recorder.EndTrim(3600);
             for (var ms = 3500; ms <= 3600 + TrimTraceRecorder.PostMs; ms += 50) recorder.AddSample(At(ms));
 
-            Assert.True(written.Task.Wait(5000), "trace not written");
-            var text = File.ReadAllText(written.Task.Result);
+            var path = await written.Task.WaitAsync(TimeSpan.FromSeconds(5)); // TimeoutException: trace not written
+            var text = File.ReadAllText(path);
             Assert.Contains("\"Speed loop: P only\"", text);
             Assert.DoesNotContain("too old", text);
         }
@@ -189,7 +189,7 @@ public class TrimTraceTests
     }
 
     [Fact]
-    public void Recorder_Hold_TracesAHydraulicChangeWithoutATrim_UntilTheHoldEnds_WithoutJumps()
+    public async Task Recorder_Hold_TracesAHydraulicChangeWithoutATrim_UntilTheHoldEnds_WithoutJumps()
     {
         var dir = Path.Combine(Path.GetTempPath(), "acl-sim-trim-trace-" + Guid.NewGuid().ToString("N"));
         var log = new List<string>();
@@ -209,9 +209,9 @@ public class TrimTraceTests
             Assert.False(written.Task.IsCompleted); // not before the hold ends
             recorder.AddSample(At(6000, 0));
 
-            Assert.True(written.Task.Wait(5000), "trace not written");
-            Assert.EndsWith("-Pitch-hydraulics.csv", written.Task.Result);
-            var lines = File.ReadAllLines(written.Task.Result);
+            var path = await written.Task.WaitAsync(TimeSpan.FromSeconds(5)); // TimeoutException: trace not written
+            Assert.EndsWith("-Pitch-hydraulics.csv", path);
+            var lines = File.ReadAllLines(path);
             Assert.EndsWith("hydraulic_level,speed_loop,event", lines[1]);
             Assert.Contains(lines, l => l.StartsWith("0.0,3000,3000,0,") && l.EndsWith(",0.750,PI,"));
             Assert.Contains(lines, l => l.EndsWith(",,,,,,,,,,,,,\"Hydraulics ON\""));
@@ -225,7 +225,7 @@ public class TrimTraceTests
     }
 
     [Fact]
-    public void Recorder_TrimDuringAHold_IsWrittenOnlyOnceTheHoldEnds()
+    public async Task Recorder_TrimDuringAHold_IsWrittenOnlyOnceTheHoldEnds()
     {
         var dir = Path.Combine(Path.GetTempPath(), "acl-sim-trim-trace-" + Guid.NewGuid().ToString("N"));
         var recorder = new TrimTraceRecorder("Roll", WrongWayUnits, FastUnitsPerMs, null, dir);
@@ -240,8 +240,8 @@ public class TrimTraceTests
             for (var ms = 0; ms < 8000; ms += 50) recorder.AddSample(At(ms));
             Assert.False(written.Task.IsCompleted); // trim post window long over, the hold is not
             recorder.AddSample(At(8000));
-            Assert.True(written.Task.Wait(5000), "trace not written");
-            Assert.EndsWith("-Roll-hydraulics.csv", written.Task.Result);
+            var path = await written.Task.WaitAsync(TimeSpan.FromSeconds(5)); // TimeoutException: trace not written
+            Assert.EndsWith("-Roll-hydraulics.csv", path);
         }
         finally
         {
