@@ -1,16 +1,16 @@
 # ACL-SIM 2.0
  Active Control Loading for Flight Simulator.
 
-In a flight simulator, the Active Control Loading system (ACL) provides forces on the control column (an other axis), equivalent to those that would occur in a real aircraft and thus simulates the necessary haptic feedback for the pilot.
+In a flight simulator, the Active Control Loading system (ACL) provides forces on the control column (and other axes), equivalent to those that would occur in a real aircraft and thus simulates the necessary haptic feedback for the pilot.
 
-This sofware enables you to build your own ACL system using affordable hardware and free software.
+This software enables you to build your own ACL system using affordable hardware and free software.
  
 <img width="885" height="685" alt="image" src="https://github.com/user-attachments/assets/421af51c-709c-437e-a99a-700bd7571fd2" />
 
 
 ## Software Required:
 - [ProSim 737](https://homesim.aero/products/prosim737/)
-- Microsfot Flight Simulator 2020, 2024 or P3D v4+
+- Microsoft Flight Simulator 2020, 2024 or P3D v4+
 
 ## Hardware Required (1 per axis):
 - AC Servo Motor (Nema 34, 750 watts AC motors) 90ST-M02430 Motor. Also 80ST-M02430 or 60ST-M01330 could work
@@ -25,39 +25,68 @@ This sofware enables you to build your own ACL system using affordable hardware 
 
 ## Features 
  
-| Axis        | Feature                                           | Status   |
-| ----------- | ------------------------------------------------- | -------- |
-| Pitch Axis  |                                                   |          |
-|             | Self-centering                                    | Complete |
-|             | Load increases as the control moves away          | Complete |
-|             | Load increases when hydraulics are not available  | Complete |
-|             | Load increases with airspeed                      | Complete |
-|             | Fwd Load increases when approaching a stall       | Complete |
-|             | Autopilot moves control column                    | Complete |
-|             | Autopilot disengage override by moving the control| Complete |
-|             | No self-centering with hydraulics off             | Complete |
-|             | Center calibration when starting the sim          | Complete |
-| Roll Axis   |                                                   |          |
-|             | Self-centering                                    | Complete |
-|             | Load increases as the control moves away          | Complete |
-|             | Load increases when hydraulics are not available  | Complete |
-|             | Autopilot moves control wheel                     | Complete |
-|             | Autopilot disengage override by moving the control| Complete |
-|             | Trim Adjustment moves Control wheel               | Complete |
-|             | Center calibration when starting the sim          | Complete |
-| Rudder Axis |                                                   |          |
-|             | Self-centering                                    | Complete |
-|             | Load increases as the control moves away          | Complete |
-|             | Load increased when hydraulics are not available  | Complete |
-|             | No self-centering with hydraulics off             | Complete |
-|             | Trim adjustment moves rudders                     | Complete |
-|             | Center calibration when starting the sim          | Complete |
-| Tiller      |                                                   |          |
-|             | Self-centering                                    | Complete |
-|             | Load increases as the control moves away          | Complete |
-|             | Load increases when hydraulics are not available  | Complete |
-|             | Center calibration when starting the sim          | Complete |
-|             | Center calibration when starting the sim          | Complete |
+| Axis        | Feature                                                                                  | Status   |
+| ----------- | ---------------------------------------------------------------------------------------- | -------- |
+| All Axes    |                                                                                          |          |
+|             | Center calibration when starting the sim (gentle torque ramp, slow sweep through center) | Complete |
+|             | Auto-center waits until ProSim and every enabled drive are ready                         | Complete |
+|             | Load follows the control right away (torque updated every 10 ms)                         | Complete |
+|             | Load changes gradually with the indicated hydraulic pressure                             | Complete |
+|             | Step-by-step calibration; Done saves, detects a reversed motor and centers the axis      | Complete |
+|             | Reconnects on Save after changing the RS485 IP or Driver ID                              | Complete |
+|             | Drive settings re-sent after a lost connection                                           | Complete |
+|             | Modern dark interface; errors shown in the log                                           | Complete |
+|             | Troubleshooting traces (trim, hydraulics, speed loop)                                    | Complete |
+| Pitch Axis  |                                                                                          |          |
+|             | Hydraulics: system A or B (each counted only with its FLT CONTROL switch at ON)          | Complete |
+|             | Self-centering                                                                           | Complete |
+|             | Load increases as the control moves away                                                 | Complete |
+|             | Load increases when hydraulics are not available                                         | Complete |
+|             | Load increases with airspeed                                                             | Complete |
+|             | Fwd Load increases when approaching a stall                                              | Complete |
+|             | Autopilot moves control column                                                           | Complete |
+|             | Autopilot disengage override by moving the control                                       | Complete |
+|             | Normal feel at once after an autopilot override                                          | Complete |
+|             | No self-centering with hydraulics off (column stays where it is left)                    | Complete |
+| Roll Axis   |                                                                                          |          |
+|             | Hydraulics: system A or B (each counted only with its FLT CONTROL switch at ON)          | Complete |
+|             | Self-centering                                                                           | Complete |
+|             | Load increases as the control moves away                                                 | Complete |
+|             | Load increases when hydraulics are not available                                         | Complete |
+|             | Autopilot moves control wheel                                                            | Complete |
+|             | Autopilot disengage override by moving the control                                       | Complete |
+|             | Normal feel at once after an autopilot override                                          | Complete |
+|             | Trim Adjustment moves Control wheel                                                      | Complete |
+|             | Smooth trim with adjustable Trim Torque                                                  | Complete |
+|             | No trim with hydraulics off (applied when power returns)                                 | Complete |
+| Rudder Axis |                                                                                          |          |
+|             | Hydraulics: system A or B (with FLT CONTROL at ON), or Standby (STBY RUD)                | Complete |
+|             | Self-centering                                                                           | Complete |
+|             | Load increases as the control moves away                                                 | Complete |
+|             | Load increases when hydraulics are not available                                         | Complete |
+|             | No self-centering with hydraulics off (pedals stay where they are left)                  | Complete |
+|             | Trim adjustment moves rudders                                                            | Complete |
+|             | Smooth trim with adjustable Trim Torque                                                  | Complete |
+|             | No trim with hydraulics off (applied when power returns)                                 | Complete |
+| Tiller      |                                                                                          |          |
+|             | Hydraulics: system A (system B with NOSE WHEEL STEERING at ALT)                          | Complete |
+|             | Self-centering                                                                           | Complete |
+|             | Load increases as the control moves away                                                 | Complete |
+|             | Load increases when hydraulics are not available                                         | Complete |
+|             | Turn damping: resistance grows with turning speed                                        | Complete |
+
+How each axis follows its hydraulic systems is explained in [HYDRAULICS.md](HYDRAULICS.md).
+
+## Building from Source
+
+Requires Windows and the .NET 10 SDK.
+
+```
+dotnet build ACL-SIM-2.slnx --configuration Release
+dotnet test ACL-SIM-2.slnx --configuration Release
+```
+
+The tests run against simulated drives and need no hardware or ProSim. GitHub Actions builds and tests every push and every pull request to `master`.
 
 
 ## Improvements from v1.0:
