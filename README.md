@@ -4,9 +4,7 @@
 In a flight simulator, the Active Control Loading system (ACL) provides forces on the control column (and other axes), equivalent to those that would occur in a real aircraft and thus simulates the necessary haptic feedback for the pilot.
 
 This software enables you to build your own ACL system using affordable hardware and free software.
- 
-<img width="885" height="685" alt="image" src="https://github.com/user-attachments/assets/421af51c-709c-437e-a99a-700bd7571fd2" />
-
+<img width="887" height="560" alt="image" src="https://github.com/user-attachments/assets/1a772642-ff7f-4541-b737-fa3f650c0f5d" />
 
 ## Software Required:
 - [ProSim 737](https://homesim.aero/products/prosim737/)
@@ -15,12 +13,13 @@ This software enables you to build your own ACL system using affordable hardware
 ## Hardware Required (1 per axis):
 - AC Servo Motor (Nema 34, 750 watts AC motors) 90ST-M02430 Motor. Also 80ST-M02430 or 60ST-M01330 could work
 - AASD-15A Servo Driver with RS482/RS485 support (By default not included) 
+
 - [Ethernet RS485 Controller](https://www.amazon.com/dp/B09MBW9WFL?ref_=ppx_hzsearch_conn_dt_b_fed_asin_title_1) 
 
 ## Hardware Manual
 - [View Manual](https://docs.google.com/document/d/1OZCoD0gJwy6FVb6QmBKL6L0vCG27Hsr1-_H7w8xsUco/edit?usp=sharing)
 
-## Software Manual
+## Software Manual (2.1.0)
 - [View Manual](https://github.com/vitaltechsol/ACL-SIM-2/blob/master/MANUAL.md)
 
 ## Features 
