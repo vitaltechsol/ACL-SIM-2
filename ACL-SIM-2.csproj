@@ -4,7 +4,6 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <RootNamespace>ACL_SIM_2</RootNamespace>
-    <Nullable>enable</Nullable>
     <UseWPF>true</UseWPF>
     <ApplicationIcon>images\acl_logo_transparent.ico</ApplicationIcon>
   </PropertyGroup>
@@ -15,7 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include=".github\copilot-instructions.md" />
+    <None Include=".github\development-instructions.md" />
     <None Include="ACL-SIM-2.Tests\ACL-SIM-2.Tests.csproj" />
   </ItemGroup>
 
@@ -28,12 +27,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="EasyModbusTCP" Version="5.6.0" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="9.0.0" />
-    <PackageReference Include="System.IO.Ports" Version="7.0.0" />
-    <PackageReference Include="System.ServiceModel.Duplex" Version="4.10.3" />
-    <PackageReference Include="System.ServiceModel.NetTcp" Version="4.10.3" />
-    <PackageReference Include="System.ServiceModel.Primitives" Version="4.10.3" />
+    <!-- A .NET Framework package (NU1701): it works on .NET 10, checked on hardware. -->
+    <PackageReference Include="EasyModbusTCP" NoWarn="NU1701" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="System.IO.Ports" />
+    <PackageReference Include="System.ServiceModel.Duplex" />
+    <PackageReference Include="System.ServiceModel.NetTcp" />
+    <PackageReference Include="System.ServiceModel.Primitives" />
   </ItemGroup>
 
   <ItemGroup>

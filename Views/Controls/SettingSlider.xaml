@@ -1,0 +1,97 @@
+<UserControl x:Class="ACL_SIM_2.Views.Controls.SettingSlider"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             x:Name="Root"
+             d:DesignWidth="560"
+             Margin="0,3">
+    <!-- One compact row:  Label | − [slider] + | [value unit]
+         Optional description on a second line, optional end captions under the track. -->
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="{Binding LabelWidth, ElementName=Root}"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Column="0"
+                   Text="{Binding Label, ElementName=Root}"
+                   ToolTip="{Binding Description, ElementName=Root}"
+                   Style="{StaticResource FieldLabelText}"
+                   TextTrimming="CharacterEllipsis"
+                   Margin="0,0,8,0"/>
+
+        <RepeatButton x:Name="DecreaseButton" Grid.Column="1"
+                      Content="−" Delay="400" Interval="70"
+                      Style="{StaticResource StepperButton}"
+                      ToolTip="Decrease"
+                      Click="DecreaseButton_Click"/>
+
+        <Slider x:Name="PART_Slider" Grid.Column="2" Margin="8,0"
+                Style="{StaticResource ModernSlider}"
+                Minimum="{Binding Minimum, ElementName=Root}"
+                Maximum="{Binding Maximum, ElementName=Root}"
+                SmallChange="{Binding Step, ElementName=Root}"
+                LargeChange="{Binding LargeStep, ElementName=Root}"
+                TickFrequency="{Binding SnapInterval, ElementName=Root}"
+                IsSnapToTickEnabled="{Binding IsSnapEnabled, ElementName=Root}"
+                Value="{Binding Value, ElementName=Root, Mode=TwoWay}"/>
+
+        <RepeatButton x:Name="IncreaseButton" Grid.Column="3"
+                      Content="+" Delay="400" Interval="70"
+                      Style="{StaticResource StepperButton}"
+                      ToolTip="Increase"
+                      Click="IncreaseButton_Click"/>
+
+        <!-- Editable value pill -->
+        <Border x:Name="ValuePill" Grid.Column="4" Margin="10,0,0,0"
+                Background="{StaticResource InputBackgroundBrush}"
+                BorderBrush="{StaticResource InputBorderBrush}"
+                BorderThickness="1" CornerRadius="5"
+                Padding="6,0" Height="24" Width="72"
+                Cursor="IBeam">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <TextBox x:Name="ValueBox"
+                         Background="Transparent" BorderThickness="0"
+                         Foreground="{StaticResource TextPrimaryBrush}"
+                         CaretBrush="{StaticResource TextPrimaryBrush}"
+                         SelectionBrush="{StaticResource AccentBrush}"
+                         FontSize="12" FontWeight="SemiBold"
+                         MinWidth="20" Padding="0"
+                         TextAlignment="Right" VerticalAlignment="Center"
+                         FocusVisualStyle="{x:Null}"
+                         ToolTip="Type a value and press Enter"
+                         KeyDown="ValueBox_KeyDown"
+                         LostKeyboardFocus="ValueBox_LostKeyboardFocus"
+                         GotKeyboardFocus="ValueBox_GotKeyboardFocus"
+                         PreviewMouseLeftButtonDown="ValueBox_PreviewMouseLeftButtonDown"/>
+                <TextBlock Text="{Binding Unit, ElementName=Root}"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           FontSize="11" Margin="3,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Optional end captions (e.g. Left / Right) under the track -->
+        <Grid x:Name="CaptionRow" Grid.Row="1" Grid.Column="2" Margin="8,0" Visibility="Collapsed">
+            <TextBlock x:Name="MinCaption" Style="{StaticResource CaptionText}" HorizontalAlignment="Left"/>
+            <TextBlock x:Name="MaxCaption" Style="{StaticResource CaptionText}" HorizontalAlignment="Right"/>
+        </Grid>
+
+        <!-- Optional helper text -->
+        <TextBlock x:Name="DescriptionText" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="5"
+                   Text="{Binding Description, ElementName=Root}"
+                   FontSize="11"
+                   Foreground="{StaticResource TextMutedBrush}"
+                   TextWrapping="Wrap"
+                   Margin="0,1,0,0"/>
+    </Grid>
+</UserControl>

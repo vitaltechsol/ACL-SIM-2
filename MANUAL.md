@@ -20,8 +20,9 @@
 11. [Axis Setup – Hydraulics](#11-axis-setup--hydraulics)
 12. [Axis Setup – Position Movement Test](#12-axis-setup--position-movement-test)
 13. [Axis Setup – Pitch Extras *(Pitch only)*](#13-axis-setup--pitch-extras-pitch-only)
-14. [Per-Axis Feature Summary](#14-per-axis-feature-summary)
-15. [Saving Settings](#15-saving-settings)
+14. [Axis Setup – Tiller Extras *(Tiller only)*](#14-axis-setup--tiller-extras-tiller-only)
+15. [Per-Axis Feature Summary](#15-per-axis-feature-summary)
+16. [Saving Settings](#16-saving-settings)
 
 ---
 
@@ -60,18 +61,21 @@ The main window shows a live dashboard for all four axes: **Pitch**, **Roll**, *
 | Element | Description |
 |---|---|
 | **Settings** | Opens the global settings window. |
-| **Center All** | Commands all enabled axes to find their physical center point simultaneously. The simulator is paused during centering. |
+| **Center All** | Commands all enabled axes to find their physical center point simultaneously. The simulator is paused during centering. Each axis first raises its torque gradually to Moving Torque over 3 seconds (so the controls do not jump), then moves smoothly toward center, then sweeps slowly through center once in each direction to find exactly where ProSim reads it as centered, and parks there. Keep hands off the controls while this runs (a few seconds). The first run on an axis also makes a small test move to learn its direction; this is remembered for later runs. |
 | **Connect / Disconnect** | Connects or disconnects from ProSim. |
-| **Enable checkbox** | Enables or disables an axis. Disabled axes send no motor commands. |
+| **Enable checkbox** | Enables or disables an axis. Turning an axis off stops its motor and closes its RS485 connection; disabled axes send no motor commands. Turning it on connects to the drive again (the choice is saved at once). |
 | **Setup button** | Opens the Axis Setup window for that axis. |
 | **Encoder** value | Raw encoder position relative to the calibrated center (0 = center). |
 | **Encoder bar** | Visual bar showing how far off center the axis is. |
 | **Torque** display | Current torque level being sent to the motor (0–100 display scale). |
 | **% from center** | How far the control is from center as a percentage of its full range. |
 | **RS485 dot** | Green = connected to the motor driver. Gray/red = disconnected. |
-| **Hydraulics dot** | Green = hydraulics available in ProSim. Red = hydraulics off. |
+| **Hydraulics dot** | Green = this control has hydraulic power in ProSim. Red = no hydraulic power for this control (see §11: each axis has its own systems). |
 | **Auto Pilot dot** | Green = ProSim autopilot is engaged on this axis. |
 | **Moving dot** | Orange = motor is actively commanding movement. |
+| **Log** | Status messages: connections, centering, speed loop changes, trim summaries, and any error (a failed motor command, a settings file that cannot be read, …). |
+
+When you close the application, each enabled axis sends its motor one stop command before its connection is closed.
 
 ---
 
@@ -83,7 +87,7 @@ Open by clicking **Settings** in the top-left of the main window.
 |---|---|---|
 | **ProSim IP** | `127.0.0.1` | IP address of the machine running ProSim-AR. Use `127.0.0.1` if on the same PC. |
 | **Auto connect to ProSim** | Off | When enabled, ACL-SIM automatically connects to ProSim when the application starts. Saves one manual click per session. |
-| **Auto center axis on startup** | Off | When enabled, *Center Controls* runs automatically after ProSim connects on startup. Useful for a fully automated startup routine. Requires hydraulics to be available and ProSim to be running. |
+| **Auto center axis on startup** | Off | When enabled, *Center Controls* runs automatically on startup as soon as ProSim is connected, every enabled axis's motor driver is responding, and ProSim has sent the axis positions (it waits up to 30 seconds, logging what it is waiting for, then centers the axes that are ready). Useful for a fully automated startup routine. Requires hydraulics to be available and ProSim to be running. |
 
 > **Tip – Auto Connect + Auto Center:** Enable both for a hands-off startup. The application will connect to ProSim and immediately center all axes without any interaction.
 
@@ -116,7 +120,9 @@ These settings tell ACL-SIM how to communicate with the motor driver for this sp
 | **Driver ID** | 1 – 10 | Modbus unit identifier (slave address) for this axis's AASD servo driver. Each driver on the bus must have a unique ID. Typically: Pitch=1, Roll=2, Rudder=3, Tiller=4. |
 | **Motor Reversed** | On/Off | Flips the encoder sign and all movement directions. Enable if the motor is wired or physically mounted in reverse — the encoder bar and all percentages will still read correctly after enabling this. |
 
-> **Changing IP or Driver ID:** If you change either of these while the application is running, close and reopen the setup window (or restart the application) to reconnect with the new settings.
+> **Changing IP or Driver ID:** click **Save**: the axis stops its motor, disconnects and reconnects with the new settings at once (the log shows "Connection settings changed - encoder and torque control reconnected"). While the autopilot is engaged on the axis the reconnection is skipped (the log says so); save again once the autopilot is off.
+
+**Drive parameters.** As soon as the drive answers, ACL-SIM writes it the **Self Centering Speed** and **Motor Response** (§9) and logs "Drive parameters sent". It writes them again after any lost connection or read error, since the drive may have restarted with its own stored values.
 
 ---
 
@@ -145,6 +151,13 @@ Follow the sequential steps that appear:
 | **3** | Set Full Right (Pitch: Set Full Back) | Move the control to full right (or full back for pitch) and click. Stores the positive distance from center. |
 | **4** | Done | Return the control to center, release it, then click **Done** to exit calibration. |
 
+What **Done** does:
+
+- **Saves the calibration at once** (no need to click Save for it; closing the window keeps it).
+- **Detects a reversed motor:** if Full Left came out to the right of Full Right, both distances are flipped and **Motor Reversed** is turned on.
+- **Keeps the current center when you skip Set Center:** you can redo only the end points without touching the center.
+- **Centers the axis** (the same routine as **Center All**, for this axis only): the autopilot is disengaged, the simulator is paused during the run and the window shows a centering overlay. Keep hands off the control. The centering keeps running if you close the window, and closing the window never starts another one.
+
 > **Why relative distances?** The system stores Full Left and Full Right as encoder counts *relative to center* (not absolute values). This means if you run **Center Controls** again later, the full travel range scales correctly with the new center — you do not need to recalibrate after every centering run.
 
 > **Pitch naming:** For the pitch axis the labels read *Full Forward* (nose down / stick forward) and *Full Back* (nose up / stick back) instead of Left/Right.
@@ -164,6 +177,16 @@ Controls how much resistance the motor applies at rest, as a function of how far
 
 Between center and the limits, torque increases linearly from Min to Max proportional to how far the control is displaced.
 
+The torque is recalculated and sent to the motor after every encoder reading (about every 10 ms), and is only re-sent when the value changes. Changes to Min / Max Torque therefore take effect on the motor right away, even before you click Save (Save is still required to keep them).
+
+**While trimming** (Roll and Rudder), position-based torque stays active, measured from the new trimmed center, so the control resists being pushed away from the trim position. While the motor moves the control to the new trim position, the torque is raised to **Trim Torque** (see [Section 10](#10-axis-setup--auto-pilot--trim)) so it has enough force to finish the trim move. The raise does not apply to a control held by hand ahead of the trim (more than 0.5% of travel ahead of the moving trim position): it keeps plain position torque, which falls to Min Torque when the trim position reaches it and rises again as the trim moves on past it. A control that is still where the previous trim left it (it stopped short of the trim position), where the return to trim after an autopilot disconnect left it (after a manual override that return runs at the normal torque, so friction can stop the wheel short), or that lags behind when you reverse the trim, is not treated as held: the raise waits until the trim position has passed it and then drags it along. When a trim starts (or reverses), the raise waits while the motor is still pulling the control toward its previous position, so the control does not kick toward the opposite side; it then fades in over half a second. Even a short trim gets the full raise before it fades out. As soon as the trim stops changing and the motor has finished its last trim move, it fades back to Min Torque over half a second, so you can take the control by hand right after trimming.
+
+**Smooth starts** (all axes). At rest, friction can stop the control a few units short of where the motor is told to hold it. With the drive's normal speed control, the drive then kept building up its push, and released it as a jerk toward the opposite side when the torque rose (a trim, or airspeed and stall torque on Pitch). So on every axis (Pitch, Roll, Rudder, Tiller) the drive's speed control runs in **proportional-only** mode while you fly and trim: it pushes in proportion to the gap and cannot store anything up, and all controls feel the same. It switches back to its normal mode (with integral action, which lands precisely) whenever the motor positions the control: Center Controls, autopilot, the return to trim after the autopilot disengages, and the position test. It also stays in normal mode while the axis has no hydraulic power (§11): Pitch and Rudder then do not self-center, and proportional-only control would let the control creep under a light push. Each switch is logged ("Speed loop: P only" / "Speed loop: PI").
+
+The switch back to proportional-only waits until the control rests on the position the drive holds it at, with little effort from the drive, for 0.3 s: the drive keeps the push it has stored up when it changes mode, and switching while the control is held away (for example when hydraulic power comes back with your hand on it) let that push drive the released control to its stop. If you keep holding the control, the wait can last a while; the log then says "Speed loop: staying PI until the control rests on the drive command" with what it is waiting for, once the wait passes 0.6 s, then after 10 s, after 1 min, then every 10 min. Let go of the control and it switches.
+
+This uses the drive's PC input (function 21) over Modbus and needs the drive's Pn182 at 100 (its default), which the app writes when it sets up the drive.
+
 > **Tip:** A typical realistic setup uses a Min around 5–15 and a Max around 25–50. The difference between Min and Max determines how much the feel changes across travel.
 
 ---
@@ -175,7 +198,9 @@ Controls the motor's built-in self-centering behavior (the return-to-center spri
 | Setting | Default | Range | Internal Scale | Description |
 |---|---|---|---|---|
 | **Self Centering Speed** | 50 | 1 – 100 | 0 – 1000 (actual) | How quickly the motor returns the control to center when released. Sent directly to the motor's centering speed register. |
-| **Dampening** | 10 | 0 – 100 | 5 – 1000 (actual) | The motor's built-in damping coefficient. Higher values resist rapid control movements more. |
+| **Motor Response** | 10 | 0 – 100 | 5 – 1000 (actual) | How quickly the motor reacts: the drive's current loop gain (Pn192). Formerly called **Dampening**. |
+
+Both are written to the drive as soon as you change them (click **Save** to keep them), and again whenever the drive (re)connects (§6).
 
 ### Self Centering Speed – Pros and Cons
 
@@ -186,11 +211,11 @@ Controls the motor's built-in self-centering behavior (the return-to-center spri
 **High (60–100):**
 - At very high values, the control may overshoot center and oscillate briefly.
 
-> **Note for Pitch axis:** When hydraulics are off in ProSim, the centering speed is automatically set to `0` (motor locks, simulating hydraulic jam). The value is restored to your configured setting when hydraulics come back on. This behavior is unique to Pitch.
+> **Note for Pitch and Rudder:** Without hydraulic power (§11) the centering speed is automatically set to `0`. The control then does not self-center: it stays where you leave it, as in the real aircraft. It is not locked; it moves against the Hydraulic Off Torque. The value is restored to your configured setting when hydraulic power comes back.
 
-### Dampening – Pros and Cons
+### Motor Response – Pros and Cons
 
-Adjust to remove oscillations when releasing the controls.
+Adjust to remove oscillation when you release the controls: the right value depends on the axis, so try both directions and keep the one that settles fastest without buzzing. Formerly called **Dampening**; a saved value carries over.
 
 ---
 
@@ -208,7 +233,7 @@ Configures how the motor moves when following autopilot commands or trim changes
 
 When the autopilot is engaged, the motor actively holds the controls at the commanded position. If the pilot physically pushes against the control with enough force, the autopilot should disengage.
 
-When the motor's measured external torque exceeds the Moving Torque plus this override value, the motor stops, the autopilot is disengaged via ProSim, and the control returns to center (Roll: to the current aileron trim position). The return uses Moving Torque and is checked against the drive's position until it lands within tolerance; if you are still holding the control, it settles there as soon as you let go.
+When the motor's measured external torque exceeds the Moving Torque plus this override value, the motor stops, the autopilot is disengaged via ProSim, and the control returns to center (Roll: to the current aileron trim position). The torque goes back to the normal feel for the control's position at once (eased over 0.3 s), since you are now flying it; when you let go, the control returns to center at the Self Centering Speed. (When the autopilot is turned off by its button or by ProSim, nobody is holding the control: that return uses Moving Torque and is checked against the drive's position until it lands within tolerance.)
 
 **Low (1–10%):**
 - ✅ Very light touch disengages autopilot.
@@ -231,6 +256,8 @@ When the motor's measured external torque exceeds the Moving Torque plus this ov
 
 The maximum RPM the servo motor uses when moving to an autopilot target or trim position. The software ramp accelerates from 1 RPM up to this value.
 
+**Center All** also uses this value as its top speed when the control starts far from center: each move toward center is a single motor command whose speed depends on the distance (5 RPM for short moves, up to this value for long ones). The final slow sweep through center is not affected.
+
 **Low (1–14 RPM):**
 - ✅ Smoother, slower movement
 - ❌ Can fall behind the autopilot target or large trim changes, so the control may not reach an accurate position.
@@ -251,7 +278,9 @@ The maximum RPM the servo motor uses when moving to an autopilot target or trim 
 |---|---|
 | 20% | 0 – 100% |
 
-The torque sent to the motor while it is actively moving — during autopilot tracking, trim movement, centering, or a position test. This replaces the normal position-based torque (Min/Max Torque) for the duration of the movement.
+The torque sent to the motor while it is actively moving — during autopilot tracking, the return to center after the autopilot disengages, centering, or a position test. This replaces the normal position-based torque (Min/Max Torque) for the duration of the movement.
+
+Trim movement is the exception: it keeps the position-based torque, raised to Trim Torque near the trim position (see [Section 8](#8-axis-setup--torque-settings) and Trim Torque below).
 
 **Low (0–15%):**
 - ❌ Movement will not be as smooth
@@ -261,6 +290,28 @@ The torque sent to the motor while it is actively moving — during autopilot tr
 - ✅ Motor holds its position firmly against any hand pressure during autopilot.
 - ❌ Pushing against an engaged autopilot requires significant force.
 - ❌ If set too high will be hard to override by hand.
+
+---
+
+### Trim Torque (Roll and Rudder)
+
+| Default | Range |
+|---|---|
+| 4× Min Torque (never above Max Torque) | 0 – 100% |
+
+The torque near the trim position while a trim move runs: it is what moves the control to the new trim position against its springs and friction, and holds it there. Until you change it, it follows 4× Min Torque.
+
+**Too low:**
+- ❌ Trim stops short of the trim position, especially far from center, or the control moves in jerks (sticks, then slips).
+
+**Too high:**
+- ❌ The control feels stiff around the trim position while trimming.
+
+> **Tip:** Raise it if trim stops short of where it should be. With a very low Min Torque (for a light feel at center), set Trim Torque explicitly — around 7% works on the reference hardware.
+
+**Trim traces (Roll and Rudder):** every trim is recorded to `%APPDATA%\ACL-SIM-2\trim-traces\<date-time>-<axis>.csv`, from 2 seconds before it starts until 1.5 seconds after it ends: control position, the drive's commanded position, the trim position, the torque limit sent to the drive and the torque the drive actually puts out, for every encoder reading (the last 50 traces are kept). The main window log shows the state at the start of each trim, a **JUMP** line whenever the control moves against the trim direction or much faster than a trim moves it (with the torque values at that moment), and a one-line summary with the file name when the trace is saved.
+
+**Other traces (all axes):** the same folder also gets a trace whenever an axis's hydraulic power is lost or comes back (`<date-time>-<axis>-hydraulics.csv`, 12 seconds), and when the speed loop waits a long time before switching to proportional-only and when it switches (`<date-time>-<axis>-speed-loop.csv`, a few seconds each; never the whole wait, since a running trace slows the torque updates). Traces include the hydraulic power level and the speed loop mode (P / PI). They are meant for troubleshooting: send them along with the log when you report a problem.
 
 ---
 
@@ -368,11 +419,33 @@ The blend ratio is `Param2 / (Param1 / 2)`, clamped to [0, 1].
 
 ## 11. Axis Setup – Hydraulics
 
-Simulates the effect of losing hydraulic pressure on the control loading.
+Simulates the effect of losing hydraulic pressure on the control loading. The full background (how the 737 is plumbed and why each axis behaves as it does) is in `HYDRAULICS.md`.
+
+### Which systems power each axis
+
+Each axis follows the systems that power its control in the 737NG, read from ProSim (system A and B pressures, the FLT CONTROL A/B switches, the standby rudder lights and the NOSE WHEEL STEERING switch):
+
+| Axis | Has hydraulic power when |
+|---|---|
+| Pitch, Roll | System A **or** B has pressure, counting a system only while its FLT CONTROL switch is at ON |
+| Rudder | The same, **or** the standby system feeds the rudder (STBY RUD ON lit, no standby low pressure) |
+| Tiller | System A has pressure (system B with NOSE WHEEL STEERING at ALT) |
+
+Losing one system therefore changes nothing: as in the aircraft, the other one keeps the feel normal.
+
+The change is gradual and follows the hydraulic pressure on the lower display: full normal feel from 2700 psi, full Hydraulic Off Torque at 100 psi and below, and a mix in between (halfway at 1400 psi). ProSim's own pressure value moves much faster than the display, so the app moves it at the display's speed (about 5 s from full to none) and the control gets heavier as the display falls, also after a FLT CONTROL switch or the test button. Pitch and Rudder stop self-centering once the indicated pressure falls to 1400 psi, and center again above 1600 psi. Their centering speed follows the pressure: when power comes back a control left off center returns slowly at first, reaching the configured Self Centering Speed at full pressure (about 2 s).
+
+### Without hydraulic power
+
+- **Torque:** the Hydraulic Off Torque replaces the position-based torque (see below).
+- **Pitch and Rudder do not self-center:** the centering speed goes to 0, so the column or pedals stay where you leave them, as in the real aircraft. They are not locked: you move them against the Hydraulic Off Torque.
+- **Roll and Tiller** keep self-centering.
+- **No trim** on Roll and Rudder (there is no aileron trim in manual reversion). When power comes back, the controls move to the current ProSim trim.
+- **Autopilot disconnect on Pitch:** the column stays where the autopilot left it instead of returning to the trimmed center, and returns once power is back.
 
 ### Test Hydraulics Off
 
-Click **Test Hydraulics Off** to toggle the hydraulics-off state manually for this axis, without needing to disable hydraulics in ProSim. The button turns blue while active. Click **Done** to restore normal operation.
+Click **Test Hydraulics Off** to make this axis behave as without hydraulic power (torque, self-centering and trim as above), without needing to change anything in ProSim. The button turns blue while active. Click **Done** to restore normal operation.
 
 Use this to verify your **Hydraulic Off Torque** setting without flying a failure scenario.
 
@@ -382,16 +455,16 @@ Use this to verify your **Hydraulic Off Torque** setting without flying a failur
 |---|---|
 | 80% | 0 – 100% |
 
-The fixed torque applied equally in both directions when hydraulics are unavailable. Normal position-based torque (Min/Max) is **completely replaced** by this value while hydraulics are off.
+The fixed torque applied equally in both directions when the control has no hydraulic power. Normal position-based torque (Min/Max) is **completely replaced** by this value once the power is gone (with partial pressure, the two are mixed).
 
-> **Pitch special behavior:** When hydraulics go off for the **Pitch** axis, the self-centering speed is also set to 0. The column locks in place with this torque value, simulating a jammed hydraulic column. The speed is automatically restored when hydraulics come back.
+> **Pitch and Rudder:** without hydraulic power the self-centering speed is also set to 0, so the control stays where you leave it and this torque is the resistance you push against. The speed is automatically restored when hydraulic power comes back.
 
 **Low (0–20%):**
 - ✅ Control can still be moved against the resistance.
 - ❌ If too low then won't feel like a real hydraulic failure; too easy to move.
 
 **High (60–100%):**
-- ✅ Very heavy feel — realistic simulation of manual reversion or hydraulic jam.
+- ✅ Very heavy feel — realistic simulation of manual reversion.
 - ❌ At 100%, physically overpowering the control may be impossible to move and override.
 
 ---
@@ -405,6 +478,8 @@ Allows you to manually drive the axis to any position to verify calibration and 
 Click **Test** to start position test mode. The autopilot tracking loop is suspended so the slider has full control. Click **Done** to stop and return the motor to its default state.
 
 > During test mode, Moving Torque (not position-based torque) is active.
+
+A motor command that fails during the test (for example a brief RS485 error) is logged and the test keeps following the slider. Closing the window ends the test.
 
 ### Target Slider
 
@@ -437,7 +512,7 @@ An additional torque amount added on top of the normal position-based torque, sc
 
 The scaled addition is: `(IAS / 500) × AirspeedAdditionalTorquePercent` added to the current position torque.
 
-This torque is **only applied** during normal (non-moving, non-hydraulics-off) operation. It does not apply when the motor is moving for autopilot, trim, or during hydraulics-off.
+This torque is **only applied** together with the position-based torque. It does not apply while the motor is moving the column (autopilot, centering, position test), and it fades out with the hydraulic power (none without hydraulics).
 
 Updates are throttled to a maximum of once every 50 ms to avoid flooding the bus with rapid speed changes.
 
@@ -476,7 +551,37 @@ After 2 seconds the stall torque fades and normal torque resumes.
 
 ---
 
-## 14. Per-Axis Feature Summary
+## 14. Axis Setup – Tiller Extras *(Tiller only)*
+
+These settings are only available on the **Tiller** axis setup window.
+
+### Turn Damping (%)
+
+| Default | Range |
+|---|---|
+| 0% (off) | 0 – 100% |
+
+Makes the tiller feel like it turns through a thick liquid: the faster you turn it, the harder it resists. It adds torque on top of the normal position-based torque, in proportion to how fast the tiller moves. Near full travel, each 1 of **Turn Damping** adds 1.6% of torque when the tiller moves one full side's travel (center to full left or right) per second: at Turn Damping 60, 96% at that speed (capped at 100%), and half that at half the speed. Holding the tiller still adds nothing. Formerly called **Friction**; a saved value carries over.
+
+Turn Damping follows the position-based torque: it is lighter near center and full at full travel. At center it is the setting × Min Torque / Max Torque (with Min 5 and Max 15, a third). This keeps slow turns near center smooth: there the torque is low, and full-strength turn damping made the motor tick.
+
+- **Turning away from center:** the whole speed is resisted.
+- **Turning back toward center:** the motor already pulls the tiller toward center up to the **Self Centering Speed** (§9). Turn Damping only resists you turning it back faster than that. Releasing the tiller still returns it at the Self Centering Speed: lower that setting for a slower, heavier return.
+
+The control's speed is measured from the encoder readings (about every 10 ms, smoothed over about 30 ms), and the torque follows on the next reading. Turn Damping rises at once when you turn faster but falls back slowly (over about 0.3 s) when you slow down or stop: a slow push is never perfectly steady, and damping that followed every small dip moved the low torque near center up and down, felt as vibration. When the tiller returns toward center, turn damping drops within a few hundredths of a second. Like the position-based torque, turn damping does not apply while the motor moves the tiller (centering, position test), and it fades out with the hydraulic power (none without hydraulics). The total is capped at 100% (300 actual).
+
+**Low (up to about 30%):**
+- ✅ Light damping; quick flicks feel heavier, slow turns feel normal.
+
+**High (about 50–70%):**
+- ✅ Strong "thick liquid" feel.
+- ❌ Fast turns can reach the motor's full torque; the tiller can feel stiff.
+
+> **Tip:** Changes apply right away (the "Adding now" line under the slider shows the turn damping torque being added as you turn the tiller; 0 when it stands still). Start around 40% and raise it until fast turns feel right; about 60% suits most.
+
+---
+
+## 15. Per-Axis Feature Summary
 
 This table shows which settings and automatic behaviors are active for each axis.
 
@@ -485,7 +590,7 @@ This table shows which settings and automatic behaviors are active for each axis
 | Position Calibration | ✅ | ✅ | ✅ | ✅ |
 | Min / Max Torque (position-based) | ✅ | ✅ | ✅ | ✅ |
 | Self Centering Speed | ✅ | ✅ | ✅ | ✅ |
-| Dampening | ✅ | ✅ | ✅ | ✅ |
+| Motor Response | ✅ | ✅ | ✅ | ✅ |
 | Motor Reversed | ✅ | ✅ | ✅ | ✅ |
 | Motor Max Speed (RPM) | ✅ | ✅ | ✅ | ✅ |
 | Moving Torque | ✅ | ✅ | ✅ | ✅ |
@@ -497,14 +602,16 @@ This table shows which settings and automatic behaviors are active for each axis
 | **Autopilot Override %** | ✅ | ✅ | ❌ | ❌ |
 | **Autopilot Tracking Loop** | ✅ | ✅ | ❌ | ❌ |
 | **Trim Movement** | ❌ | ✅ | ✅ | ❌ |
-| **Hydraulics-Off Speed Lock** | ✅ | ❌ | ❌ | ❌ |
+| **No self-centering without hydraulics** | ✅ | ❌ | ✅ | ❌ |
+| **Hydraulic systems** | A, B | A, B | A, B, Standby | A (B on ALT) |
 | **Airspeed Additional Torque** | ✅ | ❌ | ❌ | ❌ |
 | **Stall Additional Torque** | ✅ | ❌ | ❌ | ❌ |
+| **Turn Damping** | ❌ | ❌ | ❌ | ✅ |
 
 ### Pitch
 
 - Full autopilot column movement driven by ProSim `B_PITCH_CMD` and elevator position.
-- Column locks (centering speed → 0) when hydraulics go off; unlocks when hydraulics return.
+- Without hydraulic power (A and B both lost) the column does not self-center (centering speed → 0): it stays where you leave it. Centering returns with the power.
 - Torque increases progressively with airspeed (IAS 0–500 kts).
 - Extra forward stick force for 2 seconds when ProSim reports a stall.
 - Manual override detection: pushing the column against autopilot with enough force disengages AP in ProSim.
@@ -512,32 +619,38 @@ This table shows which settings and automatic behaviors are active for each axis
 ### Roll
 
 - Full autopilot wheel movement driven by ProSim `B_ROLL_CMD` and aileron position.
-- Trim changes from ProSim (`TrimAileron`) drive the wheel to the trimmed position when autopilot is off. Trim range: ProSim `0..9` maps to `0..75%` wheel travel.
+- Trim changes from ProSim (`TrimAileron`) drive the wheel to the trimmed position when autopilot is off, at a steady pace that follows the trim (the move speed is matched to how fast the trim changes, and the drive's own smoothing blends the steps). Trim range: ProSim `0..9` maps to `0..50%` wheel travel.
 - After **Center Controls** completes for roll, the current trim value is immediately re-applied using the new center as the base.
 - Manual override detection works the same as Pitch. When the autopilot disengages, the wheel returns to the current aileron trim position (calibrated center when trim is 0).
 
 ### Rudder
 
 - No autopilot tracking (rudder is not moved by the autopilot in ProSim-AR).
-- Trim changes from ProSim (`TrimRudder`) drive the pedals to the trimmed position when autopilot is off. Trim range: ProSim `0..15` maps to `0..100%` rudder travel.
+- Trim changes from ProSim (`TrimRudder`) drive the pedals to the trimmed position when autopilot is off. Trim range: ProSim `0..15` maps to `0..50%` rudder travel.
 - After **Center Controls** completes for rudder, the current trim value is immediately re-applied.
 - No Autopilot Override slider (not needed without AP tracking).
+- Without hydraulic power (A, B and Standby all lost) the pedals do not self-center (centering speed → 0) and do not follow the rudder trim. The standby system keeps them powered when only A and B are lost.
 
 ### Tiller
 
 - No autopilot tracking or trim.
 - Self-centering and position-based torque operate normally.
-- Hydraulics Off Torque applies, but there is no centering-speed lock-out on hydraulics loss.
+- **Turn Damping** (§14) adds speed-dependent resistance (off by default).
+- Hydraulics Off Torque applies when nose wheel steering loses its pressure (system A, or B with NOSE WHEEL STEERING at ALT); the tiller keeps self-centering.
 
 ---
 
-## 15. Saving Settings
+## 16. Saving Settings
 
 Click **Save** at the bottom of the Axis Setup window to persist all settings for that axis to disk. The window also shows a brief blue toast notification confirming the save.
 
 > **Tip:** The **Save** button is always required to make changes permanent, even for settings that have live preview (Auto Pilot / Trim section). Closing the window without saving discards any unsaved changes.
 
-If you change **RS485 IP** or **Driver ID**, save and then close and reopen the window so the new connection is established.
+If you change **RS485 IP** or **Driver ID**, Save reconnects the axis with the new settings (§6).
+
+The calibration is saved by its **Done** step (§7); the centering gain learned by Center Controls is saved automatically.
+
+If a save fails (for example the folder is read-only), the window shows "⚠ Settings could not be saved" with the reason and the log records it; nothing is lost from the window, so you can fix the cause and click Save again. The global Settings window shows an error message in the same case.
 
 ---
 
@@ -560,3 +673,7 @@ C:\Users\<YourUsername>\AppData\Roaming\ACL-SIM-2\
 > **Quick access:** Press `Win + R`, type `%APPDATA%\ACL-SIM-2` and press Enter to open the folder directly in Windows Explorer.
 
 These are plain JSON text files and can be opened in any text editor (e.g. Notepad). You can back them up, copy them to another machine, or restore a previous configuration by replacing the files before starting the application.
+
+If a file cannot be read (for example after a bad manual edit), the log says "Could not read … using defaults" and that axis starts with default settings; the next Save overwrites the file. Keep a backup before editing the files by hand. Settings files from older versions load as before: renamed settings (**Dampening** → **Motor Response**, **Friction** → **Turn Damping**) carry over.
+
+The same folder holds the `trim-traces` folder (§10).

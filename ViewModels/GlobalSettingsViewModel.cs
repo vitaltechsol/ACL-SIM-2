@@ -1,71 +1,62 @@
-using System;
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
 using ACL_SIM_2.Models;
-using ACL_SIM_2.Services;
+using ACL_SIM_2.Services.Infrastructure;
 
-namespace ACL_SIM_2.ViewModels
+namespace ACL_SIM_2.ViewModels;
+
+public class GlobalSettingsViewModel : ViewModelBase
 {
-    public class GlobalSettingsViewModel : INotifyPropertyChanged
+    private readonly ISettingsService _settingsService;
+
+    public GlobalSettingsViewModel(ISettingsService settingsService)
     {
-        public GlobalSettingsViewModel()
+        _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
+
+        // load existing or default
+        var loaded = _settingsService.LoadGlobalSettings();
+        Settings = loaded ?? new GlobalSettings();
+
+        SaveCommand = new RelayCommand(_ => Save());
+        CloseCommand = new RelayCommand(_ => CloseAction?.Invoke());
+    }
+
+    public GlobalSettings Settings { get; private set; }
+
+    public string ProsimIp
+    {
+        get => Settings.ProsimIp;
+        set => SetProperty(Settings.ProsimIp, value, v => Settings.ProsimIp = v);
+    }
+
+    public bool AutoConnectProsim
+    {
+        get => Settings.AutoConnectProsim;
+        set => SetProperty(Settings.AutoConnectProsim, value, v => Settings.AutoConnectProsim = v);
+    }
+
+    public bool AutoCenterOnStartup
+    {
+        get => Settings.AutoCenterOnStartup;
+        set => SetProperty(Settings.AutoCenterOnStartup, value, v => Settings.AutoCenterOnStartup = v);
+    }
+
+    public ICommand SaveCommand { get; }
+    public ICommand CloseCommand { get; }
+
+    public Action? CloseAction { get; set; }
+
+    private void Save()
+    {
+        try
         {
-            // load existing or default
-            var loaded = SettingsService.LoadGlobalSettings();
-            Settings = loaded ?? new GlobalSettings();
-
-            SaveCommand = new RelayCommand(_ => Save());
-            CloseCommand = new RelayCommand(_ => CloseAction?.Invoke());
+            _settingsService.SaveGlobalSettings(Settings);
         }
-
-        public GlobalSettings Settings { get; private set; }
-
-        public string ProsimIp
+        catch (Exception ex)
         {
-            get => Settings.ProsimIp;
-            set
-            {
-                if (Settings.ProsimIp == value) return;
-                Settings.ProsimIp = value;
-                OnPropertyChanged(nameof(ProsimIp));
-            }
+            MessageBox.Show($"Global settings could not be saved: {ex.Message}", "Save", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
         }
-
-        public bool AutoConnectProsim
-        {
-            get => Settings.AutoConnectProsim;
-            set
-            {
-                if (Settings.AutoConnectProsim == value) return;
-                Settings.AutoConnectProsim = value;
-                OnPropertyChanged(nameof(AutoConnectProsim));
-            }
-        }
-
-        public bool AutoCenterOnStartup
-        {
-            get => Settings.AutoCenterOnStartup;
-            set
-            {
-                if (Settings.AutoCenterOnStartup == value) return;
-                Settings.AutoCenterOnStartup = value;
-                OnPropertyChanged(nameof(AutoCenterOnStartup));
-            }
-        }
-
-        public ICommand SaveCommand { get; }
-        public ICommand CloseCommand { get; }
-
-        public Action? CloseAction { get; set; }
-
-        private void Save()
-        {
-            SettingsService.SaveGlobalSettings(Settings);
-            MessageBox.Show("Global settings saved.", "Save", MessageBoxButton.OK, MessageBoxImage.Information);
-        }
-
-        public event PropertyChangedEventHandler? PropertyChanged;
-        protected void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        MessageBox.Show("Global settings saved.", "Save", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 }

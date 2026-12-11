@@ -1,4 +1,4 @@
-using ACL_SIM_2.Services;
+using ACL_SIM_2.Services.Hardware;
 using EasyModbus;
 
 namespace ACL_SIM_2.Tests;
@@ -51,6 +51,14 @@ public class AxisEncoderModbusTests : IDisposable
     {
         SetFeedback(low, high);
         Assert.Equal(expected, Locked(_encoder.ReadFeedbackPosition));
+    }
+
+    [Fact]
+    public async Task HasResponded_BecomesTrue_OnceTheDriverAnswers()
+    {
+        for (var i = 0; i < 40 && !_encoder.HasResponded; i++)
+            await Task.Delay(50);
+        Assert.True(_encoder.HasResponded);
     }
 
     [Fact]

@@ -81,7 +81,7 @@ public class AxisTests
     public void CalibrationMode_WinsOverMovingAndHydraulicsOff()
     {
         var a = Make();
-        a.CalibrationMode = true; a.MotorIsMoving = true; a.HydraulicsOn = false;
+        a.CalibrationMode = true; a.MotorIsMoving = true; a.SetHydraulicPower(0.0, 0);
         a.RecalculateTorqueTarget();
         Assert.Equal(0.0, a.TorqueTarget);
     }
@@ -95,20 +95,168 @@ public class AxisTests
         Assert.Equal(AxisSettings.TorqueActualMax * 0.20, a.TorqueTarget, 6);
     }
 
+    // Trimming keeps position-based torque around the trim-shifted center (what is written to the drive),
+    // with Min Torque x4 (capped at Max) near the trim target so the motor can finish the trim move.
     [Fact]
-    public void Trimming_UsesMovingTorque()
+    public void Trimming_NearCenter_UsesTrimAssistMinTorque()
     {
         var a = Make(cfg: s => s.MovingTorquePercentage = 40);
         a.IsTrimming = true;
-        a.RecalculateTorqueTarget();
-        Assert.Equal(AxisSettings.TorqueActualMax * 0.40, a.TorqueTarget, 6);
+        a.SetTrimAssist(1.0, 0); // the trim move ramps the assist in; long done by now
+        a.UpdateFromEncoder(0);
+        Assert.Equal(AxisSettings.TorqueActualMax * 0.40, a.TorqueTarget, 6); // min 10% x4
+    }
+
+    [Fact]
+    public void Trimming_WhileMotorMoving_StillUsesPositionTorque()
+    {
+        var a = Make(cfg: s => s.MovingTorquePercentage = 20);
+        a.IsTrimming = true; a.MotorIsMoving = true;
+        a.UpdateFromEncoder(2000);
+        Assert.Equal(AxisSettings.TorqueActualMax * 0.50, a.TorqueTarget, 6);
+    }
+
+    [Fact]
+    public void Trimming_AwayFromCenter_UsesNormalPositionTorque()
+    {
+        var a = Make();
+        a.IsTrimming = true;
+        a.UpdateFromEncoder(1000); // half of right travel
+        Assert.Equal(AxisSettings.TorqueActualMax * 0.30, a.TorqueTarget, 6);
+    }
+
+    [Fact]
+    public void Trimming_HydraulicsOff_UsesHydraulicOffTorque()
+    {
+        var a = Make(cfg: s => s.HydraulicOffTorquePercent = 80);
+        a.IsTrimming = true; a.SetHydraulicPower(0.0, 0);
+        a.UpdateFromEncoder(0);
+        Assert.Equal(AxisSettings.TorqueActualMax * 0.80, a.TorqueTarget, 6);
+    }
+
+    [Fact]
+    public void StallTorque_AddsShareOfPositionTorque_UntilExpiry()
+    {
+        var a = Make("Pitch", s => { s.StallAdditionalTorquePercent = 50; s.AirspeedAdditionalTorquePercent = 1; });
+        var now = Environment.TickCount64;
+        a.ActivateStallTorque(now + 2000);
+
+        var active = a.ComputeTorque(0, now);
+        Assert.Equal(15.0, active.DisplayPercent, 6); // 10% min + 50% of it
+
+        var expired = a.ComputeTorque(0, now + 2000);
+        Assert.Equal(10.0, expired.DisplayPercent, 6);
+    }
+
+    // ---- Turn damping (control speed from encoder readings) ----
+
+    private const double T0 = 1_000_000; // Stopwatch ms of the first reading in these tests
+
+    // Feeds readings every 10 ms from `from` at `unitsPerMs`, starting at `startMs`; returns the last position.
+    // A reading at the same time as the previous one is ignored, so a move can continue where the last one ended.
+    private static double Move(Axis a, double from, double unitsPerMs, double startMs, double durationMs)
+    {
+        var position = from;
+        for (var t = 0.0; t <= durationMs; t += 10)
+        {
+            position = from + unitsPerMs * t;
+            a.NoteEncoderReading(position, startMs + t);
+        }
+        return position;
+    }
+
+    [Fact]
+    public void TurnDamping_AddsToPositionalTorque_WhileMovingAway()
+    {
+        var a = Make("Tiller", s => s.TurnDampingPercent = 10); // sides 1000 / 2000: 1.5 units/ms = one travel per second
+        var position = Move(a, 0, 1.5, T0, 300);              // ends at +450
+        var r = a.ComputeTorque(position, Environment.TickCount64);
+        var positional = 10 + 40 * (position / 2000.0);
+        Assert.Equal(positional + 10 * AxisSettings.TurnDampingScale * positional / 50.0, r.DisplayPercent, 1); // turn damping scaled by position torque / Max
+    }
+
+    [Fact]
+    public void TurnDamping_FallsSlowly_WhenTheControlStops()
+    {
+        // A slow push never has a steady speed: turn damping that followed every dip pumped the torque limit (vibration).
+        var a = Make("Tiller", s => s.TurnDampingPercent = 10);
+        var position = Move(a, 0, 1.5, T0, 300);
+        var moving = a.TurnDampingDisplayPercent;
+        Assert.True(moving > 1.0);
+
+        Move(a, position, 0.0, T0 + 300, 150); // stopped, still pushed away (no movement toward center)
+        Assert.InRange(a.TurnDampingDisplayPercent, 0.5 * moving, 0.7 * moving); // ~exp(-150 / 300) = 0.61
+    }
+
+    [Fact]
+    public void TurnDamping_FallsQuickly_WhenTheControlReturnsTowardCenter()
+    {
+        var a = Make("Tiller", s => s.TurnDampingPercent = 10);
+        var position = Move(a, 0, 1.5, T0, 300);
+        var moving = a.TurnDampingDisplayPercent;
+
+        Move(a, position, -0.2, T0 + 300, 150); // back toward center, slower than the self-centering speed
+        Assert.True(a.TurnDampingDisplayPercent < 0.15 * moving);
+    }
+
+    [Fact]
+    public void TurnDamping_IsZero_WhileTheMotorMovesTheControl()
+    {
+        var a = Make("Tiller", s => s.TurnDampingPercent = 10);
+        a.MotorIsMoving = true;
+        Move(a, 0, 1.5, T0, 300);
+        a.MotorIsMoving = false;
+        Assert.Equal(0.0, a.TurnDampingDisplayPercent);
+    }
+
+    [Fact]
+    public void TurnDamping_IsZero_AtOnce_WhenTheSettingIsSetToZero()
+    {
+        var a = Make("Tiller", s => s.TurnDampingPercent = 10);
+        Move(a, 0, 1.5, T0, 300);
+        a.Settings.TurnDampingPercent = 0;
+        Assert.Equal(0.0, a.TurnDampingDisplayPercent);
+    }
+
+    [Fact]
+    public void TurnDamping_NotApplied_WhileMotorMovesOrWithoutHydraulics()
+    {
+        var a = Make("Tiller", s => { s.TurnDampingPercent = 10; s.MovingTorquePercentage = 20; s.HydraulicOffTorquePercent = 30; });
+        var position = Move(a, 0, 1.5, T0, 300);
+
+        a.MotorIsMoving = true;
+        Assert.Equal(20.0, a.ComputeTorque(position, Environment.TickCount64).DisplayPercent, 6);
+
+        a.MotorIsMoving = false;
+        a.SetHydraulicPower(0.0, 0, immediate: true);
+        Assert.Equal(30.0, a.ComputeTorque(position, Environment.TickCount64).DisplayPercent, 6);
+    }
+
+    [Fact]
+    public void ComputeTorque_UsesGivenPosition_NotStoredEncoderPosition()
+    {
+        var a = Make();
+        a.UpdateFromEncoder(0);
+        var r = a.ComputeTorque(2000, Environment.TickCount64);
+        Assert.Equal(TorqueMode.Positional, r.Mode);
+        Assert.Equal(50.0, r.DisplayPercent, 6);
+    }
+
+    [Fact]
+    public void ComputeTorque_MatchesTorqueTarget()
+    {
+        var a = Make("Pitch"); a.AirspeedIas = 300;
+        a.UpdateFromEncoder(-400);
+        var r = a.ComputeTorque(-400, Environment.TickCount64);
+        Assert.Equal(a.TorqueTarget, a.Settings.ConvertTorqueDisplayToActual(r.DisplayPercent), 6);
+        Assert.Equal(a.AirspeedAdditionalTorqueAppliedPercent, r.AirspeedAdditionalPercent, 6);
     }
 
     [Fact]
     public void HydraulicsOff_UsesFixedHydraulicOffTorque_InBothDirections()
     {
         var a = Make(cfg: s => s.HydraulicOffTorquePercent = 80);
-        a.HydraulicsOn = false;
+        a.SetHydraulicPower(0.0, 0);
         a.UpdateFromEncoder(-1000);
         var left = a.TorqueTarget;
         a.UpdateFromEncoder(2000);
@@ -120,7 +268,7 @@ public class AxisTests
     public void MovingTorque_TakesPriorityOverHydraulicsOff()
     {
         var a = Make(cfg: s => { s.MovingTorquePercentage = 20; s.HydraulicOffTorquePercent = 80; });
-        a.HydraulicsOn = false; a.MotorIsMoving = true;
+        a.SetHydraulicPower(0.0, 0); a.MotorIsMoving = true;
         a.RecalculateTorqueTarget();
         Assert.Equal(AxisSettings.TorqueActualMax * 0.20, a.TorqueTarget, 6);
     }
@@ -182,7 +330,7 @@ public class AxisTests
     [Fact]
     public void AirspeedTorque_NotApplied_WhenHydraulicsOff()
     {
-        var a = Make("Pitch"); a.AirspeedIas = 500; a.HydraulicsOn = false;
+        var a = Make("Pitch"); a.AirspeedIas = 500; a.SetHydraulicPower(0.0, 0);
         a.RecalculateTorqueTarget();
         Assert.Equal(0.0, a.AirspeedAdditionalTorqueAppliedPercent);
     }

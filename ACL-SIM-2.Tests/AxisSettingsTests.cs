@@ -42,43 +42,43 @@ public class AxisSettingsTests
     }
 
     // ------------------------------------------------------------------
-    // ConvertDampeningToActual
+    // ConvertMotorResponseToActual
     // ------------------------------------------------------------------
 
     [Fact]
-    public void ConvertDampeningToActual_Zero_ReturnsMin()
+    public void ConvertMotorResponseToActual_Zero_ReturnsMin()
     {
-        Assert.Equal((int)Math.Round(AxisSettings.DampeningActualMin),
-            AxisSettings.ConvertDampeningToActual(0));
+        Assert.Equal((int)Math.Round(AxisSettings.MotorResponseActualMin),
+            AxisSettings.ConvertMotorResponseToActual(0));
     }
 
     [Fact]
-    public void ConvertDampeningToActual_100_ReturnsMax()
+    public void ConvertMotorResponseToActual_100_ReturnsMax()
     {
-        Assert.Equal((int)AxisSettings.DampeningActualMax,
-            AxisSettings.ConvertDampeningToActual(100));
+        Assert.Equal((int)AxisSettings.MotorResponseActualMax,
+            AxisSettings.ConvertMotorResponseToActual(100));
     }
 
     [Fact]
-    public void ConvertDampeningToActual_50_ReturnsMidpoint()
+    public void ConvertMotorResponseToActual_50_ReturnsMidpoint()
     {
-        var expected = (int)Math.Round(AxisSettings.DampeningActualMin +
-                       0.5 * (AxisSettings.DampeningActualMax - AxisSettings.DampeningActualMin));
-        Assert.Equal(expected, AxisSettings.ConvertDampeningToActual(50));
+        var expected = (int)Math.Round(AxisSettings.MotorResponseActualMin +
+                       0.5 * (AxisSettings.MotorResponseActualMax - AxisSettings.MotorResponseActualMin));
+        Assert.Equal(expected, AxisSettings.ConvertMotorResponseToActual(50));
     }
 
     [Fact]
-    public void ConvertDampeningToActual_NegativeInput_ClampsToMin()
+    public void ConvertMotorResponseToActual_NegativeInput_ClampsToMin()
     {
-        Assert.Equal((int)Math.Round(AxisSettings.DampeningActualMin),
-            AxisSettings.ConvertDampeningToActual(-50));
+        Assert.Equal((int)Math.Round(AxisSettings.MotorResponseActualMin),
+            AxisSettings.ConvertMotorResponseToActual(-50));
     }
 
     [Fact]
-    public void ConvertDampeningToActual_Over100_ClampsToMax()
+    public void ConvertMotorResponseToActual_Over100_ClampsToMax()
     {
-        Assert.Equal((int)AxisSettings.DampeningActualMax,
-            AxisSettings.ConvertDampeningToActual(999));
+        Assert.Equal((int)AxisSettings.MotorResponseActualMax,
+            AxisSettings.ConvertMotorResponseToActual(999));
     }
 
     // ------------------------------------------------------------------
@@ -134,20 +134,22 @@ public class AxisSettingsTests
             MinTorquePercent = 10,
             MaxTorquePercent = 60,
             SelfCenteringSpeed = 75,
-            Dampening = 25,
+            MotorResponse = 25,
             MotorSpeedRpm = 5,
             RS485Ip = "192.168.1.1",
-            DriverId = 2
+            DriverId = 2,
+            TurnDampingPercent = 12
         };
 
         var clone = original.Clone();
+        Assert.Equal(original.TurnDampingPercent, clone.TurnDampingPercent);
 
         Assert.Equal(original.FullLeftPosition, clone.FullLeftPosition);
         Assert.Equal(original.FullRightPosition, clone.FullRightPosition);
         Assert.Equal(original.MinTorquePercent, clone.MinTorquePercent);
         Assert.Equal(original.MaxTorquePercent, clone.MaxTorquePercent);
         Assert.Equal(original.SelfCenteringSpeed, clone.SelfCenteringSpeed);
-        Assert.Equal(original.Dampening, clone.Dampening);
+        Assert.Equal(original.MotorResponse, clone.MotorResponse);
         Assert.Equal(original.MotorSpeedRpm, clone.MotorSpeedRpm);
         Assert.Equal(original.RS485Ip, clone.RS485Ip);
         Assert.Equal(original.DriverId, clone.DriverId);

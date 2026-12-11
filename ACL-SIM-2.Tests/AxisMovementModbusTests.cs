@@ -1,5 +1,5 @@
 using ACL_SIM_2.Models;
-using ACL_SIM_2.Services;
+using ACL_SIM_2.Services.Hardware;
 using EasyModbus;
 
 namespace ACL_SIM_2.Tests;
@@ -140,4 +140,37 @@ public class AxisMovementModbusTests : IDisposable
     [Fact]
     public void ComputeCommandPulses_IsTargetMinusCommand()
         => Assert.Equal(-250, AxisMovement.ComputeCommandPulses(0, new ServoPositionSnapshot(100, 150)));
+
+    // Speed loop P / PI (manual: input function 21 "PC"; Pn069 bit 5 = controlled by communication, Pn071 bit 5 = state,
+    // active-low). Other bits of both registers (Pos1/Pos2/Ptriger/Pstop, Pclear...) must stay as they are.
+    [Fact]
+    public void SetProportionalControl_On_TakesPcOverModbus_AndTurnsItOn_KeepingOtherBits()
+    {
+        SetReg(69, 0x0F00);
+        SetReg(71, 0x7FFF); // drive default: every input OFF
+        Assert.True(MakeMovement().SetProportionalControl(true));
+        Assert.Equal(0x0F20, (ushort)Reg(69));
+        Assert.Equal(0x7FFF & ~0x20, (ushort)Reg(71));
+    }
+
+    [Fact]
+    public void SetProportionalControl_FirstUse_SetsUpTheDrive_WithPn182At100()
+    {
+        // The PC input only works with the speed loop's PI structure (Pn182 = 100, the drive default): the app sets it.
+        SetReg(182, 0);
+        Assert.True(MakeMovement().SetProportionalControl(true));
+        Assert.Equal(100, Reg(182));
+        Assert.Equal(2, Reg(2));     // position mode, like any first move
+        Assert.Equal(1, Reg(117));   // internal position source
+    }
+
+    [Fact]
+    public void SetProportionalControl_Off_BackToPi_KeepingOtherBits()
+    {
+        SetReg(69, 0x0F20);
+        SetReg(71, 0x7FFF & ~0x20 & ~0x0400); // P only, and Ptriger (bit 10) ON
+        Assert.True(MakeMovement().SetProportionalControl(false));
+        Assert.Equal(0x0F20, (ushort)Reg(69));
+        Assert.Equal(0x7FFF & ~0x0400, (ushort)Reg(71));
+    }
 }
