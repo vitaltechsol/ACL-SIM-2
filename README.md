@@ -76,6 +76,9 @@ This software enables you to build your own ACL system using affordable hardware
 
 How each axis follows its hydraulic systems is explained in [HYDRAULICS.md](HYDRAULICS.md).
 
+<img width="612" height="875" alt="image" src="https://github.com/user-attachments/assets/1eb8e76d-13f1-45a9-b1ec-6e47b252bdfb" />
+
+
 ## Building from Source
 
 Requires Windows and the .NET 10 SDK.
