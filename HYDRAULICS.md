@@ -53,6 +53,17 @@ The same values, from the PMDG 737's SimConnect data (`PMDG_NG3_Data`, `MsfsPmdg
 
 The pressures are undocumented and a PMDG update could move them. A value above 3500 psi, or one that disagrees with its FLT CONTROL LOW PRESSURE light for 3 s while the switch is ON (light on above 2500 psi, or off below 500 psi; the light changes near 1200 psi), makes the app log it once and use the lights from then on: 0 psi with the light on, 3000 psi otherwise. The torque still changes at the display's speed. PMDG also has the standby pressure (byte 690) and the pressure after each FLT CONTROL valve (692 / 694); the app does not use them yet.
 
+### PMDG 777 (planned, decided 2026-12-14)
+
+Not supported yet: its data has to be mapped with `Tools/MsfsProbe` first. The 777 is fly-by-wire with three systems (Left, Center, Right), no FLT CONTROL switches and no standby rudder. Its column, wheel and pedals get their feel from feel units and springs, not from the hydraulic systems: losing hydraulics stops the surfaces but does not change the feel. Decision (the realistic option):
+
+| Axis | 777 |
+|---|---|
+| Pitch, Roll, Rudder | always fully powered, whatever the hydraulics: normal feel, self-centering and trim stay |
+| Tiller | Center system (nose wheel steering; to be confirmed for the PMDG) |
+
+The 777 profile (`IPmdgAircraft`) reports this through the same readings as the 737, so `HydraulicsMath` is unchanged: Pressure A = the Center system's pressure (or, without a pressure value, 3000 / 0 psi from its pressure light), Pressure B = 3000 psi always, FLT CONTROL A and B at ON, no standby, nose wheel steering at NORM. Pitch, Roll and Rudder then always see 3000 psi (B), and the Tiller follows Center (A). Still to find with the probe: whether the PMDG 777 data has system pressures or only pump switches and lights, and which system its nose wheel steering uses.
+
 ### Supply pressure per axis (`HydraulicsMath.SupplyPressure`)
 
 | Axis | Supply pressure |
