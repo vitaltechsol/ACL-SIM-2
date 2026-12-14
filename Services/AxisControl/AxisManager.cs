@@ -46,7 +46,8 @@ public partial class AxisManager : IDisposable
     /// <param name="observer">Receives what the UI shows (the axis view model); null without a UI (tests).</param>
     /// <param name="settingsService">Where the learned centering gain is saved; null keeps it in memory only (tests).</param>
     public AxisManager(string name, Axis axis, IAxisObserver? observer, ModbusClient? modbusClient, object? modbusLock,
-        IAircraftManager? simulator, IAppLogger? logger, AxisEncoder? axisEncoder = null, ISettingsService? settingsService = null)
+        IAircraftManager? simulator, IAppLogger? logger, AxisEncoder? axisEncoder = null, ISettingsService? settingsService = null,
+        bool recordTraces = false)
     {
         _name = name ?? throw new ArgumentNullException(nameof(name));
         _axis = axis ?? throw new ArgumentNullException(nameof(axis));
@@ -93,12 +94,15 @@ public partial class AxisManager : IDisposable
             _axisEncoder.ValueUpdated += OnEncoderValueUpdated;
             _axisEncoder.ErrorOccurred += OnEncoderError;
 
-            // Every axis with a drive: trims (Roll, Rudder) and hydraulic power changes (all) are traced.
+            // Every axis with a drive, only if asked (Settings, Record diagnostic traces): trims (Roll, Rudder) and
+            // hydraulic power changes (all) are traced. Recording works on every encoder reading, and a running trace
+            // reads the drive once more per reading (half the torque update rate).
             var settings = axis.Settings;
-            _trimTrace = new TrimTraceRecorder(_name,
-                wrongWayUnits: TrimMath.TravelUnits(settings, TRIM_JUMP_WRONG_WAY_TRAVEL),
-                fastUnitsPerMs: TrimMath.TravelUnits(settings, TRIM_JUMP_SPEED_TRAVEL_PER_S) / 1000.0,
-                log: m => _logger?.Log(m));
+            if (recordTraces)
+                _trimTrace = new TrimTraceRecorder(_name,
+                    wrongWayUnits: TrimMath.TravelUnits(settings, TRIM_JUMP_WRONG_WAY_TRAVEL),
+                    fastUnitsPerMs: TrimMath.TravelUnits(settings, TRIM_JUMP_SPEED_TRAVEL_PER_S) / 1000.0,
+                    log: m => _logger?.Log(m));
 
             // Every axis with a drive: the same feel (P-only speed loop while flying), trim or not.
             _speedLoop = new SpeedLoopController(new SpeedLoopDrive(this), axis, WantsProportionalSpeedLoop,

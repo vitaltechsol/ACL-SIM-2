@@ -73,7 +73,7 @@ The main window shows a live dashboard for all four axes: **Pitch**, **Roll**, *
 | **Hydraulics dot** | Green = this control has hydraulic power in ProSim. Red = no hydraulic power for this control (see §11: each axis has its own systems). |
 | **Auto Pilot dot** | Green = ProSim autopilot is engaged on this axis. |
 | **Moving dot** | Orange = motor is actively commanding movement. |
-| **Log** | Status messages: connections, centering, speed loop changes, trim summaries, and any error (a failed motor command, a settings file that cannot be read, …). The window keeps the last 100 lines; every line also goes to a file, one per run, in `%APPDATA%\ACL-SIM-2\logs\` (the newest 20 are kept), with each axis's simulator position while that axis centers. |
+| **Log** | Status messages: connections, centering, speed loop changes, trim summaries (with diagnostic traces on), and any error (a failed motor command, a settings file that cannot be read, …). The window keeps the last 100 lines; every line also goes to a file, one per run, in `%APPDATA%\ACL-SIM-2\logs\` (the newest 20 are kept), with each axis's simulator position while that axis centers. |
 
 When you close the application, each enabled axis sends its motor one stop command before its connection is closed.
 
@@ -91,6 +91,7 @@ Open by clicking **Settings** in the top-left of the main window.
 | **SimConnect port** | `500` | (MSFS, other PC only) The port of the network listener in that PC's `SimConnect.xml` (see below). |
 | **Auto connect to simulator** | Off | When enabled, ACL-SIM automatically connects to the simulator when the application starts. Saves one manual click per session. |
 | **Auto center axis on startup** | Off | When enabled, *Center Controls* runs automatically on startup as soon as the simulator is connected, every enabled axis's motor driver is responding, and the simulator has sent the axis positions (it waits up to 30 seconds, logging what it is waiting for, then centers the axes that are ready). Useful for a fully automated startup routine. Requires hydraulics to be available and ProSim to be running. |
+| **Record diagnostic traces** | Off | Records trim, hydraulic power and speed loop traces to `%APPDATA%\ACL-SIM-2\trim-traces\` for troubleshooting (see *Trim traces* below). While a trace runs, every encoder reading also reads the drive's torque, which halves the torque update rate: leave it off for flying. A change applies at the next start. |
 
 > **Tip – Auto Connect + Auto Center:** Enable both for a hands-off startup. The application will connect to ProSim and immediately center all axes without any interaction.
 
@@ -359,9 +360,9 @@ The torque near the trim position while a trim move runs: it is what moves the c
 
 > **Tip:** Raise it if trim stops short of where it should be. With a very low Min Torque (for a light feel at center), set Trim Torque explicitly — around 7% works on the reference hardware.
 
-**Trim traces (Roll and Rudder):** every trim is recorded to `%APPDATA%\ACL-SIM-2\trim-traces\<date-time>-<axis>.csv`, from 2 seconds before it starts until 1.5 seconds after it ends: control position, the drive's commanded position, the trim position, the torque limit sent to the drive and the torque the drive actually puts out, for every encoder reading (the last 50 traces are kept). The main window log shows the state at the start of each trim, a **JUMP** line whenever the control moves against the trim direction or much faster than a trim moves it (with the torque values at that moment), and a one-line summary with the file name when the trace is saved.
+**Trim traces (Roll and Rudder):** only with **Record diagnostic traces** on (Settings, off by default: recording costs torque update rate while a trace runs, so leave it off for flying; a change applies at the next start). Every trim is then recorded to `%APPDATA%\ACL-SIM-2\trim-traces\<date-time>-<axis>.csv`, from 2 seconds before it starts until 1.5 seconds after it ends: control position, the drive's commanded position, the trim position, the torque limit sent to the drive and the torque the drive actually puts out, for every encoder reading (the last 50 traces are kept). The main window log shows the state at the start of each trim, a **JUMP** line whenever the control moves against the trim direction or much faster than a trim moves it (with the torque values at that moment), and a one-line summary with the file name when the trace is saved.
 
-**Other traces (all axes):** the same folder also gets a trace whenever an axis's hydraulic power is lost or comes back (`<date-time>-<axis>-hydraulics.csv`, 12 seconds), and when the speed loop waits a long time before switching to proportional-only and when it switches (`<date-time>-<axis>-speed-loop.csv`, a few seconds each; never the whole wait, since a running trace slows the torque updates). Traces include the hydraulic power level and the speed loop mode (P / PI). They are meant for troubleshooting: send them along with the log when you report a problem.
+**Other traces (all axes):** the same folder also gets a trace (also only with **Record diagnostic traces** on) whenever an axis's hydraulic power is lost or comes back (`<date-time>-<axis>-hydraulics.csv`, 12 seconds), and when the speed loop waits a long time before switching to proportional-only and when it switches (`<date-time>-<axis>-speed-loop.csv`, a few seconds each; never the whole wait, since a running trace slows the torque updates). Traces include the hydraulic power level and the speed loop mode (P / PI). They are meant for troubleshooting: send them along with the log when you report a problem.
 
 ---
 

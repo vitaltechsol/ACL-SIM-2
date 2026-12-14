@@ -18,6 +18,13 @@ public class GlobalSettings
     public bool AutoCenterOnStartup { get; set; } = false;
 
     /// <summary>
+    /// Record trim / hydraulics / speed loop traces (<c>TrimTraceRecorder</c>), for troubleshooting. Off: recording
+    /// works on every encoder reading and, while a trace runs, reads the drive once more per reading (half the torque
+    /// update rate). Applies at the next start.
+    /// </summary>
+    public bool RecordTraces { get; set; } = false;
+
+    /// <summary>
     /// The address <see cref="Services.Simulator.IAircraftManager.ConnectAsync"/> takes for <paramref name="simulator"/>
     /// (the one running, which differs from <see cref="Simulator"/> until the app restarts after a change).
     /// </summary>

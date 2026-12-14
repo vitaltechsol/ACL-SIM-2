@@ -47,6 +47,12 @@
                 <TextBlock Text="Auto center axis on startup:" Width="160" VerticalAlignment="Center" />
                 <CheckBox IsChecked="{Binding AutoCenterOnStartup}" VerticalAlignment="Center" />
             </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Margin="0,4"
+                        ToolTip="Writes trim, hydraulics and speed loop traces to %APPDATA%\ACL-SIM-2\trim-traces for troubleshooting. Costs torque update rate while a trace records: leave off for flying. Applies at the next start.">
+                <TextBlock Text="Record diagnostic traces:" Width="160" VerticalAlignment="Center" />
+                <CheckBox IsChecked="{Binding RecordTraces}" VerticalAlignment="Center" />
+            </StackPanel>
         </StackPanel>
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">

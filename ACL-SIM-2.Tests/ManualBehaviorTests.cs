@@ -20,6 +20,7 @@ public class ManualBehaviorTests
         Assert.Equal(500, g.MsfsPort);
         Assert.False(g.AutoConnectProsim);
         Assert.False(g.AutoCenterOnStartup);
+        Assert.False(g.RecordTraces); // diagnostic traces cost torque update rate: off unless asked
     }
 
     // ---- Manual §8-§10 defaults that DO match ----

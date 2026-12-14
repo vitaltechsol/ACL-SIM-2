@@ -310,7 +310,6 @@ public class AxisMovement : IServoAxis, ITrackingAxis
         if (Math.Abs(delta) < POSITION_TOLERANCE_UNITS)
         {
             ServoStop();
-            Debug.WriteLine($"[{_axis.Name}] Target reached {targetPercent:F1}% (Enc: {currentEncoder:F0}→{targetEncoder:F0})");
             return true;
         }
 
@@ -353,7 +352,6 @@ public class AxisMovement : IServoAxis, ITrackingAxis
             _moveStartTick = Environment.TickCount64;
             _prevMoveEncoder = double.NaN;
             _stallCount = 0;
-            Debug.WriteLine($"[{_axis.Name}] Overshoot detected at {currentEncoder:F0}, restarting approach");
             return false;
         }
         _prevDeltaSign = currentDeltaSign;
@@ -396,8 +394,6 @@ public class AxisMovement : IServoAxis, ITrackingAxis
 
         if (_axis.Settings.ReversedMotor)
             pulses = -pulses;
-
-        Debug.WriteLine($"[{_axis.Name}] MoveToward {targetPercent:F1}% → Enc: {currentEncoder:F0}→{targetEncoder:F0}, Δ{delta:F0} ({pulses} pulses) @ {rpm}/{maxRpm} RPM ({(int)elapsedMs}ms/{(int)accelMs}ms)");
 
         try
         {

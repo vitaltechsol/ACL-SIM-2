@@ -76,6 +76,12 @@ public class GlobalSettingsViewModel : ViewModelBase
         set => SetProperty(Settings.AutoCenterOnStartup, value, v => Settings.AutoCenterOnStartup = v);
     }
 
+    public bool RecordTraces
+    {
+        get => Settings.RecordTraces;
+        set => SetProperty(Settings.RecordTraces, value, v => Settings.RecordTraces = v);
+    }
+
     public ICommand SaveCommand { get; }
     public ICommand CloseCommand { get; }
 

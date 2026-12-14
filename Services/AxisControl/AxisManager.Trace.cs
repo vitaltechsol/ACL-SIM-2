@@ -5,7 +5,7 @@ namespace ACL_SIM_2.Services.AxisControl;
 // Trim / hydraulics traces (TrimTraceRecorder) and TraceLog.
 public partial class AxisManager
 {
-    // Trace (every axis with a drive): every reading around each trim (Roll, Rudder) and each hydraulic power change, with
+    // Trace (every axis with a drive, Settings "Record diagnostic traces" only): every reading around each trim (Roll, Rudder) and each hydraulic power change, with
     // the drive torque and command, written to %APPDATA%\ACL-SIM-2\trim-traces; jumps of the control during trims go to
     // the app log (TrimTraceRecorder).
     private readonly TrimTraceRecorder? _trimTrace;

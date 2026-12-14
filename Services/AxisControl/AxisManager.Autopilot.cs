@@ -101,12 +101,7 @@ public partial class AxisManager
     {
         if (_isDisposed || !_axis.AutopilotOn) return;
         var newTarget = Math.Max(-100.0, Math.Min(100.0, e.Value * 100.0));
-        var prev = LatestAutopilotTarget;
         LatestAutopilotTarget = newTarget;
-        if (!double.IsNaN(prev) && Math.Abs(newTarget - prev) >= 1.0)
-        {
-            Debug.WriteLine($"[{_name}] AP target changed: {prev:F1}% -> {newTarget:F1}% (raw={e.Value:F4})");
-        }
     }
 
     /// <summary>
@@ -122,7 +117,6 @@ public partial class AxisManager
 
         _autopilotLoopTask = Task.Run(async () =>
         {
-            Debug.WriteLine($"[{_name}] Autopilot tracking loop started");
             var tracker = new TargetTracker(_axisMovement);
             var smoothedTarget = double.NaN;
             while (!token.IsCancellationRequested)
@@ -173,7 +167,6 @@ public partial class AxisManager
                     catch (OperationCanceledException) { break; }
                 }
             }
-            Debug.WriteLine($"[{_name}] Autopilot tracking loop stopped");
         }, token);
     }
 

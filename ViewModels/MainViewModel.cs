@@ -19,6 +19,8 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     private readonly ISettingsService _settingsService;
     /// <summary>Copy of the log in a file (<see cref="FileLog"/>), with each simulator axis value too.</summary>
     private readonly FileLog _fileLog = new FileLog(FileLog.DefaultFolder);
+    /// <summary>Global setting <see cref="GlobalSettings.RecordTraces"/>, read at startup: passed to each axis manager.</summary>
+    private bool _recordTraces;
     private readonly Dictionary<string, AxisManager?> _axisManagers = new Dictionary<string, AxisManager?>();
     private readonly Dictionary<string, AxisViewModel> _axes = new Dictionary<string, AxisViewModel>();
     private readonly Dictionary<string, AxisSettings> _axisSettings = new Dictionary<string, AxisSettings>();
@@ -94,7 +96,11 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         var globalSettings = _settingsService.LoadGlobalSettings();
         SimulatorAddress = (globalSettings ?? new GlobalSettings()).AddressFor(RunningSimulator);
         if (globalSettings != null)
+        {
             _autoCenterOnStartup = globalSettings.AutoCenterOnStartup;
+            _recordTraces = globalSettings.RecordTraces;
+            if (_recordTraces) LogError("Diagnostic traces on (Settings): trims and hydraulic power changes are recorded, at some cost to the torque update rate");
+        }
 
         // Initialize ProSim Manager
         try
