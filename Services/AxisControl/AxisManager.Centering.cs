@@ -1,11 +1,15 @@
 using System.Diagnostics;
 using ACL_SIM_2.Services.Infrastructure;
+using ACL_SIM_2.Services.Simulator;
 
 namespace ACL_SIM_2.Services.AxisControl;
 
 // Center Controls: PrepareCentering, CenterToProSimPositionAsync (CenteringController) and the saved gain.
 public partial class AxisManager
 {
+    /// <summary>The simulator the saved centering gain belongs to (ProSim when there is no simulator, as in tests).</summary>
+    private string SimulatorName => _proSimManager?.SimulatorName ?? ProSimManager.Name;
+
     /// <summary>
     /// Pre-activates the centering state before the async centering task begins executing.
     /// Sets <c>_isCenteringActive</c> to <c>true</c> and immediately sends the configured centering speed
@@ -40,9 +44,9 @@ public partial class AxisManager
 
         var settings = _axis.Settings;
         var magnitude = CenteringController.EstimateGainMagnitude(settings);
-        var savedGain = CenteringController.UsableSavedGain(settings, magnitude);
+        var savedGain = CenteringController.UsableSavedGain(settings, magnitude, SimulatorName);
         log($"[{_name}] Centering started - EncoderCenterOffset = {_axis.EncoderCenterOffset:F2}" +
-            (savedGain != 0 ? $", saved gain {savedGain:F3}" : settings.CenteringGain != 0 ? ", saved gain ignored (Motor Reversed changed or out of range)" : ""));
+            (savedGain != 0 ? $", saved gain {savedGain:F3}" : settings.CenteringGain != 0 ? ", saved gain ignored (Motor Reversed or simulator changed, or out of range)" : ""));
 
         StartMovingTorqueRamp(CenteringTorqueRampMs, unlessRunning: true);
         _isCenteringActive = true;
@@ -108,6 +112,7 @@ public partial class AxisManager
         var settings = _axis.Settings;
         settings.CenteringGain = gain;
         settings.CenteringGainReversedMotor = settings.ReversedMotor;
+        settings.CenteringGainSimulator = SimulatorName;
 
         if (_settingsService == null) return; // in memory only
         try
@@ -116,6 +121,7 @@ public partial class AxisManager
             if (onDisk == null) return;
             onDisk.CenteringGain = gain;
             onDisk.CenteringGainReversedMotor = settings.ReversedMotor;
+            onDisk.CenteringGainSimulator = SimulatorName;
             _settingsService.SaveAxisSettings(_name, onDisk);
         }
         catch (Exception ex)

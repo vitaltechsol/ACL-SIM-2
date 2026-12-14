@@ -138,7 +138,8 @@ public partial class AxisSetupViewModel
         {
             TryDisengageMcpAutopilot();
 
-            simWasAlreadyPaused = _proSimManager?.Pause ?? false;
+            // "Already paused" also when this simulator is not paused for centering: then it is neither paused nor unpaused.
+            simWasAlreadyPaused = (_proSimManager?.Pause ?? false) || _proSimManager?.PauseWhileCentering == false;
 
             // Centering overlay and Moving Torque (PrepareCentering first: it starts the torque ramp, so Moving Torque
             // is never applied in one step)

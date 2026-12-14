@@ -40,9 +40,9 @@
 
 Follow these steps to get up and running for the first time:
 
-1. Make sure all your axes are fully calibrated in Windows USB Joysticks and ProSim Flight controls.
-2. Click **Settings** in the top-left of the main window, enter the ProSim IP address, then click **Save**.
-3. Click **Connect** to establish a connection to ProSim.
+1. Make sure all your axes are fully calibrated in Windows USB Joysticks and ProSim Flight controls (with MSFS + PMDG 737: in MSFS's controls, see §4).
+2. Click **Settings** in the top-left of the main window, choose the simulator, enter the ProSim IP address (or the MSFS PC IP), then click **Save** (restart ACL-SIM if you changed the simulator).
+3. Click **Connect** to establish a connection to the simulator.
 4. On the main window, check the **Enable** checkbox next to the axis you want to configure (Pitch, Roll, Rudder, or Tiller).
 5. Click **Setup** for that axis, enter the **RS485 IP** address of the gateway adapter and select the correct **Driver ID** for the motor driver.
 6. Click **Calibrate** and follow the on-screen steps to define the center, full-left, and full-right positions.
@@ -61,7 +61,7 @@ The main window shows a live dashboard for all four axes: **Pitch**, **Roll**, *
 | Element | Description |
 |---|---|
 | **Settings** | Opens the global settings window. |
-| **Center All** | Commands all enabled axes to find their physical center point simultaneously. The simulator is paused during centering. Each axis first raises its torque gradually to Moving Torque over 3 seconds (so the controls do not jump), then moves smoothly toward center, then sweeps slowly through center once in each direction to find exactly where ProSim reads it as centered, and parks there. Keep hands off the controls while this runs (a few seconds). The first run on an axis also makes a small test move to learn its direction; this is remembered for later runs. |
+| **Center All** | Commands all enabled axes to find their physical center point simultaneously. The simulator is paused during centering (MSFS: the aircraft is frozen in place instead, MSFS keeps running, so the control positions keep updating). A banner across each axis card shows that it is centering, with the encoder and the sim axis value still visible. Each axis first raises its torque gradually to Moving Torque over 3 seconds (so the controls do not jump), then moves smoothly toward center, then sweeps slowly through center once in each direction to find exactly where ProSim reads it as centered, and parks there. Keep hands off the controls while this runs (a few seconds). The first run on an axis also makes a small test move to learn its direction; this is remembered for later runs. |
 | **Connect / Disconnect** | Connects or disconnects from ProSim. |
 | **Enable checkbox** | Enables or disables an axis. Turning an axis off stops its motor and closes its RS485 connection; disabled axes send no motor commands. Turning it on connects to the drive again (the choice is saved at once). |
 | **Setup button** | Opens the Axis Setup window for that axis. |
@@ -85,8 +85,11 @@ Open by clicking **Settings** in the top-left of the main window.
 
 | Setting | Default | Description |
 |---|---|---|
-| **ProSim IP** | `127.0.0.1` | IP address of the machine running ProSim-AR. Use `127.0.0.1` if on the same PC. |
-| **Auto connect to ProSim** | Off | When enabled, ACL-SIM automatically connects to ProSim when the application starts. Saves one manual click per session. |
+| **Simulator** | ProSim-AR 737 | **ProSim-AR 737**, or **MSFS + PMDG 737** (Microsoft Flight Simulator with the PMDG 737, without ProSim; see below). A change applies when ACL-SIM restarts. |
+| **ProSim IP** | `127.0.0.1` | (ProSim) IP address of the machine running ProSim-AR. Use `127.0.0.1` if on the same PC. |
+| **MSFS PC IP** | `127.0.0.1` | (MSFS) IP address of the PC running MSFS. Use `127.0.0.1` if on the same PC. |
+| **SimConnect port** | `500` | (MSFS, other PC only) The port of the network listener in that PC's `SimConnect.xml` (see below). |
+| **Auto connect to simulator** | Off | When enabled, ACL-SIM automatically connects to the simulator when the application starts. Saves one manual click per session. |
 | **Auto center axis on startup** | Off | When enabled, *Center Controls* runs automatically on startup as soon as ProSim is connected, every enabled axis's motor driver is responding, and ProSim has sent the axis positions (it waits up to 30 seconds, logging what it is waiting for, then centers the axes that are ready). Useful for a fully automated startup routine. Requires hydraulics to be available and ProSim to be running. |
 
 > **Tip – Auto Connect + Auto Center:** Enable both for a hands-off startup. The application will connect to ProSim and immediately center all axes without any interaction.
@@ -94,6 +97,53 @@ Open by clicking **Settings** in the top-left of the main window.
 > **Warning – Auto Center:** If the simulator is not yet in a stable state (e.g., still loading), auto-centering may produce incorrect results. Disable this and use the manual **Center Controls** button instead if you experience issues.
 
 Click **Save** to persist changes. Changes take effect on the next application start.
+
+### MSFS + PMDG 737 (without ProSim)
+
+ACL-SIM can read Microsoft Flight Simulator (2024, or 2020) with the PMDG 737 directly, over SimConnect, on the same PC or on another PC on the network. The motors, drives and axis settings are the same as with ProSim.
+
+**On the MSFS PC:**
+
+1. **PMDG data.** Add these lines to `737NG3_Options.ini` (in the PMDG 737's `work` folder; search the MSFS folders for that name), then restart MSFS:
+   ```ini
+   [SDK]
+   EnableDataBroadcast=1
+   ```
+   Without it ACL-SIM gets no autopilot, hydraulics or autopilot disconnect, and logs "No PMDG 737 data".
+2. **Only if ACL-SIM runs on another PC:** close MSFS and add a network listener to its `SimConnect.xml` (MSFS 2024 Store: `%LOCALAPPDATA%\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache`, Steam: `%APPDATA%\Microsoft Flight Simulator 2024`; MSFS 2020 Store: `%LOCALAPPDATA%\Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache`, Steam: `%APPDATA%\Microsoft Flight Simulator`), inside `<SimBase.Document>`:
+   ```xml
+   <SimConnect.Comm>
+     <Descr>ACL-SIM-2</Descr>
+     <Protocol>IPv4</Protocol>
+     <Scope>global</Scope>
+     <Address>0.0.0.0</Address>
+     <MaxClients>64</MaxClients>
+     <Port>500</Port>
+     <DisableNagle>True</DisableNagle>
+   </SimConnect.Comm>
+   ```
+   and open that port in its firewall (PowerShell as Administrator: `netsh advfirewall firewall add rule name="SimConnect 500" dir=in action=allow protocol=TCP localport=500`).
+3. **Your control inputs** (yoke, pedals, tiller USB boards) are assigned in MSFS on that PC, as for any controller.
+
+**In ACL-SIM:** Settings → **Simulator: MSFS + PMDG 737**, the **MSFS PC IP** (and port), Save, restart ACL-SIM, Connect. To reach another PC, ACL-SIM writes `SimConnect.cfg` into its own folder, which must be writable.
+
+**What it reads:**
+
+| ACL-SIM uses | From MSFS / PMDG 737 |
+|---|---|
+| Your control positions (Center Controls, Sim axis) | MSFS `YOKE Y/X POSITION`, `RUDDER PEDAL POSITION`, `STEER INPUT CONTROL` |
+| Autopilot position of column and wheel | MSFS `YOKE Y/X INDICATOR` (the controls as the PMDG draws them) |
+| Autopilot engaged (pitch / roll) | PMDG `AFS_ControlsPitch` / `AFS_ControlsRoll` |
+| Hydraulics (§11) | PMDG pressures A / B, FLT CONTROL switches, standby lights, NOSE WHEEL STEERING (details in HYDRAULICS.md) |
+| Airspeed, stall, pause | MSFS `AIRSPEED INDICATED`, `STALL WARNING` (stick shaker torque), pause state |
+
+**Differences from ProSim:**
+
+- **No aileron and rudder trim yet.** Neither MSFS's trim values nor the PMDG data follow the PMDG trim; the wheel and pedals do not move with the trim.
+- **Autopilot disconnect** (override, §10): ACL-SIM presses the captain's yoke **AP disconnect** button. If the autopilot is still engaged a second later it uses the MCP **disengage bar**, which stays down: raise it before engaging the autopilot again (the log says so).
+- **Hydraulic pressures** come from values PMDG does not document. If a PMDG update moves them, ACL-SIM notices (impossible values, or values that disagree with the FLT CONTROL LOW PRESSURE lights), logs it once, and from then on follows the lights: full power or none, still changing gradually like the display.
+- **Center Controls does not pause MSFS**: it freezes the aircraft in place (position, altitude, attitude) and lifts the freeze when done. Paused, MSFS stops updating your control positions, which the centering reads throughout.
+- **Center Controls** learns its gain again the first time after switching simulator (a small test move), since each simulator reads your controls from its own input.
 
 ---
 
@@ -135,7 +185,7 @@ This section defines the physical travel range of the control. Calibration must 
 | Display | Description |
 |---|---|
 | **Current Encoder** | Live encoder value, shifted so that center reads `0.00` during calibration. |
-| **ProSim Position** | Current ProSim axis position mapped to −100% … +100%. **Green** when ProSim reads near center (within ±10%). **Red** otherwise. |
+| **Sim** | Current simulator axis position (ProSim, or MSFS's reading of your control) mapped to −100% … +100%. **Green** when the simulator reads near center (within ±10%). **Red** otherwise. |
 | **Full Left / Center / Full Right** | The three calibrated reference points. Center is always `0`. Left is always negative. Right is always positive. |
 
 ### Calibration Procedure
@@ -156,7 +206,7 @@ What **Done** does:
 - **Saves the calibration at once** (no need to click Save for it; closing the window keeps it).
 - **Detects a reversed motor:** if Full Left came out to the right of Full Right, both distances are flipped and **Motor Reversed** is turned on.
 - **Keeps the current center when you skip Set Center:** you can redo only the end points without touching the center.
-- **Centers the axis** (the same routine as **Center All**, for this axis only): the autopilot is disengaged, the simulator is paused during the run and the window shows a centering overlay. Keep hands off the control. The centering keeps running if you close the window, and closing the window never starts another one.
+- **Centers the axis** (the same routine as **Center All**, for this axis only): the autopilot is disengaged, the simulator is paused during the run (MSFS: the aircraft is frozen in place) and the window shows a small centering banner, with the positions still readable. Keep hands off the control. The centering keeps running if you close the window, and closing the window never starts another one.
 
 > **Why relative distances?** The system stores Full Left and Full Right as encoder counts *relative to center* (not absolute values). This means if you run **Center Controls** again later, the full travel range scales correctly with the new center — you do not need to recalibrate after every centering run.
 
@@ -668,7 +718,7 @@ C:\Users\<YourUsername>\AppData\Roaming\ACL-SIM-2\
 | `axis-Roll-settings.json` | All Roll axis settings |
 | `axis-Rudder-settings.json` | All Rudder axis settings |
 | `axis-Tiller-settings.json` | All Tiller axis settings |
-| `global-settings.json` | settings (ProSim IP, auto-connect, auto-center) |
+| `global-settings.json` | settings (simulator, ProSim IP, MSFS PC IP and port, auto-connect, auto-center) |
 
 > **Quick access:** Press `Win + R`, type `%APPDATA%\ACL-SIM-2` and press Enter to open the folder directly in Windows Explorer.
 

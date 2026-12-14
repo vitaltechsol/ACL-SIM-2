@@ -153,7 +153,7 @@
                             </Border>
                             <Border Style="{StaticResource StatTileBorder}" Margin="3,0">
                                 <StackPanel>
-                                    <TextBlock Text="ProSim" Style="{StaticResource TileCaption}"/>
+                                    <TextBlock Text="Sim" Style="{StaticResource TileCaption}"/>
                                     <TextBlock Text="{Binding ProSimPosition, StringFormat={}{0:F1}%}">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock" BasedOn="{StaticResource TileValue}">
@@ -595,8 +595,9 @@
         </Border>
 
         <!-- ============================ Centering overlay ============================ -->
-        <!-- Blocks input and shows status while the axis finds center -->
-        <Border Grid.Row="0" Grid.RowSpan="3" Background="#D9101113" IsHitTestVisible="True">
+        <!-- Blocks input and shows status while the axis finds center; dimmed lightly with a small banner at the
+             bottom, so the positions (encoder, sim axis) stay readable -->
+        <Border Grid.Row="0" Grid.RowSpan="3" Background="#40101113" IsHitTestVisible="True">
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -607,12 +608,12 @@
                     </Style.Triggers>
                 </Style>
             </Border.Style>
-            <Border Style="{StaticResource CardBorder}" Padding="28,18" Margin="0"
-                    HorizontalAlignment="Center" VerticalAlignment="Center">
-                <StackPanel>
-                    <TextBlock Text="Finding center" FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
-                    <TextBlock Text="Do not touch controls – Simulator Paused" FontSize="12.5"
-                               Foreground="{StaticResource WarningBrush}" HorizontalAlignment="Center"/>
+            <Border Style="{StaticResource CardBorder}" Padding="16,8" Margin="0,0,0,12"
+                    HorizontalAlignment="Center" VerticalAlignment="Bottom">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="Finding center" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBlock Text="Do not touch controls" FontSize="12"
+                               Foreground="{StaticResource WarningBrush}" VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>
         </Border>

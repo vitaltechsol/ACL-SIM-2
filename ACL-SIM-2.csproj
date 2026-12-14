@@ -18,12 +18,16 @@
     <None Include="ACL-SIM-2.Tests\ACL-SIM-2.Tests.csproj" />
   </ItemGroup>
 
-  <!-- Exclude the nested test project from main project compilation -->
+  <!-- Exclude the nested test project and the tools (projects of their own) from main project compilation -->
   <ItemGroup>
     <Compile Remove="ACL-SIM-2.Tests\**" />
     <EmbeddedResource Remove="ACL-SIM-2.Tests\**" />
     <None Remove="ACL-SIM-2.Tests\**" />
     <Page Remove="ACL-SIM-2.Tests\**" />
+    <Compile Remove="Tools\**" />
+    <EmbeddedResource Remove="Tools\**" />
+    <None Remove="Tools\**" />
+    <Page Remove="Tools\**" />
   </ItemGroup>
 
   <ItemGroup>
@@ -40,6 +44,12 @@
     <Reference Include="ProSimSDK">
       <HintPath>ProSimSDK.dll</HintPath>
     </Reference>
+    <!-- MSFS SimConnect (MSFS 2024 SDK 1.8.2): the managed wrapper (.NET Framework 4.6.1, loads on .NET 10) and the
+         native client it calls, which must sit next to the exe. 64-bit only: see PlatformTarget in Directory.Build.props. -->
+    <Reference Include="Microsoft.FlightSimulator.SimConnect">
+      <HintPath>lib\msfs\Microsoft.FlightSimulator.SimConnect.dll</HintPath>
+    </Reference>
+    <None Include="lib\msfs\SimConnect.dll" Link="SimConnect.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

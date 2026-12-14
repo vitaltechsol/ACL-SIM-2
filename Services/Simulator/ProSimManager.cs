@@ -100,6 +100,10 @@ public class ProSimManager : IAircraftManager
         connection.onDisconnect += Connection_onDisconnect;
     }
 
+    public const string Name = "ProSim";
+
+    public string SimulatorName => Name;
+
     /// <summary>
     /// Current connection state.
     /// </summary>
@@ -332,6 +336,9 @@ public class ProSimManager : IAircraftManager
     {
         WriteDataRefValue(MCP_AP_DISENGAGE, 1);
     }
+
+    /// <summary>ProSim reads the controls' hardware itself, paused or not.</summary>
+    public bool PauseWhileCentering => true;
 
     public void PauseSim()
     {

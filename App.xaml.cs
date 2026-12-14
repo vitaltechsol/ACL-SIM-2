@@ -1,4 +1,5 @@
 ﻿using System.Windows;
+using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.Infrastructure;
 using ACL_SIM_2.Services.Simulator;
 using ACL_SIM_2.ViewModels;
@@ -24,8 +25,14 @@ public partial class App : Application
     {
         // Register services as singletons
         services.AddSingleton<IAppLogger, AppLogger>();
-        services.AddSingleton<IAircraftManager, ProSimManager>();
         services.AddSingleton<ISettingsService>(sp => new JsonSettingsService(sp.GetRequiredService<IAppLogger>()));
+        // The simulator chosen in Settings (a change applies at the next start).
+        services.AddSingleton<IAircraftManager>(sp =>
+        {
+            var logger = sp.GetRequiredService<IAppLogger>();
+            var simulator = sp.GetRequiredService<ISettingsService>().LoadGlobalSettings()?.Simulator ?? SimulatorKind.ProSim;
+            return simulator == SimulatorKind.MsfsPmdg ? new MsfsPmdgManager(logger) : new ProSimManager(logger);
+        });
 
         // Register ViewModels. Singleton: disposed with the container at exit (MainViewModel.Dispose stops the
         // axes, encoders and Modbus connections), before the ProSim connection it depends on.

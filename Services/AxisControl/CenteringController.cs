@@ -1,5 +1,6 @@
 using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.Hardware;
+using ACL_SIM_2.Services.Simulator;
 
 namespace ACL_SIM_2.Services.AxisControl;
 
@@ -45,14 +46,16 @@ public sealed class CenteringController
     }
 
     /// <summary>
-    /// The saved gain if it can be trusted: learned with the current Motor Reversed setting and within 3x of the
-    /// magnitude expected from calibration. Otherwise 0 (unknown: the direction probe runs).
+    /// The saved gain if it can be trusted: learned with the current Motor Reversed setting and
+    /// <paramref name="simulatorName"/>, and within 3x of the magnitude expected from calibration. Otherwise 0
+    /// (unknown: the direction probe runs).
     /// </summary>
-    public static double UsableSavedGain(AxisSettings settings, double expectedMagnitude)
+    public static double UsableSavedGain(AxisSettings settings, double expectedMagnitude, string simulatorName = ProSimManager.Name)
     {
         var g = settings.CenteringGain;
         if (g == 0 || double.IsNaN(g) || double.IsInfinity(g)) return 0;
         if (settings.CenteringGainReversedMotor != settings.ReversedMotor) return 0;
+        if (settings.CenteringGainSimulator != simulatorName) return 0;
         var ratio = Math.Abs(g) / Math.Max(1e-9, expectedMagnitude);
         return ratio is >= 1.0 / 3.0 and <= 3.0 ? g : 0;
     }

@@ -4,8 +4,11 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
-        Title="Global Settings" Height="220" Width="302"
+        Title="Global Settings" Height="300" Width="340"
         Background="#1e1e1e" Foreground="White">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+    </Window.Resources>
     <Grid Margin="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
@@ -14,12 +17,29 @@
 
         <StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,4">
+                <TextBlock Text="Simulator:" Width="160" VerticalAlignment="Center" />
+                <ComboBox ItemsSource="{Binding SimulatorChoices}" SelectedValuePath="Key" DisplayMemberPath="Value"
+                          SelectedValue="{Binding Simulator}" Width="140" />
+            </StackPanel>
+            <TextBlock Text="A simulator change applies when ACL-SIM restarts." FontSize="11" Foreground="#9a9a9a" Margin="0,0,0,4" />
+
+            <StackPanel Orientation="Horizontal" Margin="0,4" Visibility="{Binding IsProSim, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <TextBlock Text="ProSim IP:" Width="160" VerticalAlignment="Center" />
-				<TextBox Text="{Binding ProsimIp}" Width="113" />
-			</StackPanel>
+                <TextBox Text="{Binding ProsimIp}" Width="140" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Margin="0,4" Visibility="{Binding IsMsfs, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="MSFS PC IP:" Width="160" VerticalAlignment="Center" />
+                <TextBox Text="{Binding MsfsHost}" Width="140" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Margin="0,4" Visibility="{Binding IsMsfs, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="SimConnect port:" Width="160" VerticalAlignment="Center" />
+                <TextBox Text="{Binding MsfsPort}" Width="60" />
+            </StackPanel>
 
             <StackPanel Orientation="Horizontal" Margin="0,4">
-                <TextBlock Text="Auto connect to ProSim:" Width="160" VerticalAlignment="Center" />
+                <TextBlock Text="Auto connect to simulator:" Width="160" VerticalAlignment="Center" />
                 <CheckBox IsChecked="{Binding AutoConnectProsim}" VerticalAlignment="Center" />
             </StackPanel>
 
@@ -32,7 +52,7 @@
         <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Content="Close" Width="100" Command="{Binding CloseCommand}" />
             <Button Content="Save" Width="100" Margin="0,0,8,0" Command="{Binding SaveCommand}" />
-            
+
         </StackPanel>
     </Grid>
 </Window>

@@ -173,6 +173,13 @@ public class AxisSettings
     /// <summary>The <see cref="ReversedMotor"/> value when <see cref="CenteringGain"/> was learned; a change invalidates the gain.</summary>
     public bool CenteringGainReversedMotor { get; set; } = false;
 
+    /// <summary>
+    /// The simulator (<see cref="Services.Simulator.IAircraftManager.SimulatorName"/>) <see cref="CenteringGain"/> was
+    /// learned with; another invalidates the gain (each reads the pilot's controls from its own input). Files from
+    /// before MSFS support have no value here: their gain was learned with ProSim.
+    /// </summary>
+    public string CenteringGainSimulator { get; set; } = "ProSim";
+
     public double ConvertTorqueDisplayToActual(double display)
     {
         const double TorqueDisplayMax = 100.0;
@@ -218,6 +225,7 @@ public class AxisSettings
         StallAdditionalTorquePercent = other.StallAdditionalTorquePercent;
         CenteringGain = other.CenteringGain;
         CenteringGainReversedMotor = other.CenteringGainReversedMotor;
+        CenteringGainSimulator = other.CenteringGainSimulator;
 
         return this;
     }

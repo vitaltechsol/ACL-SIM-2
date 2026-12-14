@@ -6,6 +6,12 @@ namespace ACL_SIM_2.Services.Simulator;
 /// </summary>
 public interface IAircraftManager : IDisposable
 {
+    /// <summary>
+    /// The simulator, as shown to the user ("ProSim", "MSFS (PMDG 737)"). A centering gain learned with one is not
+    /// used with another: the two read the pilot's controls from different inputs.
+    /// </summary>
+    string SimulatorName { get; }
+
     // Connection Management
     /// <summary>
     /// Current connection state.
@@ -93,12 +99,19 @@ public interface IAircraftManager : IDisposable
     void DisengageAP();
 
     /// <summary>
-    /// Pause the simulator.
+    /// Whether Center Controls pauses the simulator while it runs. Only if the control positions keep updating
+    /// while paused: the centering reads them throughout.
+    /// </summary>
+    bool PauseWhileCentering { get; }
+
+    /// <summary>
+    /// Pause the simulator for Center Controls: the aircraft must not react to the controls moving, while their
+    /// positions keep updating (MSFS: the aircraft is frozen in place instead, see <see cref="MsfsPmdgManager"/>).
     /// </summary>
     void PauseSim();
 
     /// <summary>
-    /// Unpause the simulator.
+    /// Undo <see cref="PauseSim"/>.
     /// </summary>
     void UnpauseSim();
 

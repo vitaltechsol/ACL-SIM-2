@@ -233,6 +233,7 @@ public partial class AxisSetupViewModel : ViewModelBase
             Settings.StallAdditionalTorquePercent = loaded.StallAdditionalTorquePercent;
             Settings.CenteringGain = loaded.CenteringGain;
             Settings.CenteringGainReversedMotor = loaded.CenteringGainReversedMotor;
+            Settings.CenteringGainSimulator = loaded.CenteringGainSimulator;
 
             OnPropertyChanged(string.Empty);
         }
@@ -284,11 +285,13 @@ public partial class AxisSetupViewModel : ViewModelBase
         // keep the current value instead of reverting it to what it was when the window opened.
         var centeringGain = Settings.CenteringGain;
         var centeringGainReversed = Settings.CenteringGainReversedMotor;
+        var centeringGainSimulator = Settings.CenteringGainSimulator;
 
         Settings.CopyFrom(_savedSettingsSnapshot);
 
         Settings.CenteringGain = centeringGain;
         Settings.CenteringGainReversedMotor = centeringGainReversed;
+        Settings.CenteringGainSimulator = centeringGainSimulator;
 
         OnPropertyChanged(string.Empty);
 

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.Simulator;
 
 namespace ACL_SIM_2.ViewModels;
@@ -48,17 +49,25 @@ public partial class MainViewModel
         }
     }
 
-    // ProSim properties
-    private string _proSimIp = "127.0.0.1";
-    public string ProSimIp
+    /// <summary>The simulator this run connects to (chosen in Settings; a change applies at the next start).</summary>
+    private SimulatorKind RunningSimulator => _proSimManager is MsfsPmdgManager ? SimulatorKind.MsfsPmdg : SimulatorKind.ProSim;
+
+    public string SimulatorName => _proSimManager.SimulatorName;
+
+    /// <summary>Label of <see cref="SimulatorAddress"/> in the main window.</summary>
+    public string SimulatorAddressLabel => RunningSimulator == SimulatorKind.MsfsPmdg ? "MSFS PC" : "ProSim IP";
+
+    /// <summary>ProSim IP, or MSFS host:port (<see cref="GlobalSettings.AddressFor"/>).</summary>
+    private string _simulatorAddress = "127.0.0.1";
+    public string SimulatorAddress
     {
-        get => _proSimIp;
+        get => _simulatorAddress;
         set
         {
-            if (_proSimIp != value)
+            if (_simulatorAddress != value)
             {
-                _proSimIp = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProSimIp)));
+                _simulatorAddress = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SimulatorAddress)));
             }
         }
     }
@@ -185,7 +194,7 @@ public partial class MainViewModel
         {
             ProSimConnectionState = e.State;
             ProSimStatusMessage = e.Message;
-            LogError($"[ProSim] {e.Message}");
+            LogError($"[{SimulatorName}] {e.Message}");
 
             if (ProSimConnectionState == ConnectionState.Connected)
                 StartAutoCenterIfNeeded();
@@ -212,7 +221,7 @@ public partial class MainViewModel
         }
         catch (Exception ex)
         {
-            LogError($"[ProSim] Connect / disconnect failed: {ex.Message}");
+            LogError($"[{SimulatorName}] Connect / disconnect failed: {ex.Message}");
         }
     }
 
@@ -222,11 +231,11 @@ public partial class MainViewModel
 
         try
         {
-            await _proSimManager.ConnectAsync(ProSimIp);
+            await _proSimManager.ConnectAsync(SimulatorAddress);
         }
         catch (System.Exception ex)
         {
-            LogError($"[ProSim] Connection error: {ex.Message}");
+            LogError($"[{SimulatorName}] Connection error: {ex.Message}");
         }
     }
 

@@ -9,8 +9,9 @@ This software enables you to build your own ACL system using affordable hardware
 
 
 ## Software Required:
-- [ProSim 737](https://homesim.aero/products/prosim737/)
-- Microsoft Flight Simulator 2020, 2024 or P3D v4+
+One of:
+- [ProSim 737](https://homesim.aero/products/prosim737/) with Microsoft Flight Simulator 2020, 2024 or P3D v4+
+- Microsoft Flight Simulator 2024 (or 2020) with the PMDG 737, on this PC or another one on the network (SimConnect; see the manual, §4). Not yet supported with it: aileron and rudder trim.
 
 ## Hardware Required (1 per axis):
 - AC Servo Motor (Nema 34, 750 watts AC motors) 90ST-M02430 Motor. Also 80ST-M02430 or 60ST-M01330 could work

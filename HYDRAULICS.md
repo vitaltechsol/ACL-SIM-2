@@ -39,6 +39,20 @@ How the 737NG's hydraulic systems affect what the pilot feels on each control, a
 
 These replace `system.gates.B_HYDRAULICS_AVAILABLE`, a single yes/no for the whole aircraft (ProSim counts hydraulics as available above only 250 psi).
 
+### Inputs from MSFS + PMDG 737
+
+The same values, from the PMDG 737's SimConnect data (`PMDG_NG3_Data`, `MsfsPmdgState`), so the rules below apply unchanged. MSFS's own `HYDRAULIC PRESSURE` does not follow the PMDG (it stayed at ~2600 psi with all pumps off).
+
+| PMDG value | Meaning |
+|---|---|
+| bytes 686 / 688 (`reserved`, undocumented) | System A / B pressure (psi): matched the lower display (pumps off, FLT CONTROL OFF; probe logs 2026-12-13) |
+| `FCTL_FltControl_Sw[0]` / `[1]` | FLT CONTROL A / B: PMDG codes 0 STBY RUD, 1 OFF, 2 ON, turned into ProSim's 0 OFF, 1 STBY RUD, 2 ON |
+| `FCTL_annunLOW_STBY_RUD_ON` | STBY RUD ON light |
+| `FCTL_annunLOW_PRESSURE` | Standby LOW PRESSURE light |
+| `MAIN_NoseWheelSteeringSwNORM` | Nose wheel steering: true NORM (A), false ALT (B) |
+
+The pressures are undocumented and a PMDG update could move them. A value above 3500 psi, or one that disagrees with its FLT CONTROL LOW PRESSURE light for 3 s while the switch is ON (light on above 2500 psi, or off below 500 psi; the light changes near 1200 psi), makes the app log it once and use the lights from then on: 0 psi with the light on, 3000 psi otherwise. The torque still changes at the display's speed. PMDG also has the standby pressure (byte 690) and the pressure after each FLT CONTROL valve (692 / 694); the app does not use them yet.
+
 ### Supply pressure per axis (`HydraulicsMath.SupplyPressure`)
 
 | Axis | Supply pressure |

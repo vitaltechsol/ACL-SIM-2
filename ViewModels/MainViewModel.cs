@@ -17,6 +17,8 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     private readonly IAircraftManager _proSimManager;
     private readonly IAppLogger _appLogger;
     private readonly ISettingsService _settingsService;
+    /// <summary>Copy of the log in a file (<see cref="FileLog"/>), with each simulator axis value too.</summary>
+    private readonly FileLog _fileLog = new FileLog(FileLog.DefaultFolder);
     private readonly Dictionary<string, AxisManager?> _axisManagers = new Dictionary<string, AxisManager?>();
     private readonly Dictionary<string, AxisViewModel> _axes = new Dictionary<string, AxisViewModel>();
     private readonly Dictionary<string, AxisSettings> _axisSettings = new Dictionary<string, AxisSettings>();
@@ -86,14 +88,13 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             logger.SetLogAction(LogError);
         }
+        LogError(_fileLog.Path != null ? $"Log file: {_fileLog.Path}" : $"No log file ({_fileLog.Error})");
 
-        // Load global settings for ProSim IP
+        // Load global settings for the simulator address
         var globalSettings = _settingsService.LoadGlobalSettings();
+        SimulatorAddress = (globalSettings ?? new GlobalSettings()).AddressFor(RunningSimulator);
         if (globalSettings != null)
-        {
-            ProSimIp = globalSettings.ProsimIp ?? "127.0.0.1";
             _autoCenterOnStartup = globalSettings.AutoCenterOnStartup;
-        }
 
         // Initialize ProSim Manager
         try
@@ -103,10 +104,11 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
             // Subscribe to ProSim DataRef changes
             // ProSim raises these on its SDK thread. Never block that thread on the UI (Dispatcher.Invoke):
             // the UI thread also writes to ProSim (pause / AP disengage), and the two would wait on each other.
-            _proSimManager.OnElevatorCptnChanged += (s, e) => RunOnUi(() => { PitchProSimAxis = e.Value; _proSimAxisValueReceived.Add("Pitch"); });
-            _proSimManager.OnAileronCptnChanged += (s, e) => RunOnUi(() => { RollProSimAxis = e.Value; _proSimAxisValueReceived.Add("Roll"); });
-            _proSimManager.OnRudderCaptChanged += (s, e) => RunOnUi(() => { RudderProSimAxis = e.Value; _proSimAxisValueReceived.Add("Rudder"); });
-            _proSimManager.OnTillerCaptChanged += (s, e) => RunOnUi(() => { TillerProSimAxis = e.Value; _proSimAxisValueReceived.Add("Tiller"); });
+            // Each value also goes to the log file (not the window: several per second), for troubleshooting centering.
+            _proSimManager.OnElevatorCptnChanged += (s, e) => { _fileLog.Write($"[Sim axis] Pitch {e.Value:F1}"); RunOnUi(() => { PitchProSimAxis = e.Value; _proSimAxisValueReceived.Add("Pitch"); }); };
+            _proSimManager.OnAileronCptnChanged += (s, e) => { _fileLog.Write($"[Sim axis] Roll {e.Value:F1}"); RunOnUi(() => { RollProSimAxis = e.Value; _proSimAxisValueReceived.Add("Roll"); }); };
+            _proSimManager.OnRudderCaptChanged += (s, e) => { _fileLog.Write($"[Sim axis] Rudder {e.Value:F1}"); RunOnUi(() => { RudderProSimAxis = e.Value; _proSimAxisValueReceived.Add("Rudder"); }); };
+            _proSimManager.OnTillerCaptChanged += (s, e) => { _fileLog.Write($"[Sim axis] Tiller {e.Value:F1}"); RunOnUi(() => { TillerProSimAxis = e.Value; _proSimAxisValueReceived.Add("Tiller"); }); };
             _proSimManager.OnElevatorChanged += (s, e) => RunOnUi(() => PitchFlightControl = e.Value * 100);
             _proSimManager.OnAileronRightChanged += (s, e) => RunOnUi(() => RollFlightControl = e.Value * 100);
             _proSimManager.OnTrimElevatorChanged += (s, e) => RunOnUi(() => PitchTrim = e.Value);
@@ -243,16 +245,18 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         win.Owner = Application.Current?.MainWindow;
         win.ShowDialog();
 
-        // Reload ProSim IP after settings window closes
+        // Reload the simulator address after the settings window closes
         var globalSettings = _settingsService.LoadGlobalSettings();
         if (globalSettings != null)
         {
-            var newIp = globalSettings.ProsimIp ?? "127.0.0.1";
-            if (ProSimIp != newIp)
+            var newAddress = globalSettings.AddressFor(RunningSimulator);
+            if (SimulatorAddress != newAddress)
             {
-                ProSimIp = newIp;
-                LogError($"[ProSim] IP updated to {newIp}");
+                SimulatorAddress = newAddress;
+                LogError($"[{SimulatorName}] Address updated to {newAddress}");
             }
+            if (globalSettings.Simulator != RunningSimulator)
+                LogError($"Simulator set to {globalSettings.Simulator}: restart ACL-SIM to switch (still using {SimulatorName})");
         }
     }
 
@@ -260,6 +264,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         var timestamped = $"{System.DateTime.Now:HH:mm:ss} - {message}";
         Debug.WriteLine(timestamped);
+        _fileLog.Write(message);
         // ObservableCollection must only be modified on the UI thread.
         // LogError can be called from background threads (e.g. Task.Run in UpdateTorqueAsync),
         // so marshal the collection mutation to the dispatcher.
@@ -303,6 +308,8 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
 
         try { _modbusRegistry?.Dispose(); } catch { /* exiting */ }
         _modbusRegistry = null;
+
+        _fileLog.Dispose();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

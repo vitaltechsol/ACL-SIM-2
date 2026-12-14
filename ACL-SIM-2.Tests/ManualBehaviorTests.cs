@@ -14,7 +14,10 @@ public class ManualBehaviorTests
     public void GlobalSettings_Defaults_MatchManual()
     {
         var g = new GlobalSettings();
+        Assert.Equal(SimulatorKind.ProSim, g.Simulator);
         Assert.Equal("127.0.0.1", g.ProsimIp);
+        Assert.Equal("127.0.0.1", g.MsfsHost);
+        Assert.Equal(500, g.MsfsPort);
         Assert.False(g.AutoConnectProsim);
         Assert.False(g.AutoCenterOnStartup);
     }

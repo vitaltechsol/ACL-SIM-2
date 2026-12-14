@@ -23,6 +23,41 @@ public class GlobalSettingsViewModel : ViewModelBase
 
     public GlobalSettings Settings { get; private set; }
 
+    /// <summary>The choices for <see cref="Simulator"/>, as shown.</summary>
+    public IReadOnlyList<KeyValuePair<SimulatorKind, string>> SimulatorChoices { get; } =
+    [
+        new(SimulatorKind.ProSim, "ProSim-AR 737"),
+        new(SimulatorKind.MsfsPmdg, "MSFS + PMDG 737"),
+    ];
+
+    public SimulatorKind Simulator
+    {
+        get => Settings.Simulator;
+        set
+        {
+            if (SetProperty(Settings.Simulator, value, v => Settings.Simulator = v))
+            {
+                OnPropertyChanged(nameof(IsProSim));
+                OnPropertyChanged(nameof(IsMsfs));
+            }
+        }
+    }
+
+    public bool IsProSim => Settings.Simulator == SimulatorKind.ProSim;
+    public bool IsMsfs => Settings.Simulator == SimulatorKind.MsfsPmdg;
+
+    public string MsfsHost
+    {
+        get => Settings.MsfsHost;
+        set => SetProperty(Settings.MsfsHost, value, v => Settings.MsfsHost = v);
+    }
+
+    public int MsfsPort
+    {
+        get => Settings.MsfsPort;
+        set => SetProperty(Settings.MsfsPort, value, v => Settings.MsfsPort = v);
+    }
+
     public string ProsimIp
     {
         get => Settings.ProsimIp;

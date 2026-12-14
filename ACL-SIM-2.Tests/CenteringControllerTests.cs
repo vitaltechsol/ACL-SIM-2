@@ -1,5 +1,6 @@
 using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.AxisControl;
+using ACL_SIM_2.Services.Simulator;
 
 namespace ACL_SIM_2.Tests;
 
@@ -449,12 +450,34 @@ public class CenteringControllerTests
     }
 
     [Fact]
+    public void UsableSavedGain_OnlyWithTheSimulatorItWasLearnedWith()
+    {
+        // ProSim and MSFS read the pilot's controls from different inputs: the sign may differ.
+        var s = new AxisSettings { CenteringGain = -4 };
+        Assert.Equal("ProSim", s.CenteringGainSimulator); // files from before MSFS support: learned with ProSim
+        Assert.Equal(-4, CenteringController.UsableSavedGain(s, 3.9, ProSimManager.Name));
+        Assert.Equal(0, CenteringController.UsableSavedGain(s, 3.9, MsfsPmdgManager.Name));
+
+        s.CenteringGainSimulator = MsfsPmdgManager.Name;
+        Assert.Equal(-4, CenteringController.UsableSavedGain(s, 3.9, MsfsPmdgManager.Name));
+    }
+
+    [Fact]
     public void CenteringGain_IsCopiedByCloneAndSurvivesJson()
     {
-        var s = new AxisSettings { CenteringGain = 3.75, CenteringGainReversedMotor = true };
+        var s = new AxisSettings { CenteringGain = 3.75, CenteringGainReversedMotor = true, CenteringGainSimulator = MsfsPmdgManager.Name };
         Assert.Equal(3.75, s.Clone().CenteringGain);
+        Assert.Equal(MsfsPmdgManager.Name, s.Clone().CenteringGainSimulator);
         var back = System.Text.Json.JsonSerializer.Deserialize<AxisSettings>(System.Text.Json.JsonSerializer.Serialize(s))!;
         Assert.Equal(3.75, back.CenteringGain);
         Assert.True(back.CenteringGainReversedMotor);
+        Assert.Equal(MsfsPmdgManager.Name, back.CenteringGainSimulator);
+    }
+
+    [Fact]
+    public void CenteringGainSimulator_MissingFromAnOldFile_IsProSim()
+    {
+        var back = System.Text.Json.JsonSerializer.Deserialize<AxisSettings>("""{ "CenteringGain": 3.75 }""")!;
+        Assert.Equal(ProSimManager.Name, back.CenteringGainSimulator);
     }
 }

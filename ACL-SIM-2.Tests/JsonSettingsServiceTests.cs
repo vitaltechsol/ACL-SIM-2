@@ -50,6 +50,29 @@ public class JsonSettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void GlobalSettings_Simulator_SavedByName_AndRoundTrips()
+    {
+        _service.SaveGlobalSettings(new GlobalSettings { Simulator = SimulatorKind.MsfsPmdg, MsfsHost = "192.168.1.142", MsfsPort = 501 });
+
+        Assert.Contains("\"MsfsPmdg\"", File.ReadAllText(Path.Combine(_folder, "global-settings.json")));
+        var loaded = _service.LoadGlobalSettings()!;
+        Assert.Equal(SimulatorKind.MsfsPmdg, loaded.Simulator);
+        Assert.Equal("192.168.1.142", loaded.MsfsHost);
+        Assert.Equal(501, loaded.MsfsPort);
+    }
+
+    [Fact]
+    public void GlobalSettings_FromBeforeMsfsSupport_LoadAsProSim()
+    {
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(Path.Combine(_folder, "global-settings.json"), """{ "ProsimIp": "10.0.0.5", "AutoConnectProsim": true }""");
+
+        var loaded = _service.LoadGlobalSettings()!;
+        Assert.Equal(SimulatorKind.ProSim, loaded.Simulator);
+        Assert.Equal("10.0.0.5", loaded.AddressFor(loaded.Simulator));
+    }
+
+    [Fact]
     public void Load_NothingSaved_ReturnsNullWithoutLogging()
     {
         Assert.Null(_service.LoadAxisSettings("Pitch"));

@@ -206,7 +206,7 @@ public partial class MainViewModel
                 // ProSim writes go through the SDK connection; keep them off the UI thread so they can never
                 // wait on a ProSim callback that is itself waiting for the UI thread.
                 var proSim = _proSimManager;
-                var pauseNow = !wasAlreadyPaused;
+                var pauseNow = !wasAlreadyPaused && proSim.PauseWhileCentering;
                 var (apError, pauseError) = await System.Threading.Tasks.Task.Run(() =>
                 {
                     string? apErr = null, pauseErr = null;
@@ -219,6 +219,8 @@ public partial class MainViewModel
                 });
 
                 LogError(apError == null ? "[Center] MCP AP disengage sent" : $"[Center] Failed to disengage MCP AP: {apError}");
+                if (!proSim.PauseWhileCentering)
+                    LogError($"[Center] {proSim.SimulatorName} is not paused during centering (its control positions do not update while paused)");
                 if (pauseNow)
                 {
                     if (pauseError == null)
