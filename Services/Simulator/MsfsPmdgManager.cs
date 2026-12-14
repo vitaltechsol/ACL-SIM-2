@@ -2,21 +2,24 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.Infrastructure;
 using Microsoft.FlightSimulator.SimConnect;
 
 namespace ACL_SIM_2.Services.Simulator;
 
 /// <summary>
-/// MSFS with the PMDG 737 over SimConnect, local or on another PC (MANUAL.md, "MSFS + PMDG 737"). Values come
-/// from MSFS simulation variables and the PMDG data area (<see cref="MsfsPmdgState"/> turns them into what the axes
-/// expect from ProSim). One background thread owns the SimConnect connection: it receives, raises the change events
-/// (like ProSim's SDK thread) and runs the calls other threads queue (autopilot disconnect, pause).
+/// MSFS with a PMDG aircraft over SimConnect, local or on another PC (MANUAL.md, "MSFS + PMDG 737"). Values come
+/// from MSFS simulation variables and the PMDG aircraft's data area (<see cref="MsfsPmdgState"/> turns them into what
+/// the axes expect from ProSim). Every known aircraft's data area is requested (<see cref="KnownAircraft"/>); the one
+/// whose data arrives is the aircraft flown. One background thread owns the SimConnect connection: it receives,
+/// raises the change events (like ProSim's SDK thread) and runs the calls other threads queue (autopilot
+/// disconnect, hold for centering).
 /// <para>Trim (aileron, rudder) is not available yet: MSFS's trim values stay 0 with the PMDG and its data has none.</para>
 /// </summary>
 public sealed class MsfsPmdgManager : IAircraftManager
 {
-    public const string Name = "MSFS (PMDG 737)";
+    public const string Name = "MSFS (PMDG)";
     public const int DefaultPort = 500;
 
     /// <summary>A remote connect attempt to an unreachable PC blocks about 20 s inside SimConnect.</summary>
@@ -29,20 +32,25 @@ public sealed class MsfsPmdgManager : IAircraftManager
     private const int ApDisconnectCheckMs = 1_000;
     private const string ConfigMarker = "; Written by ACL-SIM-2 (MsfsPmdgManager)";
 
-    // SimConnect ids, one range per kind.
+    /// <summary>How long the hold for centering waits for a paused MSFS to report it unpaused (a menu or its settings open keep it paused).</summary>
+    private const int UnpauseWaitMs = 2_000;
+    /// <summary>SimConnect errors name the call that caused them: the last this many calls are remembered.</summary>
+    private const int SentPacketsKept = 256;
+
+    // SimConnect ids, one range per kind (data definitions and requests share theirs, as do client events).
     private const uint FirstVarId = 1;
-    private const uint PmdgDataAreaId = 1;
-    private const uint FirstFieldId = 100;
+    /// <summary>Aircraft i's fields: <c>FirstFieldId + i * IdsPerAircraft + field</c>; its data area: <c>FirstDataAreaId + i</c>.</summary>
+    private const uint FirstFieldId = 1000, IdsPerAircraft = 1000, FirstDataAreaId = 1;
     private const uint PauseEventId = 200;
-    private const uint YokeApDisconnectEventId = 300;
-    private const uint McpDisengageBarEventId = 301;
-    private const uint FreezeLatLonEventId = 302;
-    private const uint FreezeAltitudeEventId = 303;
-    private const uint FreezeAttitudeEventId = 304;
+    private const uint PauseSetEventId = 201;
+    private const uint FreezeLatLonEventId = 202;
+    private const uint FreezeAltitudeEventId = 203;
+    private const uint FreezeAttitudeEventId = 204;
     private static readonly uint[] FreezeEventIds = [FreezeLatLonEventId, FreezeAltitudeEventId, FreezeAttitudeEventId];
+    /// <summary>Aircraft i's AP disconnect button: <c>FirstAircraftEventId + i * 10</c>; its fallback: + 1.</summary>
+    private const uint FirstAircraftEventId = 1000;
 
     private static readonly MsfsVar[] Vars = Enum.GetValues<MsfsVar>();
-    private static readonly PmdgField[] Fields = Enum.GetValues<PmdgField>();
 
     private readonly IAppLogger? _logger;
     private readonly MsfsPmdgState _state;
@@ -50,27 +58,39 @@ public sealed class MsfsPmdgManager : IAircraftManager
     private readonly object _connectionLock = new();
     private readonly ConcurrentQueue<(string What, Action<SimConnect> Call)> _calls = new();
     private readonly AutoResetEvent _callQueued = new(false);
-    private readonly Dictionary<uint, string> _sentPackets = [];
+    private readonly Lock _holdLock = new();
 
     private ConnectionState _connectionState = ConnectionState.Disconnected;
     private string _statusMessage = "Not connected";
     private CancellationTokenSource? _loopCts;
     private Thread? _loopThread;
     private bool _isDisposed;
+    /// <summary>Nested <see cref="HoldForCenteringAsync"/> calls not yet released (under <see cref="_holdLock"/>).</summary>
+    private int _holds;
 
     // Loop thread only.
+    private readonly Dictionary<uint, string> _sentPackets = [];
+    private readonly Queue<uint> _sentOrder = new();
     private long _openMs;
     private long _lastPmdgRequestMs;
     private bool _noPmdgDataWarned;
-    private long _apDisconnectSentMs = -1;
+    private (int Aircraft, long AtMs)? _apDisconnectSent;
+    /// <summary>The hold for centering unpaused MSFS: it pauses it again on release.</summary>
+    private bool _unpausedForCentering;
 
     public MsfsPmdgManager(IAppLogger? logger = null)
     {
         _logger = logger;
-        _state = new MsfsPmdgState(Log);
+        _state = new MsfsPmdgState(KnownAircraft(Log), Log);
     }
 
-    public string SimulatorName => Name;
+    /// <summary>The PMDG aircraft supported, each with its own values (a new list for each manager).</summary>
+    private static IPmdgAircraft[] KnownAircraft(Action<string> log) => [new Pmdg737(log)];
+
+    /// <summary>"MSFS (PMDG 737)" once the aircraft's data has arrived.</summary>
+    public string SimulatorName => _state.Active is { } a ? $"MSFS ({a.Name})" : Name;
+
+    public SimulatorKind Kind => SimulatorKind.MsfsPmdg;
 
     public ConnectionState State
     {
@@ -160,39 +180,67 @@ public sealed class MsfsPmdgManager : IAircraftManager
         SetStatus(ConnectionState.Disconnected, "Disconnected");
     }
 
-    /// <summary>ProSim reference values do not exist here.</summary>
-    public double GetProSimRefVal(string refName) => 0;
-
     /// <summary>
-    /// Presses the captain's yoke autopilot disconnect, as a pilot would. If the autopilot is still flying a second
-    /// later, the MCP disengage bar is used (it stays down: raise it before engaging the autopilot again).
+    /// Presses the captain's yoke autopilot disconnect of the aircraft flown, as a pilot would. If the autopilot is
+    /// still flying a second later, the aircraft's fallback is used (737: the MCP disengage bar, which stays down).
+    /// Nothing is sent before an aircraft's data has arrived: another aircraft's event could press another button.
     /// </summary>
     public void DisengageAP() => Queue("autopilot disconnect", sc =>
     {
-        Transmit(sc, YokeApDisconnectEventId, PmdgNg3.MouseLeftClick);
-        Transmit(sc, YokeApDisconnectEventId, PmdgNg3.MouseLeftRelease);
-        _apDisconnectSentMs = _clock.ElapsedMilliseconds;
+        var index = ActiveAircraftIndex();
+        if (index < 0)
+        {
+            Log("[MSFS] Autopilot disconnect not sent: no PMDG aircraft data yet");
+            return;
+        }
+        var eventId = AircraftEventId(index, fallback: false);
+        Transmit(sc, eventId, Pmdg.MouseLeftClick);
+        Transmit(sc, eventId, Pmdg.MouseLeftRelease);
+        _apDisconnectSent = (index, _clock.ElapsedMilliseconds);
     });
-
-    /// <summary>Center Controls freezes the aircraft (<see cref="PauseSim"/>), which keeps the control positions updating.</summary>
-    public bool PauseWhileCentering => true;
 
     /// <summary>
     /// Freezes the aircraft in place (position, altitude, attitude) instead of pausing MSFS: paused, the control
-    /// positions stopped updating (even requested per visual frame; the PMDG is paused too), and the centering
-    /// reads them throughout (2026-12-14). Frozen, MSFS and the PMDG keep running.
+    /// positions stopped updating (requested per sim frame and also per visual frame; the PMDG is paused too), and
+    /// the centering reads them throughout (2026-12-14). Frozen, MSFS and the PMDG keep running. If MSFS is paused,
+    /// it is unpaused for the centering and paused again on release; if it stays paused (a menu or its settings
+    /// open keep it paused whatever the app sends, 2026-12-14), nothing is held and the centering must not run.
     /// </summary>
-    public void PauseSim() => Queue("freeze", sc =>
+    public async Task<bool> HoldForCenteringAsync()
     {
-        foreach (var id in FreezeEventIds) Transmit(sc, id, 1);
-        Log("[MSFS] Aircraft frozen in place (position, altitude, attitude) instead of pausing MSFS");
-    });
+        lock (_holdLock)
+        {
+            if (_holds > 0)
+            {
+                _holds++;
+                return true;
+            }
+            Queue("hold for centering", Hold);
+            _holds = 1;
+        }
 
-    public void UnpauseSim() => Queue("unfreeze", sc =>
+        // MSFS confirms an unpause with Pause_EX1.
+        var waited = Stopwatch.StartNew();
+        while (_state.Paused && waited.ElapsedMilliseconds < UnpauseWaitMs)
+            await Task.Delay(50).ConfigureAwait(false);
+        if (!_state.Paused) return true;
+
+        Log("[MSFS] MSFS is paused and did not unpause (a menu or its settings open, or active pause): its control " +
+            "positions do not update while paused, so the controls are not centered. Close the menu or unpause MSFS, " +
+            "then center again.");
+        try { ReleaseAfterCentering(); }
+        catch (InvalidOperationException) { } // disconnected meanwhile: nothing to undo
+        return false;
+    }
+
+    public void ReleaseAfterCentering()
     {
-        foreach (var id in FreezeEventIds) Transmit(sc, id, 0);
-        Log("[MSFS] Aircraft unfrozen");
-    });
+        lock (_holdLock)
+        {
+            if (_holds == 0 || --_holds > 0) return;
+            Queue("release after centering", Release);
+        }
+    }
 
     public void Dispose()
     {
@@ -325,6 +373,7 @@ public sealed class MsfsPmdgManager : IAircraftManager
             {
                 _state.Clear();
                 while (_calls.TryDequeue(out _)) { }
+                lock (_holdLock) _holds = 0;
             }
             opened.TrySetResult(false);
         }
@@ -362,8 +411,10 @@ public sealed class MsfsPmdgManager : IAircraftManager
     private void Setup(SimConnect sc)
     {
         _sentPackets.Clear();
+        _sentOrder.Clear();
         _noPmdgDataWarned = false;
-        _apDisconnectSentMs = -1;
+        _apDisconnectSent = null;
+        _unpausedForCentering = false;
 
         Send(sc, "subscribe Pause_EX1", () => sc.SubscribeToSystemEvent((SimConnectId)PauseEventId, "Pause_EX1"));
 
@@ -377,35 +428,84 @@ public sealed class MsfsPmdgManager : IAircraftManager
                 SIMCONNECT_PERIOD.SIM_FRAME, SIMCONNECT_DATA_REQUEST_FLAG.CHANGED, 0, 0, 0));
         }
 
-        Send(sc, $"map {PmdgNg3.DataAreaName}", () => sc.MapClientDataNameToID(PmdgNg3.DataAreaName, (SimConnectId)PmdgDataAreaId));
-        foreach (var f in Fields)
+        for (var i = 0; i < _state.Aircraft.Count; i++)
         {
-            var (offset, size) = PmdgNg3.Layout[f];
-            var id = (SimConnectId)(FirstFieldId + (uint)f);
-            Send(sc, $"define PMDG {f}", () => sc.AddToClientDataDefinition(id, (uint)offset, (uint)size, 0, SimConnect.SIMCONNECT_UNUSED));
-            if (size == 2)
-                sc.RegisterStruct<SIMCONNECT_RECV_CLIENT_DATA, PmdgUShort>(id);
-            else
-                sc.RegisterStruct<SIMCONNECT_RECV_CLIENT_DATA, PmdgByte>(id);
+            var aircraft = _state.Aircraft[i];
+            var area = (SimConnectId)(FirstDataAreaId + (uint)i);
+            Send(sc, $"map {aircraft.DataAreaName}", () => sc.MapClientDataNameToID(aircraft.DataAreaName, area));
+            for (var f = 0; f < aircraft.Fields.Count; f++)
+            {
+                var (offset, size) = aircraft.Fields[f];
+                var id = FieldId(i, f);
+                Send(sc, $"define {aircraft.Name} field {f}", () => sc.AddToClientDataDefinition(id, (uint)offset, (uint)size, 0, SimConnect.SIMCONNECT_UNUSED));
+                if (size == 2)
+                    sc.RegisterStruct<SIMCONNECT_RECV_CLIENT_DATA, PmdgUShort>(id);
+                else
+                    sc.RegisterStruct<SIMCONNECT_RECV_CLIENT_DATA, PmdgByte>(id);
+            }
+
+            var ap = aircraft.ApDisconnect;
+            Send(sc, $"map {aircraft.Name} AP disconnect", () =>
+                sc.MapClientEventToSimEvent((SimConnectId)AircraftEventId(i, fallback: false), $"#{ap.ButtonEvent}"));
+            if (ap.FallbackEvent is { } fallback)
+                Send(sc, $"map {aircraft.Name} AP disconnect fallback", () =>
+                    sc.MapClientEventToSimEvent((SimConnectId)AircraftEventId(i, fallback: true), $"#{fallback}"));
         }
         RequestPmdgData(sc);
 
-        Send(sc, "map yoke AP disconnect", () => sc.MapClientEventToSimEvent((SimConnectId)YokeApDisconnectEventId, $"#{PmdgNg3.EventYokeApDisconnect}"));
-        Send(sc, "map MCP disengage bar", () => sc.MapClientEventToSimEvent((SimConnectId)McpDisengageBarEventId, $"#{PmdgNg3.EventMcpDisengageBar}"));
+        Send(sc, "map PAUSE_SET", () => sc.MapClientEventToSimEvent((SimConnectId)PauseSetEventId, "PAUSE_SET"));
         Send(sc, "map FREEZE_LATITUDE_LONGITUDE_SET", () => sc.MapClientEventToSimEvent((SimConnectId)FreezeLatLonEventId, "FREEZE_LATITUDE_LONGITUDE_SET"));
         Send(sc, "map FREEZE_ALTITUDE_SET", () => sc.MapClientEventToSimEvent((SimConnectId)FreezeAltitudeEventId, "FREEZE_ALTITUDE_SET"));
         Send(sc, "map FREEZE_ATTITUDE_SET", () => sc.MapClientEventToSimEvent((SimConnectId)FreezeAttitudeEventId, "FREEZE_ATTITUDE_SET"));
     }
 
+    private static SimConnectId FieldId(int aircraft, int field) => (SimConnectId)(FirstFieldId + (uint)aircraft * IdsPerAircraft + (uint)field);
+
+    private static uint AircraftEventId(int aircraft, bool fallback) => FirstAircraftEventId + (uint)aircraft * 10 + (fallback ? 1u : 0u);
+
+    private int ActiveAircraftIndex()
+    {
+        for (var i = 0; i < _state.Aircraft.Count; i++)
+            if (ReferenceEquals(_state.Aircraft[i], _state.Active)) return i;
+        return -1;
+    }
+
     private void RequestPmdgData(SimConnect sc)
     {
         _lastPmdgRequestMs = _clock.ElapsedMilliseconds;
-        foreach (var f in Fields)
+        for (var i = 0; i < _state.Aircraft.Count; i++)
         {
-            var id = (SimConnectId)(FirstFieldId + (uint)f);
-            Send(sc, $"request PMDG {f}", () => sc.RequestClientData((SimConnectId)PmdgDataAreaId, id, id,
-                SIMCONNECT_CLIENT_DATA_PERIOD.ON_SET, SIMCONNECT_CLIENT_DATA_REQUEST_FLAG.CHANGED, 0, 0, 0));
+            var aircraft = _state.Aircraft[i];
+            var area = (SimConnectId)(FirstDataAreaId + (uint)i);
+            for (var f = 0; f < aircraft.Fields.Count; f++)
+            {
+                var id = FieldId(i, f);
+                Send(sc, $"request {aircraft.Name} field {f}", () => sc.RequestClientData(area, id, id,
+                    SIMCONNECT_CLIENT_DATA_PERIOD.ON_SET, SIMCONNECT_CLIENT_DATA_REQUEST_FLAG.CHANGED, 0, 0, 0));
+            }
         }
+    }
+
+    /// <summary>Loop thread: freezes the aircraft, first unpausing MSFS if it is paused (<see cref="HoldForCenteringAsync"/>).</summary>
+    private void Hold(SimConnect sc)
+    {
+        var paused = _state.Paused;
+        if (paused) Transmit(sc, PauseSetEventId, 0);
+        foreach (var id in FreezeEventIds) Transmit(sc, id, 1);
+        _unpausedForCentering = paused;
+        Log(paused
+            ? "[MSFS] Paused: unpausing for centering (paused, MSFS stops updating the control positions), aircraft " +
+              "frozen in place (position, altitude, attitude); paused again when done"
+            : "[MSFS] Aircraft frozen in place for centering (position, altitude, attitude)");
+    }
+
+    private void Release(SimConnect sc)
+    {
+        foreach (var id in FreezeEventIds) Transmit(sc, id, 0);
+        var pauseAgain = _unpausedForCentering;
+        if (pauseAgain) Transmit(sc, PauseSetEventId, 1);
+        _unpausedForCentering = false;
+        Log(pauseAgain ? "[MSFS] Aircraft unfrozen, MSFS paused again" : "[MSFS] Aircraft unfrozen");
     }
 
     /// <summary>Every loop pass (at least every 100 ms) while connected.</summary>
@@ -421,20 +521,21 @@ public sealed class MsfsPmdgManager : IAircraftManager
             if (!_noPmdgDataWarned && now - _openMs >= NoPmdgDataWarnMs)
             {
                 _noPmdgDataWarned = true;
-                Log($"[MSFS] No PMDG 737 data after {NoPmdgDataWarnMs / 1000} s: is the PMDG 737 loaded, and is " +
-                    "EnableDataBroadcast=1 under [SDK] in its 737NG3_Options.ini (restart MSFS after adding it)? " +
+                var hints = string.Join("; ", _state.Aircraft.Select(a => $"{a.Name}: {a.DataBroadcastHint}"));
+                Log($"[MSFS] No PMDG data after {NoPmdgDataWarnMs / 1000} s: is a supported PMDG aircraft loaded, with " +
+                    $"its data broadcast on ({hints}; restart MSFS after adding it)? " +
                     "Without it there is no autopilot, hydraulics or AP disconnect.");
             }
         }
 
-        if (_apDisconnectSentMs >= 0 && now - _apDisconnectSentMs >= ApDisconnectCheckMs)
+        if (_apDisconnectSent is { } sent && now - sent.AtMs >= ApDisconnectCheckMs)
         {
-            _apDisconnectSentMs = -1;
-            if (_state.PitchCmd || _state.RollCmd)
+            _apDisconnectSent = null;
+            var ap = _state.Aircraft[sent.Aircraft].ApDisconnect;
+            if ((_state.PitchCmd || _state.RollCmd) && ap.FallbackEvent != null)
             {
-                Transmit(sc, McpDisengageBarEventId, PmdgNg3.MouseLeftClick);
-                Log("[MSFS] The yoke AP disconnect did not disengage the autopilot: used the MCP disengage bar " +
-                    "(raise it before engaging the autopilot again)");
+                Transmit(sc, AircraftEventId(sent.Aircraft, fallback: true), Pmdg.MouseLeftClick);
+                Log($"[MSFS] The yoke AP disconnect did not disengage the autopilot: {ap.FallbackNote}");
             }
         }
     }
@@ -447,7 +548,15 @@ public sealed class MsfsPmdgManager : IAircraftManager
     private void Send(SimConnect sc, string what, Action call)
     {
         call();
-        _sentPackets[sc.GetLastSentPacketID()] = what;
+        var id = sc.GetLastSentPacketID();
+        if (!_sentPackets.TryAdd(id, what))
+        {
+            _sentPackets[id] = what;
+            return;
+        }
+        _sentOrder.Enqueue(id);
+        if (_sentOrder.Count > SentPacketsKept)
+            _sentPackets.Remove(_sentOrder.Dequeue());
     }
 
     private void OnException(SimConnect sender, SIMCONNECT_RECV_EXCEPTION data)
@@ -465,8 +574,8 @@ public sealed class MsfsPmdgManager : IAircraftManager
 
     private void OnClientData(SimConnect sender, SIMCONNECT_RECV_CLIENT_DATA data)
     {
+        if (data.dwRequestID < FirstFieldId) return;
         var index = data.dwRequestID - FirstFieldId;
-        if (index >= Fields.Length) return;
         int? value = data.dwData[0] switch
         {
             PmdgByte b => b.Value,
@@ -474,7 +583,7 @@ public sealed class MsfsPmdgManager : IAircraftManager
             _ => null,
         };
         if (value is { } v)
-            Raise(_state.SetField(Fields[index], v, _clock.ElapsedMilliseconds));
+            Raise(_state.SetField((int)(index / IdsPerAircraft), (int)(index % IdsPerAircraft), v, _clock.ElapsedMilliseconds));
     }
 
     private void OnEvent(SimConnect sender, SIMCONNECT_RECV_EVENT data)

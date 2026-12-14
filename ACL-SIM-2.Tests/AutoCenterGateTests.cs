@@ -16,7 +16,7 @@ public class AutoCenterGateTests
     public void NoEnabledAxes_OnlyNeedsProSim()
     {
         Assert.Empty(AutoCenterGate.WaitingFor(true, Array.Empty<AxisReadiness>()));
-        Assert.Equal(new[] { "ProSim connection" }, AutoCenterGate.WaitingFor(false, Array.Empty<AxisReadiness>()));
+        Assert.Equal(new[] { "simulator connection" }, AutoCenterGate.WaitingFor(false, Array.Empty<AxisReadiness>()));
     }
 
     /// <summary>The startup race: ProSim connected before the axis managers were created.</summary>
@@ -39,7 +39,7 @@ public class AutoCenterGateTests
     public void ProSimPositionNotReceivedYet_Waits()
     {
         var pending = AutoCenterGate.WaitingFor(true, new[] { new AxisReadiness("Rudder", true, true, false) });
-        Assert.Equal(new[] { "Rudder ProSim position" }, pending);
+        Assert.Equal(new[] { "Rudder simulator position" }, pending);
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public class AutoCenterGateTests
             new AxisReadiness("Roll", true, false, true),
             Ready("Tiller"),
         });
-        Assert.Equal(new[] { "ProSim connection", "Pitch motor setup", "Pitch ProSim position", "Roll motor driver" }, pending);
+        Assert.Equal(new[] { "simulator connection", "Pitch motor setup", "Pitch simulator position", "Roll motor driver" }, pending);
     }
 
     // ------------------------------------------------------------------ waiting
@@ -105,10 +105,10 @@ public class AutoCenterGateTests
         var time = new FakeTime();
         var log = new List<string>();
 
-        await AutoCenterGate.WaitUntilReadyAsync(() => time.NowMs < 10000 ? new[] { "ProSim connection" } : Array.Empty<string>(),
+        await AutoCenterGate.WaitUntilReadyAsync(() => time.NowMs < 10000 ? new[] { "simulator connection" } : Array.Empty<string>(),
             log.Add, pollMs: 250, delay: time.Delay);
 
-        var waitingLines = log.Count(l => l.Contains("waiting for ProSim connection"));
+        var waitingLines = log.Count(l => l.Contains("waiting for simulator connection"));
         Assert.InRange(waitingLines, 3, 5); // at 0, 3, 6, 9 s — not 40 lines
     }
 

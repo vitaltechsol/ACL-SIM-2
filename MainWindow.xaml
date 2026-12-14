@@ -148,32 +148,32 @@
                     <Ellipse.Style>
                         <Style TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Connected">
+                                <DataTrigger Binding="{Binding SimConnectionState}" Value="Connected">
                                     <Setter Property="Fill" Value="{StaticResource SuccessBrush}"/>
                                 </DataTrigger>
-                                <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Connecting">
+                                <DataTrigger Binding="{Binding SimConnectionState}" Value="Connecting">
                                     <Setter Property="Fill" Value="{StaticResource WarningBrush}"/>
                                 </DataTrigger>
-                                <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Failed">
+                                <DataTrigger Binding="{Binding SimConnectionState}" Value="Failed">
                                     <Setter Property="Fill" Value="{StaticResource DangerBrush}"/>
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Ellipse.Style>
                 </Ellipse>
-                <TextBlock Text="{Binding ProSimStatusMessage}" Style="{StaticResource StatusText}" Margin="6,0,12,0"/>
+                <TextBlock Text="{Binding SimStatusMessage}" Style="{StaticResource StatusText}" Margin="6,0,12,0"/>
 
-                <Button Command="{Binding ConnectProSimCommand}" Height="28" MinWidth="96">
+                <Button Command="{Binding ConnectSimulatorCommand}" Height="28" MinWidth="96">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
                             <Setter Property="Content" Value="Connect"/>
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Connected">
+                                <DataTrigger Binding="{Binding SimConnectionState}" Value="Connected">
                                     <Setter Property="Content" Value="Disconnect"/>
                                     <Setter Property="Background" Value="{StaticResource ControlBackgroundBrush}"/>
                                     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
                                 </DataTrigger>
-                                <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Connecting">
+                                <DataTrigger Binding="{Binding SimConnectionState}" Value="Connecting">
                                     <Setter Property="Content" Value="Connecting..."/>
                                     <Setter Property="IsEnabled" Value="False"/>
                                 </DataTrigger>
@@ -242,7 +242,7 @@
                     <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="0,10,0,0">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Sim axis" Style="{StaticResource MetricLabel}"/>
-                            <TextBlock Text="{Binding PitchProSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
+                            <TextBlock Text="{Binding PitchSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
                             <TextBlock Text="Flight ctrl" Style="{StaticResource MetricLabel}"/>
                             <TextBlock Text="{Binding PitchFlightControl, StringFormat={}{0:F2}}" MinWidth="30" Style="{StaticResource MetricValue}" Foreground="{StaticResource SuccessBrush}"/>
                             <TextBlock Text="Trim" Style="{StaticResource MetricLabel}"/>
@@ -324,7 +324,7 @@
                     <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="0,10,0,0">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Sim axis" Style="{StaticResource MetricLabel}"/>
-                            <TextBlock Text="{Binding RollProSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
+                            <TextBlock Text="{Binding RollSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
                             <TextBlock Text="Flight ctrl" Style="{StaticResource MetricLabel}"/>
                             <TextBlock Text="{Binding RollFlightControl, StringFormat={}{0:F2}}" MinWidth="30" Style="{StaticResource MetricValue}" Foreground="{StaticResource SuccessBrush}"/>
                             <TextBlock Text="Trim" Style="{StaticResource MetricLabel}"/>
@@ -406,7 +406,7 @@
                     <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="0,10,0,0">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Sim axis" Style="{StaticResource MetricLabel}"/>
-                            <TextBlock Text="{Binding RudderProSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
+                            <TextBlock Text="{Binding RudderSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
                             <TextBlock Text="Trim" Style="{StaticResource MetricLabel}"/>
                             <TextBlock Text="{Binding RudderTrim, StringFormat={}{0:F2}}" Style="{StaticResource MetricValue}" Foreground="{StaticResource WarningBrush}"/>
                         </StackPanel>
@@ -485,7 +485,7 @@
                     <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="0,10,0,0">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Sim axis" Style="{StaticResource MetricLabel}"/>
-                            <TextBlock Text="{Binding TillerProSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
+                            <TextBlock Text="{Binding TillerSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
                         </StackPanel>
 
                         <StackPanel Orientation="Horizontal" Margin="0,6,0,0" DataContext="{Binding Tiller}">

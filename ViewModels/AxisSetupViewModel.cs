@@ -19,41 +19,41 @@ public partial class AxisSetupViewModel : ViewModelBase
     private readonly AxisManager? _axisManager;
     private readonly ISettingsService _settingsService;
     private readonly IAppLogger? _logger;
-    private readonly IAircraftManager? _proSimManager;
-    private readonly Func<double> _getProSimValue;
+    private readonly IAircraftManager? _simulator;
+    private readonly Func<double> _getSimValue;
     private string _originalRS485Ip;
     private int _originalDriverId;
     private string _toastMessage = string.Empty;
     private bool _showToast;
     private CancellationTokenSource? _toastCts;
     private AxisSettings _savedSettingsSnapshot = new AxisSettings();
-    private DispatcherTimer? _proSimTimer;
-    private EventHandler? _proSimTimerTickHandler;
+    private DispatcherTimer? _simTimer;
+    private EventHandler? _simTimerTickHandler;
     private PropertyChangedEventHandler? _axisVmPropertyChangedHandler;
 
     public AxisSetupViewModel(AxisViewModel axisVm, ISettingsService settingsService, IAppLogger? logger = null, AxisManager? axisManager = null,
-        Func<double>? getProSimValue = null, IAircraftManager? proSimManager = null)
+        Func<double>? getSimValue = null, IAircraftManager? simulator = null)
     {
         _axisVm = axisVm ?? throw new ArgumentNullException(nameof(axisVm));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _logger = logger;
         _axisManager = axisManager;
-        _proSimManager = proSimManager;
-        _getProSimValue = getProSimValue ?? (() => 512.0);
+        _simulator = simulator;
+        _getSimValue = getSimValue ?? (() => 512.0);
         _calibration = new AxisCalibration(_axisVm.Underlying);
         AxisName = _axisVm.Name;
 
         // Refresh the ProSim position display periodically
         try
         {
-            _proSimTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-            _proSimTimerTickHandler = (s, e) =>
+            _simTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            _simTimerTickHandler = (s, e) =>
             {
                 OnPropertyChanged(nameof(ProSimPosition));
                 OnPropertyChanged(nameof(ProSimPositionIsGood));
             };
-            _proSimTimer.Tick += _proSimTimerTickHandler;
-            _proSimTimer.Start();
+            _simTimer.Tick += _simTimerTickHandler;
+            _simTimer.Start();
         }
         catch
         {
@@ -105,7 +105,7 @@ public partial class AxisSetupViewModel : ViewModelBase
         {
             try
             {
-                return (_getProSimValue() - 512.0) / 512.0 * 100.0;
+                return (_getSimValue() - 512.0) / 512.0 * 100.0;
             }
             catch
             {
@@ -178,12 +178,12 @@ public partial class AxisSetupViewModel : ViewModelBase
     {
         try
         {
-            if (_proSimTimer != null && _proSimTimerTickHandler != null)
+            if (_simTimer != null && _simTimerTickHandler != null)
             {
-                _proSimTimer.Tick -= _proSimTimerTickHandler;
-                _proSimTimer.Stop();
-                _proSimTimer = null;
-                _proSimTimerTickHandler = null;
+                _simTimer.Tick -= _simTimerTickHandler;
+                _simTimer.Stop();
+                _simTimer = null;
+                _simTimerTickHandler = null;
             }
 
             if (_axisVmPropertyChangedHandler != null)

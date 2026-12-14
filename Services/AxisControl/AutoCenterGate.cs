@@ -1,9 +1,9 @@
 namespace ACL_SIM_2.Services.AxisControl;
 
 /// <summary>
-/// Decides when "Auto center axis on startup" may run: ProSim connected, and for every enabled axis the motor
-/// driver answering and the ProSim axis position received. Centering before that either does nothing (no axis
-/// managers yet), fails immediately (driver not answering) or starts from a bogus ProSim value of 0.
+/// Decides when "Auto center axis on startup" may run: the simulator connected, and for every enabled axis the motor
+/// driver answering and the simulator's axis position received. Centering before that either does nothing (no axis
+/// managers yet), fails immediately (driver not answering) or starts from a bogus axis value of 0.
 /// </summary>
 public static class AutoCenterGate
 {
@@ -11,16 +11,16 @@ public static class AutoCenterGate
     public const int DefaultPollMs = 250;
 
     /// <summary>What auto-center is still waiting for; empty when ready.</summary>
-    public static IReadOnlyList<string> WaitingFor(bool proSimConnected, IEnumerable<AxisReadiness> enabledAxes)
+    public static IReadOnlyList<string> WaitingFor(bool simConnected, IEnumerable<AxisReadiness> enabledAxes)
     {
         var waiting = new List<string>();
-        if (!proSimConnected) waiting.Add("ProSim connection");
+        if (!simConnected) waiting.Add("simulator connection");
 
         foreach (var a in enabledAxes)
         {
             if (!a.HasManager) waiting.Add($"{a.Axis} motor setup");
             else if (!a.ServoReady) waiting.Add($"{a.Axis} motor driver");
-            if (!a.ProSimValueReceived) waiting.Add($"{a.Axis} ProSim position");
+            if (!a.SimValueReceived) waiting.Add($"{a.Axis} simulator position");
         }
         return waiting;
     }

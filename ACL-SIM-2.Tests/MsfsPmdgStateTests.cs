@@ -4,15 +4,21 @@ using ACL_SIM_2.Services.Simulator;
 namespace ACL_SIM_2.Tests;
 
 /// <summary>
-/// MSFS / PMDG values as the axes expect them from ProSim (MsfsPmdgState). Pressure sequences are from the probe
-/// logs of 2026-12-13 (PMDG 737-800, MSFS 2024).
+/// MSFS values as the axes expect them from ProSim, and which PMDG aircraft is followed (MsfsPmdgState). The
+/// aircraft's own values are in <see cref="Pmdg737Tests"/>.
 /// </summary>
 public class MsfsPmdgStateTests
 {
     private readonly List<string> _log = [];
+    private readonly Pmdg737 _737;
+    private readonly OtherAircraft _other = new();
     private readonly MsfsPmdgState _state;
 
-    public MsfsPmdgStateTests() => _state = new MsfsPmdgState(_log.Add);
+    public MsfsPmdgStateTests()
+    {
+        _737 = new Pmdg737(_log.Add);
+        _state = new MsfsPmdgState([_737, _other], _log.Add);
+    }
 
     private static AircraftValueChange Change(AircraftValue value, double newValue) => new(value, newValue);
 
@@ -65,18 +71,6 @@ public class MsfsPmdgStateTests
         Assert.Equal([Change(AircraftValue.IsStalling, 0)], _state.SetVar(MsfsVar.StallWarning, 0));
     }
 
-    // ---- Autopilot, pause ----
-
-    [Fact]
-    public void AutoflightControls_AreTheCmdFlags()
-    {
-        Assert.Equal([Change(AircraftValue.RollCmd, 1)], _state.SetField(PmdgField.ControlsRoll, 1, 0));
-        Assert.Equal([Change(AircraftValue.PitchCmd, 1)], _state.SetField(PmdgField.ControlsPitch, 1, 0));
-        Assert.True(_state.PitchCmd && _state.RollCmd);
-        Assert.Equal([Change(AircraftValue.PitchCmd, 0)], _state.SetField(PmdgField.ControlsPitch, 0, 0));
-        Assert.Equal([Change(AircraftValue.McpApDisengage, 1)], _state.SetField(PmdgField.DisengageBar, 1, 0));
-    }
-
     [Theory]
     [InlineData(1u)] // full pause
     [InlineData(4u)] // active pause
@@ -88,149 +82,87 @@ public class MsfsPmdgStateTests
         Assert.Equal([Change(AircraftValue.Pause, 0)], _state.SetPause(0));
     }
 
-    // ---- Hydraulics ----
-
-    [Theory]
-    [InlineData(PmdgNg3.FltControlStandbyRudder, HydraulicsMath.FltControlStandbyRudder)]
-    [InlineData(PmdgNg3.FltControlOff, HydraulicsMath.FltControlOff)]
-    [InlineData(PmdgNg3.FltControlOn, HydraulicsMath.FltControlOn)]
-    public void FltControlSwitch_IsRecodedToProSim(int pmdg, int proSim)
-    {
-        _state.SetField(PmdgField.FltControlA, pmdg == 2 ? 1 : 2, 0); // start elsewhere so the next is a change
-        Assert.Equal(AircraftValue.Hydraulics, Assert.Single(_state.SetField(PmdgField.FltControlA, pmdg, 0)).Value);
-        Assert.Equal(proSim, _state.Hydraulics.FltControlA);
-    }
+    // ---- Which aircraft ----
 
     [Fact]
-    public void Pressures_FullPowerUntilBothArrive_ThenFollowThem()
+    public void BeforeAnyPmdgData_NoAircraft_FullHydraulicPower()
     {
+        Assert.Null(_state.Active);
+        Assert.False(_state.HasPmdgData);
+        Assert.False(_state.PitchCmd);
         Assert.Equal(1.0, HydraulicsMath.TargetLevel("Pitch", _state.Hydraulics));
-        _state.SetField(PmdgField.PressureA, 87, 0);
-        Assert.False(_state.Hydraulics.HasPressures);
-        _state.SetField(PmdgField.PressureB, 68, 0);
-
-        Assert.True(_state.Hydraulics.HasPressures);
-        Assert.Equal(0.0, HydraulicsMath.TargetLevel("Pitch", _state.Hydraulics)); // pumps off: 87 / 68 psi
-        _state.SetField(PmdgField.PressureA, 2975, 0);
-        Assert.Equal(1.0, HydraulicsMath.TargetLevel("Pitch", _state.Hydraulics));
-        Assert.Equal(1.0, HydraulicsMath.TargetLevel("Tiller", _state.Hydraulics));
-        Assert.Empty(_log);
+        Assert.Empty(_state.Tick(10_000));
     }
 
     [Fact]
-    public void StandbyLights_AndNoseWheelSteering()
+    public void FirstData_MakesTheAircraftActive_AndRaisesOnlyWhatChanged()
     {
-        _state.SetField(PmdgField.PressureA, 2994, 0);
-        _state.SetField(PmdgField.PressureB, 60, 0);
-        _state.SetField(PmdgField.FltControlA, PmdgNg3.FltControlStandbyRudder, 0);
-        _state.SetField(PmdgField.StandbyRudderOn, 1, 0);
-        _state.SetField(PmdgField.StandbyLowPressure, 0, 0);
+        // An autopilot-off value first: nothing changes for the axes (they would read an AP-off event as a disconnect).
+        Assert.Empty(_state.SetField(0, (int)Pmdg737Field.ControlsPitch, 0, 0));
+        Assert.Same(_737, _state.Active);
+        Assert.True(_state.HasPmdgData);
+        Assert.Contains("PMDG 737", Assert.Single(_log));
 
-        Assert.True(_state.Hydraulics.StandbyRudderOn);
-        Assert.Equal(1.0, HydraulicsMath.TargetLevel("Rudder", _state.Hydraulics)); // standby powers the rudder
-        Assert.Equal(0.0, HydraulicsMath.TargetLevel("Pitch", _state.Hydraulics));  // A at STBY RUD, B without pressure
-
-        Assert.False(_state.Hydraulics.NoseWheelSteeringAlternate);
-        _state.SetField(PmdgField.NoseWheelSteeringNormal, 0, 0);                    // ALT: system B
-        Assert.True(_state.Hydraulics.NoseWheelSteeringAlternate);
-        Assert.Equal(0.0, HydraulicsMath.TargetLevel("Tiller", _state.Hydraulics));
+        Assert.Equal([Change(AircraftValue.RollCmd, 1)], _state.SetField(0, (int)Pmdg737Field.ControlsRoll, 1, 0));
+        Assert.True(_state.RollCmd);
     }
 
     [Fact]
-    public void UnchangedHydraulics_RaiseNothing()
+    public void DataFromAnotherAircraft_SwitchesToIt()
     {
-        _state.SetField(PmdgField.PressureA, 2975, 0);
-        _state.SetField(PmdgField.PressureB, 2972, 0);
-        // The FLT CONTROL LOW PRESSURE light only feeds the fallback: the readings stay the same.
-        Assert.Empty(_state.SetField(PmdgField.FltControlLowPressureA, 0, 0));
-    }
+        _state.SetField(0, (int)Pmdg737Field.ControlsPitch, 1, 0);
+        Assert.True(_state.PitchCmd);
 
-    // ---- Undocumented pressures: checks and fallback to the lights ----
-
-    [Fact]
-    public void ImplausiblePressure_SwitchesToLights_AndLogsOnce()
-    {
-        _state.SetField(PmdgField.FltControlA, PmdgNg3.FltControlOn, 0);
-        _state.SetField(PmdgField.FltControlLowPressureA, 1, 0);
-        _state.SetField(PmdgField.PressureB, 2972, 0);
-        _state.SetField(PmdgField.PressureA, 41234, 0); // PMDG moved its data
-
-        Assert.True(_state.PressuresFromLights);
-        Assert.Equal(0.0, _state.Hydraulics.PressureA);                          // A's light is on
-        Assert.Equal(MsfsPmdgState.FallbackPsi, _state.Hydraulics.PressureB);    // B's light never came on
-        Assert.Contains("41234", Assert.Single(_log));
-
-        _state.SetField(PmdgField.FltControlLowPressureA, 0, 0);
-        Assert.Equal(MsfsPmdgState.FallbackPsi, _state.Hydraulics.PressureA);
-        Assert.Single(_log);
+        // The other aircraft (autopilot off, no pressures) sends its first value: the 737's autopilot flag goes.
+        Assert.Equal([Change(AircraftValue.PitchCmd, 0)], _state.SetField(1, 0, 1, 0));
+        Assert.Same(_other, _state.Active);
+        Assert.Equal(1, _other.LastValue);
+        // Its values are its own: the 737's no longer count.
+        _state.SetField(0, (int)Pmdg737Field.ControlsRoll, 1, 0); // the 737 again: switches back
+        Assert.Same(_737, _state.Active);
     }
 
     [Fact]
-    public void PressureDisagreeingWithLight_ForThreeSeconds_SwitchesToLights()
+    public void FieldOfAnUnknownAircraft_IsIgnored()
     {
-        _state.SetField(PmdgField.FltControlA, PmdgNg3.FltControlOn, 0);
-        _state.SetField(PmdgField.PressureB, 2972, 0);
-        _state.SetField(PmdgField.PressureA, 2990, 0);
-        _state.SetField(PmdgField.FltControlLowPressureA, 1, 1000); // light on at full pressure: these bytes are not the pressure
-
-        Assert.Empty(_state.Tick(3999));
-        Assert.False(_state.PressuresFromLights);
-        Assert.Equal(AircraftValue.Hydraulics, Assert.Single(_state.Tick(4000)).Value);
-        Assert.True(_state.PressuresFromLights);
-        Assert.Equal(0.0, _state.Hydraulics.PressureA);
-        Assert.Single(_log);
-    }
-
-    [Fact]
-    public void PumpStart_LightOutBeforePressureRises_IsNotADisagreement()
-    {
-        // 09:14 log: A pumps on at 151.9 s, light out at 152.0 s, pressure 67 -> 2597 psi within 0.6 s.
-        _state.SetField(PmdgField.FltControlA, PmdgNg3.FltControlOn, 0);
-        _state.SetField(PmdgField.PressureB, 60, 0);
-        _state.SetField(PmdgField.PressureA, 67, 0);
-        _state.SetField(PmdgField.FltControlLowPressureA, 1, 0);
-
-        _state.SetField(PmdgField.FltControlLowPressureA, 0, 152_000);
-        _state.Tick(152_300);
-        _state.SetField(PmdgField.PressureA, 2597, 152_500);
-        _state.Tick(160_000);
-
-        Assert.False(_state.PressuresFromLights);
-        Assert.Equal(2597.0, _state.Hydraulics.PressureA);
-    }
-
-    [Fact]
-    public void FltControlOff_LightOnWithSystemPressure_IsNotADisagreement()
-    {
-        // 09:31 log: FLT CONTROL A OFF lights FLT CONTROL A LOW PRESSURE while system A stays at 2994 psi.
-        _state.SetField(PmdgField.PressureA, 2994, 0);
-        _state.SetField(PmdgField.PressureB, 2999, 0);
-        _state.SetField(PmdgField.FltControlA, PmdgNg3.FltControlOff, 174_200);
-        _state.SetField(PmdgField.FltControlLowPressureA, 1, 182_000);
-        _state.Tick(200_000);
-
-        Assert.False(_state.PressuresFromLights);
-        Assert.Equal(HydraulicsMath.FltControlOff, _state.Hydraulics.FltControlA);
-        Assert.Equal(1.0, HydraulicsMath.TargetLevel("Pitch", _state.Hydraulics)); // B still powers it
+        Assert.Empty(_state.SetField(5, 0, 1, 0));
+        Assert.Null(_state.Active);
     }
 
     [Fact]
     public void Clear_ForgetsEverything()
     {
-        _state.SetField(PmdgField.PressureA, 2975, 0);
-        _state.SetField(PmdgField.PressureB, 2972, 0);
-        _state.SetField(PmdgField.ControlsPitch, 1, 0);
+        _state.SetField(0, (int)Pmdg737Field.PressureA, 2975, 0);
+        _state.SetField(0, (int)Pmdg737Field.ControlsPitch, 1, 0);
         _state.SetVar(MsfsVar.YokeYPosition, 0.5);
         _state.SetPause(1);
 
         _state.Clear();
 
-        Assert.False(_state.Hydraulics.HasPressures);
+        Assert.Null(_state.Active);
         Assert.False(_state.PitchCmd);
-        Assert.False(_state.HasPmdgData);
         Assert.False(_state.Paused);
         Assert.Equal(0.0, _state.ElevatorCaptain);
+        Assert.False(_737.PitchCmd); // each aircraft forgets too
         // After a reconnect the first values are changes again.
-        Assert.Single(_state.SetField(PmdgField.ControlsPitch, 1, 0));
+        Assert.Single(_state.SetField(0, (int)Pmdg737Field.ControlsPitch, 1, 0));
+    }
+
+    /// <summary>A second aircraft: one field, autopilot always off, no pressures.</summary>
+    private sealed class OtherAircraft : IPmdgAircraft
+    {
+        public int LastValue = -1;
+        public string Name => "Other";
+        public string DataAreaName => "Other_Data";
+        public string DataBroadcastHint => "";
+        public IReadOnlyList<(int Offset, int Size)> Fields => [(0, 1)];
+        public PmdgApDisconnect ApDisconnect { get; } = new(1, null, "");
+        public bool PitchCmd => false;
+        public bool RollCmd => false;
+        public bool McpApDisengage => false;
+        public HydraulicReadings Hydraulics => default;
+        public IReadOnlyList<AircraftValueChange> SetField(int field, int value, long nowMs) { LastValue = value; return []; }
+        public IReadOnlyList<AircraftValueChange> Tick(long nowMs) => [];
+        public void Clear() => LastValue = -1;
     }
 }

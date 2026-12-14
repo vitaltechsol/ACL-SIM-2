@@ -73,7 +73,7 @@ The main window shows a live dashboard for all four axes: **Pitch**, **Roll**, *
 | **Hydraulics dot** | Green = this control has hydraulic power in ProSim. Red = no hydraulic power for this control (see §11: each axis has its own systems). |
 | **Auto Pilot dot** | Green = ProSim autopilot is engaged on this axis. |
 | **Moving dot** | Orange = motor is actively commanding movement. |
-| **Log** | Status messages: connections, centering, speed loop changes, trim summaries, and any error (a failed motor command, a settings file that cannot be read, …). |
+| **Log** | Status messages: connections, centering, speed loop changes, trim summaries, and any error (a failed motor command, a settings file that cannot be read, …). The window keeps the last 100 lines; every line also goes to a file, one per run, in `%APPDATA%\ACL-SIM-2\logs\` (the newest 20 are kept), with each axis's simulator position while that axis centers. |
 
 When you close the application, each enabled axis sends its motor one stop command before its connection is closed.
 
@@ -90,7 +90,7 @@ Open by clicking **Settings** in the top-left of the main window.
 | **MSFS PC IP** | `127.0.0.1` | (MSFS) IP address of the PC running MSFS. Use `127.0.0.1` if on the same PC. |
 | **SimConnect port** | `500` | (MSFS, other PC only) The port of the network listener in that PC's `SimConnect.xml` (see below). |
 | **Auto connect to simulator** | Off | When enabled, ACL-SIM automatically connects to the simulator when the application starts. Saves one manual click per session. |
-| **Auto center axis on startup** | Off | When enabled, *Center Controls* runs automatically on startup as soon as ProSim is connected, every enabled axis's motor driver is responding, and ProSim has sent the axis positions (it waits up to 30 seconds, logging what it is waiting for, then centers the axes that are ready). Useful for a fully automated startup routine. Requires hydraulics to be available and ProSim to be running. |
+| **Auto center axis on startup** | Off | When enabled, *Center Controls* runs automatically on startup as soon as the simulator is connected, every enabled axis's motor driver is responding, and the simulator has sent the axis positions (it waits up to 30 seconds, logging what it is waiting for, then centers the axes that are ready). Useful for a fully automated startup routine. Requires hydraulics to be available and ProSim to be running. |
 
 > **Tip – Auto Connect + Auto Center:** Enable both for a hands-off startup. The application will connect to ProSim and immediately center all axes without any interaction.
 
@@ -142,7 +142,7 @@ ACL-SIM can read Microsoft Flight Simulator (2024, or 2020) with the PMDG 737 di
 - **No aileron and rudder trim yet.** Neither MSFS's trim values nor the PMDG data follow the PMDG trim; the wheel and pedals do not move with the trim.
 - **Autopilot disconnect** (override, §10): ACL-SIM presses the captain's yoke **AP disconnect** button. If the autopilot is still engaged a second later it uses the MCP **disengage bar**, which stays down: raise it before engaging the autopilot again (the log says so).
 - **Hydraulic pressures** come from values PMDG does not document. If a PMDG update moves them, ACL-SIM notices (impossible values, or values that disagree with the FLT CONTROL LOW PRESSURE lights), logs it once, and from then on follows the lights: full power or none, still changing gradually like the display.
-- **Center Controls does not pause MSFS**: it freezes the aircraft in place (position, altitude, attitude) and lifts the freeze when done. Paused, MSFS stops updating your control positions, which the centering reads throughout.
+- **Center Controls does not pause MSFS**: it freezes the aircraft in place (position, altitude, attitude) and lifts the freeze when done. Paused, MSFS stops updating your control positions, which the centering reads throughout. If you paused MSFS yourself, it is unpaused for the centering and paused again after. If MSFS stays paused (a menu or its settings are open, or active pause is on), nothing is centered and nothing moves: the log says so. Close the menu or unpause MSFS, then center again.
 - **Center Controls** learns its gain again the first time after switching simulator (a small test move), since each simulator reads your controls from its own input.
 
 ---

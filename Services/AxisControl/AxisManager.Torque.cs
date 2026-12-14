@@ -36,7 +36,7 @@ public partial class AxisManager
     private double _releaseRampFrom;
     private int _releaseRampMs;
 
-    private void ProSimManager_OnSpeedIasChanged(object? sender, DataRefValueChangedEventArgs e)
+    private void Simulator_OnSpeedIasChanged(object? sender, DataRefValueChangedEventArgs e)
     {
         if (_isDisposed) return;
 
@@ -44,7 +44,7 @@ public partial class AxisManager
         RequestAirspeedTorqueUpdate();
     }
 
-    private void ProSimManager_OnIsStallingChanged(object? sender, DataRefValueChangedEventArgs e)
+    private void Simulator_OnIsStallingChanged(object? sender, DataRefValueChangedEventArgs e)
     {
         if (_isDisposed) return;
 
@@ -117,7 +117,7 @@ public partial class AxisManager
     /// Starts the Moving Torque ramp (<see cref="ApplyMovingTorqueRamp"/>) from the torque applied now (0 before the
     /// first write) over <paramref name="durationMs"/>. Start it before setting MotorIsMoving.
     /// <paramref name="unlessRunning"/>: keep a ramp that is still running (<see cref="PrepareCentering"/> starts the
-    /// centering ramp before <see cref="CenterToProSimPositionAsync"/> runs).
+    /// centering ramp before <see cref="CenterToSimPositionAsync"/> runs).
     /// </summary>
     private void StartMovingTorqueRamp(int durationMs, bool unlessRunning = false)
     {

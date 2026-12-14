@@ -1,6 +1,5 @@
 using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.AxisControl;
-using ACL_SIM_2.Services.Simulator;
 
 namespace ACL_SIM_2.Tests;
 
@@ -454,30 +453,35 @@ public class CenteringControllerTests
     {
         // ProSim and MSFS read the pilot's controls from different inputs: the sign may differ.
         var s = new AxisSettings { CenteringGain = -4 };
-        Assert.Equal("ProSim", s.CenteringGainSimulator); // files from before MSFS support: learned with ProSim
-        Assert.Equal(-4, CenteringController.UsableSavedGain(s, 3.9, ProSimManager.Name));
-        Assert.Equal(0, CenteringController.UsableSavedGain(s, 3.9, MsfsPmdgManager.Name));
+        Assert.Equal(SimulatorKind.ProSim, s.CenteringGainSimulator); // files from before MSFS support: learned with ProSim
+        Assert.Equal(-4, CenteringController.UsableSavedGain(s, 3.9, SimulatorKind.ProSim));
+        Assert.Equal(0, CenteringController.UsableSavedGain(s, 3.9, SimulatorKind.MsfsPmdg));
 
-        s.CenteringGainSimulator = MsfsPmdgManager.Name;
-        Assert.Equal(-4, CenteringController.UsableSavedGain(s, 3.9, MsfsPmdgManager.Name));
+        s.CenteringGainSimulator = SimulatorKind.MsfsPmdg;
+        Assert.Equal(-4, CenteringController.UsableSavedGain(s, 3.9, SimulatorKind.MsfsPmdg));
     }
 
     [Fact]
     public void CenteringGain_IsCopiedByCloneAndSurvivesJson()
     {
-        var s = new AxisSettings { CenteringGain = 3.75, CenteringGainReversedMotor = true, CenteringGainSimulator = MsfsPmdgManager.Name };
+        var s = new AxisSettings { CenteringGain = 3.75, CenteringGainReversedMotor = true, CenteringGainSimulator = SimulatorKind.MsfsPmdg };
         Assert.Equal(3.75, s.Clone().CenteringGain);
-        Assert.Equal(MsfsPmdgManager.Name, s.Clone().CenteringGainSimulator);
-        var back = System.Text.Json.JsonSerializer.Deserialize<AxisSettings>(System.Text.Json.JsonSerializer.Serialize(s))!;
+        Assert.Equal(SimulatorKind.MsfsPmdg, s.Clone().CenteringGainSimulator);
+        var json = System.Text.Json.JsonSerializer.Serialize(s);
+        Assert.Contains("\"CenteringGainSimulator\":\"MsfsPmdg\"", json); // by name, not a number
+        var back = System.Text.Json.JsonSerializer.Deserialize<AxisSettings>(json)!;
         Assert.Equal(3.75, back.CenteringGain);
         Assert.True(back.CenteringGainReversedMotor);
-        Assert.Equal(MsfsPmdgManager.Name, back.CenteringGainSimulator);
+        Assert.Equal(SimulatorKind.MsfsPmdg, back.CenteringGainSimulator);
     }
 
-    [Fact]
-    public void CenteringGainSimulator_MissingFromAnOldFile_IsProSim()
-    {
-        var back = System.Text.Json.JsonSerializer.Deserialize<AxisSettings>("""{ "CenteringGain": 3.75 }""")!;
-        Assert.Equal(ProSimManager.Name, back.CenteringGainSimulator);
-    }
+    [Theory]
+    [InlineData("""{ "CenteringGain": 3.75 }""", SimulatorKind.ProSim)]                                  // before MSFS support
+    [InlineData("""{ "CenteringGainSimulator": "ProSim" }""", SimulatorKind.ProSim)]
+    [InlineData("""{ "CenteringGainSimulator": "MSFS (PMDG 737)" }""", SimulatorKind.MsfsPmdg)]          // early MSFS builds: the display name
+    [InlineData("""{ "CenteringGainSimulator": "MsfsPmdg" }""", SimulatorKind.MsfsPmdg)]
+    [InlineData("""{ "CenteringGainSimulator": "Something new" }""", SimulatorKind.ProSim)]              // never fails to load
+    [InlineData("""{ "CenteringGainSimulator": 1 }""", SimulatorKind.MsfsPmdg)]
+    public void CenteringGainSimulator_ReadsEveryVersion(string json, SimulatorKind expected)
+        => Assert.Equal(expected, System.Text.Json.JsonSerializer.Deserialize<AxisSettings>(json)!.CenteringGainSimulator);
 }

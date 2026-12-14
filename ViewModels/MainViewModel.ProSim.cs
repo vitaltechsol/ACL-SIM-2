@@ -50,9 +50,9 @@ public partial class MainViewModel
     }
 
     /// <summary>The simulator this run connects to (chosen in Settings; a change applies at the next start).</summary>
-    private SimulatorKind RunningSimulator => _proSimManager is MsfsPmdgManager ? SimulatorKind.MsfsPmdg : SimulatorKind.ProSim;
+    private SimulatorKind RunningSimulator => _simulator.Kind;
 
-    public string SimulatorName => _proSimManager.SimulatorName;
+    public string SimulatorName => _simulator.SimulatorName;
 
     /// <summary>Label of <see cref="SimulatorAddress"/> in the main window.</summary>
     public string SimulatorAddressLabel => RunningSimulator == SimulatorKind.MsfsPmdg ? "MSFS PC" : "ProSim IP";
@@ -72,88 +72,88 @@ public partial class MainViewModel
         }
     }
 
-    private ConnectionState _proSimConnectionState = ConnectionState.Disconnected;
-    public ConnectionState ProSimConnectionState
+    private ConnectionState _simConnectionState = ConnectionState.Disconnected;
+    public ConnectionState SimConnectionState
     {
-        get => _proSimConnectionState;
+        get => _simConnectionState;
         set
         {
-            if (_proSimConnectionState != value)
+            if (_simConnectionState != value)
             {
-                _proSimConnectionState = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProSimConnectionState)));
+                _simConnectionState = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SimConnectionState)));
                 RefreshCommandStates();
             }
         }
     }
 
-    private string _proSimStatusMessage = "Not connected";
-    public string ProSimStatusMessage
+    private string _simStatusMessage = "Not connected";
+    public string SimStatusMessage
     {
-        get => _proSimStatusMessage;
+        get => _simStatusMessage;
         set
         {
-            if (_proSimStatusMessage != value)
+            if (_simStatusMessage != value)
             {
-                _proSimStatusMessage = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProSimStatusMessage)));
+                _simStatusMessage = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SimStatusMessage)));
             }
         }
     }
 
     // ProSim Axis Values
-    private double _pitchProSimAxis;
-    public double PitchProSimAxis
+    private double _pitchSimAxis;
+    public double PitchSimAxis
     {
-        get => _pitchProSimAxis;
+        get => _pitchSimAxis;
         set
         {
-            if (Math.Abs(_pitchProSimAxis - value) > 0.001)
+            if (Math.Abs(_pitchSimAxis - value) > 0.001)
             {
-                _pitchProSimAxis = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PitchProSimAxis)));
+                _pitchSimAxis = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PitchSimAxis)));
             }
         }
     }
 
-    private double _rollProSimAxis;
-    public double RollProSimAxis
+    private double _rollSimAxis;
+    public double RollSimAxis
     {
-        get => _rollProSimAxis;
+        get => _rollSimAxis;
         set
         {
-            if (Math.Abs(_rollProSimAxis - value) > 0.001)
+            if (Math.Abs(_rollSimAxis - value) > 0.001)
             {
-                _rollProSimAxis = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RollProSimAxis)));
+                _rollSimAxis = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RollSimAxis)));
             }
         }
     }
 
-    private double _rudderProSimAxis;
-    public double RudderProSimAxis
+    private double _rudderSimAxis;
+    public double RudderSimAxis
     {
-        get => _rudderProSimAxis;
+        get => _rudderSimAxis;
         set
         {
-            if (Math.Abs(_rudderProSimAxis - value) > 0.001)
+            if (Math.Abs(_rudderSimAxis - value) > 0.001)
             {
-                _rudderProSimAxis = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RudderProSimAxis)));
+                _rudderSimAxis = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RudderSimAxis)));
             }
         }
     }
 
-    private double _tillerProSimAxis;
-    public double TillerProSimAxis
+    private double _tillerSimAxis;
+    public double TillerSimAxis
     {
-        get => _tillerProSimAxis;
+        get => _tillerSimAxis;
         set
         {
-            if (Math.Abs(_tillerProSimAxis - value) > 0.001)
+            if (Math.Abs(_tillerSimAxis - value) > 0.001)
             {
-                _tillerProSimAxis = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TillerProSimAxis)));
+                _tillerSimAxis = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TillerSimAxis)));
             }
         }
     }
@@ -187,36 +187,36 @@ public partial class MainViewModel
         }
     }
 
-    private void ProSimManager_OnConnectionStateChanged(object? sender, ConnectionStateEventArgs e)
+    private void Simulator_OnConnectionStateChanged(object? sender, ConnectionStateEventArgs e)
     {
         // Update UI on main thread (without blocking the ProSim SDK thread)
         RunOnUi(() =>
         {
-            ProSimConnectionState = e.State;
-            ProSimStatusMessage = e.Message;
+            SimConnectionState = e.State;
+            SimStatusMessage = e.Message;
             LogError($"[{SimulatorName}] {e.Message}");
 
-            if (ProSimConnectionState == ConnectionState.Connected)
+            if (SimConnectionState == ConnectionState.Connected)
                 StartAutoCenterIfNeeded();
             else
-                _proSimAxisValueReceived.Clear(); // positions are stale until ProSim sends them again
+                _simAxisValueReceived.Clear(); // positions are stale until ProSim sends them again
         });
     }
 
     // async void (command handler): an exception would crash the app, so it is logged here.
-    private async void ToggleProSimConnection()
+    private async void ToggleSimulatorConnection()
     {
         try
         {
-            if (_proSimManager == null) return;
+            if (_simulator == null) return;
 
-            if (ProSimConnectionState == ConnectionState.Connected)
+            if (SimConnectionState == ConnectionState.Connected)
             {
-                _proSimManager.Disconnect();
+                _simulator.Disconnect();
             }
             else
             {
-                await ConnectProSimAsync();
+                await ConnectSimulatorAsync();
             }
         }
         catch (Exception ex)
@@ -225,13 +225,13 @@ public partial class MainViewModel
         }
     }
 
-    private async System.Threading.Tasks.Task ConnectProSimAsync()
+    private async System.Threading.Tasks.Task ConnectSimulatorAsync()
     {
-        if (_proSimManager == null) return;
+        if (_simulator == null) return;
 
         try
         {
-            await _proSimManager.ConnectAsync(SimulatorAddress);
+            await _simulator.ConnectAsync(SimulatorAddress);
         }
         catch (System.Exception ex)
         {
@@ -239,14 +239,14 @@ public partial class MainViewModel
         }
     }
 
-    private double GetProSimAxisValue(string axisName)
+    private double GetSimAxisValue(string axisName)
     {
         return axisName switch
         {
-            "Pitch" => PitchProSimAxis,
-            "Roll" => RollProSimAxis,
-            "Rudder" => RudderProSimAxis,
-            "Tiller" => TillerProSimAxis,
+            "Pitch" => PitchSimAxis,
+            "Roll" => RollSimAxis,
+            "Rudder" => RudderSimAxis,
+            "Tiller" => TillerSimAxis,
             _ => 512.0 // Default to center if unknown
         };
     }

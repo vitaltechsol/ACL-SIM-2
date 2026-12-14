@@ -35,7 +35,7 @@ public class MsfsPmdgManagerTests
     public void PmdgLayout_EveryFieldInsideTheDataArea()
     {
         // PMDG_NG3_Data is 916 bytes (PMDG_NG3_SDK.h, Tools/MsfsProbe --print-layout).
-        foreach (var field in Enum.GetValues<PmdgField>())
+        foreach (var field in Enum.GetValues<Pmdg737Field>())
         {
             var (offset, size) = PmdgNg3.Layout[field];
             Assert.InRange(offset + size, 1, 916);
@@ -51,20 +51,15 @@ public class MsfsPmdgManagerTests
     }
 
     [Fact]
-    public void Manager_NamesItself_AndRefusesCallsWhileDisconnected()
+    public async Task Manager_NamesItself_AndRefusesCallsWhileDisconnected()
     {
         using var manager = new MsfsPmdgManager();
-        Assert.Equal(MsfsPmdgManager.Name, manager.SimulatorName);
+        Assert.Equal(MsfsPmdgManager.Name, manager.SimulatorName); // until an aircraft's data arrives
+        Assert.Equal(SimulatorKind.MsfsPmdg, manager.Kind);
         Assert.Equal(ConnectionState.Disconnected, manager.State);
         Assert.Throws<InvalidOperationException>(manager.DisengageAP);
-        Assert.Throws<InvalidOperationException>(manager.PauseSim);
-    }
-
-    /// <summary>MANUAL.md: Center Controls freezes the aircraft in MSFS (PauseSim), it does not pause it.</summary>
-    [Fact]
-    public void CenterControls_FreezesMsfs()
-    {
-        using var manager = new MsfsPmdgManager();
-        Assert.True(manager.PauseWhileCentering);
+        await Assert.ThrowsAsync<InvalidOperationException>(manager.HoldForCenteringAsync);
+        // The failed hold is not counted: nothing to release.
+        manager.ReleaseAfterCentering();
     }
 }

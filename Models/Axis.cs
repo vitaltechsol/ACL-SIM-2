@@ -208,13 +208,13 @@ public class Axis
     /// <summary>
     /// Encoder offset applied so that (RawEncoder - EncoderCenterOffset) == 0 when the axis is at center.
     /// Initialized to 0 on startup. Updated to the actual raw encoder value after motor centering
-    /// completes (via <see cref="AxisManager.CenterToProSimPositionAsync"/>).
+    /// completes (via <see cref="AxisManager.CenterToSimPositionAsync"/>).
     /// </summary>
     public double EncoderCenterOffset { get; set; } = 0.0;
 
     /// <summary>
     /// Motor command position (base-10000 units) recorded when the axis was last successfully centered.
-    /// Set by CenterToProSimPositionAsync. Used as the home reference for GoToPosition.
+    /// Set by CenterToSimPositionAsync. Used as the home reference for GoToPosition.
     /// </summary>
     public double EncoderCommandHomeValue { get; set; } = 0.0;
 

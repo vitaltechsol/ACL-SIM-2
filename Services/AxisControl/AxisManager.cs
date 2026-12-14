@@ -20,7 +20,7 @@ public partial class AxisManager : IDisposable
     private readonly IAxisObserver? _observer;
     private readonly AxisTorqueControl? _torqueControl;
     private readonly AxisMovement _axisMovement;
-    private readonly IAircraftManager? _proSimManager;
+    private readonly IAircraftManager? _simulator;
     private readonly IAppLogger? _logger;
     private readonly ISettingsService? _settingsService;
     private readonly string _name;
@@ -46,12 +46,12 @@ public partial class AxisManager : IDisposable
     /// <param name="observer">Receives what the UI shows (the axis view model); null without a UI (tests).</param>
     /// <param name="settingsService">Where the learned centering gain is saved; null keeps it in memory only (tests).</param>
     public AxisManager(string name, Axis axis, IAxisObserver? observer, ModbusClient? modbusClient, object? modbusLock,
-        IAircraftManager? proSimManager, IAppLogger? logger, AxisEncoder? axisEncoder = null, ISettingsService? settingsService = null)
+        IAircraftManager? simulator, IAppLogger? logger, AxisEncoder? axisEncoder = null, ISettingsService? settingsService = null)
     {
         _name = name ?? throw new ArgumentNullException(nameof(name));
         _axis = axis ?? throw new ArgumentNullException(nameof(axis));
         _observer = observer;
-        _proSimManager = proSimManager;
+        _simulator = simulator;
         _logger = logger;
         _settingsService = settingsService;
         _trimBaseCenterOffset = _axis.EncoderCenterOffset;
@@ -112,29 +112,29 @@ public partial class AxisManager : IDisposable
         _trim = new TrimMoveController(_axisMovement, _axis, new TrimHost(this), TraceLog, _trimTrace);
 
         // Subscribe to ProSim hydraulics changes
-        if (_proSimManager != null)
+        if (_simulator != null)
         {
-            _proSimManager.OnHydraulicsChanged += ProSimManager_OnHydraulicsChanged;
-            _proSimManager.OnPauseChanged += ProSimManager_OnPauseChanged;
+            _simulator.OnHydraulicsChanged += Simulator_OnHydraulicsChanged;
+            _simulator.OnPauseChanged += Simulator_OnPauseChanged;
 
             // Subscribe to ProSim autopilot command changes (Pitch and Roll only)
             if (string.Equals(_name, "Pitch", StringComparison.OrdinalIgnoreCase))
             {
-                _proSimManager.OnPitchCmdChanged += ProSimManager_OnAutopilotChanged;
-                _proSimManager.OnElevatorChanged += ProSimManager_OnFlightControlChanged;
-                _proSimManager.OnSpeedIasChanged += ProSimManager_OnSpeedIasChanged;
-                _proSimManager.OnIsStallingChanged += ProSimManager_OnIsStallingChanged;
-                _axis.AirspeedIas = _proSimManager.SpeedIas;
+                _simulator.OnPitchCmdChanged += Simulator_OnAutopilotChanged;
+                _simulator.OnElevatorChanged += Simulator_OnFlightControlChanged;
+                _simulator.OnSpeedIasChanged += Simulator_OnSpeedIasChanged;
+                _simulator.OnIsStallingChanged += Simulator_OnIsStallingChanged;
+                _axis.AirspeedIas = _simulator.SpeedIas;
             }
             else if (string.Equals(_name, "Roll", StringComparison.OrdinalIgnoreCase))
             {
-                _proSimManager.OnRollCmdChanged += ProSimManager_OnAutopilotChanged;
-                _proSimManager.OnAileronRightChanged += ProSimManager_OnFlightControlChanged;
-                _proSimManager.OnTrimAileronChanged += ProSimManager_OnTrimChanged;
+                _simulator.OnRollCmdChanged += Simulator_OnAutopilotChanged;
+                _simulator.OnAileronRightChanged += Simulator_OnFlightControlChanged;
+                _simulator.OnTrimAileronChanged += Simulator_OnTrimChanged;
             }
             else if (string.Equals(_name, "Rudder", StringComparison.OrdinalIgnoreCase))
             {
-                _proSimManager.OnTrimRudderChanged += ProSimManager_OnTrimChanged;
+                _simulator.OnTrimRudderChanged += Simulator_OnTrimChanged;
             }
 
             RefreshHydraulics(); // ProSim may already be connected
@@ -211,7 +211,7 @@ public partial class AxisManager : IDisposable
         if (_axisEncoder == null) _ = UpdateTorqueAsync();
     }
 
-    private void ProSimManager_OnPauseChanged(object? sender, DataRefValueChangedEventArgs e)
+    private void Simulator_OnPauseChanged(object? sender, DataRefValueChangedEventArgs e)
     {
         SetSimPaused(e.Value != 0);
     }
@@ -295,27 +295,27 @@ public partial class AxisManager : IDisposable
 
         try
         {
-            if (_proSimManager != null)
+            if (_simulator != null)
             {
-                _proSimManager.OnHydraulicsChanged -= ProSimManager_OnHydraulicsChanged;
-                _proSimManager.OnPauseChanged -= ProSimManager_OnPauseChanged;
+                _simulator.OnHydraulicsChanged -= Simulator_OnHydraulicsChanged;
+                _simulator.OnPauseChanged -= Simulator_OnPauseChanged;
 
                 if (string.Equals(_name, "Pitch", StringComparison.OrdinalIgnoreCase))
                 {
-                    _proSimManager.OnPitchCmdChanged -= ProSimManager_OnAutopilotChanged;
-                    _proSimManager.OnElevatorChanged -= ProSimManager_OnFlightControlChanged;
-                    _proSimManager.OnSpeedIasChanged -= ProSimManager_OnSpeedIasChanged;
-                    _proSimManager.OnIsStallingChanged -= ProSimManager_OnIsStallingChanged;
+                    _simulator.OnPitchCmdChanged -= Simulator_OnAutopilotChanged;
+                    _simulator.OnElevatorChanged -= Simulator_OnFlightControlChanged;
+                    _simulator.OnSpeedIasChanged -= Simulator_OnSpeedIasChanged;
+                    _simulator.OnIsStallingChanged -= Simulator_OnIsStallingChanged;
                 }
                 else if (string.Equals(_name, "Roll", StringComparison.OrdinalIgnoreCase))
                 {
-                    _proSimManager.OnRollCmdChanged -= ProSimManager_OnAutopilotChanged;
-                    _proSimManager.OnAileronRightChanged -= ProSimManager_OnFlightControlChanged;
-                    _proSimManager.OnTrimAileronChanged -= ProSimManager_OnTrimChanged;
+                    _simulator.OnRollCmdChanged -= Simulator_OnAutopilotChanged;
+                    _simulator.OnAileronRightChanged -= Simulator_OnFlightControlChanged;
+                    _simulator.OnTrimAileronChanged -= Simulator_OnTrimChanged;
                 }
                 else if (string.Equals(_name, "Rudder", StringComparison.OrdinalIgnoreCase))
                 {
-                    _proSimManager.OnTrimRudderChanged -= ProSimManager_OnTrimChanged;
+                    _simulator.OnTrimRudderChanged -= Simulator_OnTrimChanged;
                 }
             }
         }

@@ -1,14 +1,14 @@
 using System.Diagnostics;
+using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.Infrastructure;
-using ACL_SIM_2.Services.Simulator;
 
 namespace ACL_SIM_2.Services.AxisControl;
 
-// Center Controls: PrepareCentering, CenterToProSimPositionAsync (CenteringController) and the saved gain.
+// Center Controls: PrepareCentering, CenterToSimPositionAsync (CenteringController) and the saved gain.
 public partial class AxisManager
 {
     /// <summary>The simulator the saved centering gain belongs to (ProSim when there is no simulator, as in tests).</summary>
-    private string SimulatorName => _proSimManager?.SimulatorName ?? ProSimManager.Name;
+    private SimulatorKind Simulator => _simulator?.Kind ?? SimulatorKind.ProSim;
 
     /// <summary>
     /// Pre-activates the centering state before the async centering task begins executing.
@@ -30,11 +30,11 @@ public partial class AxisManager
     /// backlash), then park at the computed center. The learned encoder-per-ProSim gain is saved so the next
     /// centering skips the direction probe.
     /// </summary>
-    /// <param name="getProSimValue">Function to get the current ProSim axis value (0-1024 range, 512 = center)</param>
+    /// <param name="getSimValue">Function to get the current ProSim axis value (0-1024 range, 512 = center)</param>
     /// <param name="log">Action to log status messages</param>
     /// <param name="cancellationToken">Token to cancel centering early</param>
     /// <returns>True when a center was found and applied; false when centering failed or was cancelled.</returns>
-    public async Task<bool> CenterToProSimPositionAsync(Func<double> getProSimValue, Action<string> log, CancellationToken cancellationToken = default)
+    public async Task<bool> CenterToSimPositionAsync(Func<double> getSimValue, Action<string> log, CancellationToken cancellationToken = default)
     {
         if (_isDisposed)
         {
@@ -44,7 +44,7 @@ public partial class AxisManager
 
         var settings = _axis.Settings;
         var magnitude = CenteringController.EstimateGainMagnitude(settings);
-        var savedGain = CenteringController.UsableSavedGain(settings, magnitude, SimulatorName);
+        var savedGain = CenteringController.UsableSavedGain(settings, magnitude, Simulator);
         log($"[{_name}] Centering started - EncoderCenterOffset = {_axis.EncoderCenterOffset:F2}" +
             (savedGain != 0 ? $", saved gain {savedGain:F3}" : settings.CenteringGain != 0 ? ", saved gain ignored (Motor Reversed or simulator changed, or out of range)" : ""));
 
@@ -63,7 +63,7 @@ public partial class AxisManager
 
             var options = CenteringOptions.ForAxis(settings);
             log($"[{_name}] Approach cruise speed {options.ApproachMaxRpm} RPM (Motor Max Speed)");
-            var controller = new CenteringController(_axisMovement, getProSimValue, options, log: m => log($"[{_name}] {m}"));
+            var controller = new CenteringController(_axisMovement, getSimValue, options, log: m => log($"[{_name}] {m}"));
             // Run entirely on the thread pool: every step does blocking Modbus I/O (and sleeps), which must not
             // run on the UI thread.
             var result = await Task.Run(() => controller.RunAsync(magnitude, savedGain, cancellationToken));
@@ -112,7 +112,7 @@ public partial class AxisManager
         var settings = _axis.Settings;
         settings.CenteringGain = gain;
         settings.CenteringGainReversedMotor = settings.ReversedMotor;
-        settings.CenteringGainSimulator = SimulatorName;
+        settings.CenteringGainSimulator = Simulator;
 
         if (_settingsService == null) return; // in memory only
         try
@@ -121,7 +121,7 @@ public partial class AxisManager
             if (onDisk == null) return;
             onDisk.CenteringGain = gain;
             onDisk.CenteringGainReversedMotor = settings.ReversedMotor;
-            onDisk.CenteringGainSimulator = SimulatorName;
+            onDisk.CenteringGainSimulator = Simulator;
             _settingsService.SaveAxisSettings(_name, onDisk);
         }
         catch (Exception ex)

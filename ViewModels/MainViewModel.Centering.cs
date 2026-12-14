@@ -12,12 +12,10 @@ public partial class MainViewModel
     private bool _hasCenteredControls = false;
     private bool _autoCenterPending;
     /// <summary>Axes whose ProSim position has arrived since the last connect (UI thread only).</summary>
-    private readonly HashSet<string> _proSimAxisValueReceived = new HashSet<string>();
+    private readonly HashSet<string> _simAxisValueReceived = new HashSet<string>();
     private bool _autoCenterOnStartup = false;
 
     private readonly Dictionary<string, CancellationTokenSource> _centeringCtsByAxis = new Dictionary<string, CancellationTokenSource>();
-
-    private bool _simIsPaused = false;
 
     private bool _isCentering;
     public bool IsCentering
@@ -53,9 +51,9 @@ public partial class MainViewModel
             var stopwatch = Stopwatch.StartNew();
             var ready = await AutoCenterGate.WaitUntilReadyAsync(GetAutoCenterPending, LogError);
 
-            if (ProSimConnectionState != ConnectionState.Connected)
+            if (SimConnectionState != ConnectionState.Connected)
             {
-                LogError("[Center] Auto-center skipped: ProSim is not connected");
+                LogError("[Center] Auto-center skipped: the simulator is not connected");
                 return;
             }
             if (IsCentering || _hasCenteredControls) return;
@@ -87,15 +85,15 @@ public partial class MainViewModel
             axes.Add(new AxisReadiness(axisName,
                 HasManager: manager != null,
                 ServoReady: manager?.IsServoReady == true,
-                ProSimValueReceived: _proSimAxisValueReceived.Contains(axisName)));
+                SimValueReceived: _simAxisValueReceived.Contains(axisName)));
         }
-        return AutoCenterGate.WaitingFor(ProSimConnectionState == ConnectionState.Connected, axes);
+        return AutoCenterGate.WaitingFor(SimConnectionState == ConnectionState.Connected, axes);
     }
 
     private bool CanCenterControls()
     {
-        return _proSimManager != null &&
-               ProSimConnectionState == ConnectionState.Connected &&
+        return _simulator != null &&
+               SimConnectionState == ConnectionState.Connected &&
                !IsCentering;
     }
 
@@ -110,8 +108,8 @@ public partial class MainViewModel
         {
             LogError($"[Center] Starting {axisName}...");
 
-            return await axisManager.CenterToProSimPositionAsync(
-                getProSimValue: () => GetProSimAxisValue(axisName),
+            return await axisManager.CenterToSimPositionAsync(
+                getSimValue: () => GetSimAxisValue(axisName),
                 log: message => LogError($"[Center] {message}"),
                 cancellationToken: cancellationToken
             );
@@ -152,37 +150,60 @@ public partial class MainViewModel
     /// <returns>True when at least one axis was centered.</returns>
     private async System.Threading.Tasks.Task<bool> CenterAllControlsAsync()
     {
-        if (IsCentering || _proSimManager == null) return false;
+        if (IsCentering || _simulator == null) return false;
 
         LogError("[Center] Starting concurrent centering for all axes...");
-        var simPaused = false;
-        var wasAlreadyPaused = _simIsPaused;
+        var simHeld = false;
         var anyCentered = false;
 
         try
         {
             var centeringTasks = new List<System.Threading.Tasks.Task<bool>>();
             var toCenter = new List<(string Name, AxisViewModel Vm, AxisManager Manager, CancellationToken Token)>();
+            var ready = new List<(string Name, AxisViewModel Vm, AxisManager Manager)>();
 
             foreach (var axisName in AxisNames)
             {
-                if (!_axes.TryGetValue(axisName, out var axisVm) || !axisVm.Enabled)
-                {
-                    // LogError($"[Center] Skipping {axisName} (not enabled)");
-                    continue;
-                }
+                if (!_axes.TryGetValue(axisName, out var axisVm) || !axisVm.Enabled) continue;
+                if (!_axisManagers.TryGetValue(axisName, out var axisManager) || axisManager == null) continue;
+                if (_centeringCtsByAxis.ContainsKey(axisName)) continue;
+                ready.Add((axisName, axisVm, axisManager));
+            }
 
-                if (!_axisManagers.TryGetValue(axisName, out var axisManager) || axisManager == null)
-                {
-                    // LogError($"[Center] Skipping {axisName} (no axis manager)");
-                    continue;
-                }
+            if (ready.Count > 0)
+            {
+                // Centering from now on (no second start), though no axis is prepared until the simulator is held.
+                IsCentering = true;
 
-                if (_centeringCtsByAxis.ContainsKey(axisName))
+                // ProSim writes go through the SDK connection; keep them off the UI thread so they can never
+                // wait on a ProSim callback that is itself waiting for the UI thread.
+                var simulator = _simulator;
+                var (apError, held, holdError) = await System.Threading.Tasks.Task.Run(async () =>
                 {
-                    continue;
-                }
+                    string? apErr = null, holdErr = null;
+                    var isHeld = false;
+                    try { simulator.DisengageAP(); } catch (System.Exception ex) { apErr = ex.Message; }
+                    try { isHeld = await simulator.HoldForCenteringAsync(); }
+                    catch (System.Exception ex) { holdErr = ex.Message; }
+                    return (apErr, isHeld, holdErr);
+                });
 
+                LogError(apError == null ? "[Center] MCP AP disengage sent" : $"[Center] Failed to disengage MCP AP: {apError}");
+                // The simulator logs what it did (paused, or the aircraft frozen), and why it refused.
+                if (holdError != null)
+                {
+                    LogError($"[Center] Failed to pause / freeze the simulator: {holdError}");
+                }
+                else if (!held)
+                {
+                    LogError("[Center] Not centering: the simulator's control positions would not update");
+                    return false;
+                }
+                simHeld = held;
+            }
+
+            foreach (var (axisName, axisVm, axisManager) in ready)
+            {
                 var axisCts = new CancellationTokenSource();
                 _centeringCtsByAxis[axisName] = axisCts;
 
@@ -194,46 +215,11 @@ public partial class MainViewModel
                 axisVm.Underlying.MotorIsMoving = true;
                 axisVm.IsCentering = true;
                 axisVm.NotifyPropertyChanged(nameof(AxisViewModel.MotorIsMoving));
-                //LogError($"[Center] {axisName} - MotorIsMoving enabled (using Movement Torque)");
 
                 toCenter.Add((axisName, axisVm, axisManager, axisCts.Token));
             }
 
             UpdateCenteringState();
-
-            if (toCenter.Count > 0)
-            {
-                // ProSim writes go through the SDK connection; keep them off the UI thread so they can never
-                // wait on a ProSim callback that is itself waiting for the UI thread.
-                var proSim = _proSimManager;
-                var pauseNow = !wasAlreadyPaused && proSim.PauseWhileCentering;
-                var (apError, pauseError) = await System.Threading.Tasks.Task.Run(() =>
-                {
-                    string? apErr = null, pauseErr = null;
-                    try { proSim.DisengageAP(); } catch (System.Exception ex) { apErr = ex.Message; }
-                    if (pauseNow)
-                    {
-                        try { proSim.PauseSim(); } catch (System.Exception ex) { pauseErr = ex.Message; }
-                    }
-                    return (apErr, pauseErr);
-                });
-
-                LogError(apError == null ? "[Center] MCP AP disengage sent" : $"[Center] Failed to disengage MCP AP: {apError}");
-                if (!proSim.PauseWhileCentering)
-                    LogError($"[Center] {proSim.SimulatorName} is not paused during centering (its control positions do not update while paused)");
-                if (pauseNow)
-                {
-                    if (pauseError == null)
-                    {
-                        simPaused = true;
-                        LogError("[Center] Simulator paused during centering");
-                    }
-                    else
-                    {
-                        LogError($"[Center] Failed to pause simulator: {pauseError}");
-                    }
-                }
-            }
 
             foreach (var axis in toCenter)
                 centeringTasks.Add(CenterAxisAsync(axis.Name, axis.Vm, axis.Manager, axis.Token));
@@ -263,20 +249,13 @@ public partial class MainViewModel
             _centeringCtsByAxis.Clear();
             UpdateCenteringState();
 
-            if (simPaused && !wasAlreadyPaused)
+            if (simHeld)
             {
-                var proSim = _proSimManager;
+                var simulator = _simulator;
                 _ = System.Threading.Tasks.Task.Run(() =>
                 {
-                    try
-                    {
-                        proSim.UnpauseSim();
-                        LogError("[Center] Simulator unpaused");
-                    }
-                    catch (System.Exception ex)
-                    {
-                        LogError($"[Center] Failed to unpause simulator: {ex.Message}");
-                    }
+                    try { simulator.ReleaseAfterCentering(); }
+                    catch (System.Exception ex) { LogError($"[Center] Failed to unpause / unfreeze the simulator: {ex.Message}"); }
                 });
             }
         }

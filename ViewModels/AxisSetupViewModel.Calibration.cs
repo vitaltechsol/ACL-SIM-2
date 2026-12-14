@@ -127,19 +127,31 @@ public partial class AxisSetupViewModel
     }
 
     /// <summary>
-    /// Centers the axis (<see cref="Services.AxisControl.AxisManager.CenterToProSimPositionAsync"/>) with the autopilot
-    /// disengaged and the sim paused (unpaused after only if it was not paused before), showing the centering overlay.
-    /// Keeps running when the window closes.
+    /// Centers the axis (<see cref="Services.AxisControl.AxisManager.CenterToSimPositionAsync"/>) with the autopilot
+    /// disengaged and the sim held (<see cref="Services.Simulator.IAircraftManager.HoldForCenteringAsync"/>; not
+    /// centered if it refuses), showing the centering overlay. Keeps running when the window closes.
     /// </summary>
     private async Task CenterAxisAfterCalibrationAsync()
     {
-        var simWasAlreadyPaused = false;
+        var simHeld = false;
         try
         {
             TryDisengageMcpAutopilot();
 
-            // "Already paused" also when this simulator is not paused for centering: then it is neither paused nor unpaused.
-            simWasAlreadyPaused = (_proSimManager?.Pause ?? false) || _proSimManager?.PauseWhileCentering == false;
+            if (_simulator != null)
+            {
+                try
+                {
+                    simHeld = await _simulator.HoldForCenteringAsync();
+                    if (!simHeld)
+                    {
+                        // The simulator logged why (MSFS paused, a menu open).
+                        ShowToastNotification("⚠ Not centered: the simulator is paused (close its menu)");
+                        return;
+                    }
+                }
+                catch (Exception ex) { _logger?.Log($"[{AxisName}] Failed to pause / freeze the sim: {ex.Message}"); }
+            }
 
             // Centering overlay and Moving Torque (PrepareCentering first: it starts the torque ramp, so Moving Torque
             // is never applied in one step)
@@ -149,19 +161,13 @@ public partial class AxisSetupViewModel
             _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.MotorIsMoving));
             OnPropertyChanged(nameof(IsCentering));
 
-            if (!simWasAlreadyPaused)
-            {
-                try { _proSimManager?.PauseSim(); }
-                catch (Exception ex) { _logger?.Log($"[{AxisName}] Failed to pause sim: {ex.Message}"); }
-            }
-
             // AutopilotOn so AxisManager sends Moving Torque to the motor
             _axisVm.Underlying.AutopilotOn = true;
             _axisVm.Underlying.RecalculateTorqueTarget();
             _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPosition));
 
-            await _axisManager.CenterToProSimPositionAsync(
-                getProSimValue: _getProSimValue,
+            await _axisManager.CenterToSimPositionAsync(
+                getSimValue: _getSimValue,
                 log: message => _logger?.Log($"[{AxisName}] {message}")
             );
 
@@ -182,11 +188,10 @@ public partial class AxisSetupViewModel
             _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPosition));
             OnPropertyChanged(nameof(IsCentering));
 
-            // Only unpause if we were the ones who paused it
-            if (!simWasAlreadyPaused)
+            if (simHeld)
             {
-                try { _proSimManager?.UnpauseSim(); }
-                catch (Exception ex) { _logger?.Log($"[{AxisName}] Failed to unpause sim: {ex.Message}"); }
+                try { _simulator?.ReleaseAfterCentering(); }
+                catch (Exception ex) { _logger?.Log($"[{AxisName}] Failed to unpause / unfreeze the sim: {ex.Message}"); }
             }
         }
     }
@@ -195,7 +200,7 @@ public partial class AxisSetupViewModel
     {
         try
         {
-            _proSimManager?.DisengageAP();
+            _simulator?.DisengageAP();
         }
         catch (Exception ex)
         {

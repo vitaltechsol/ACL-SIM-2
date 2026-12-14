@@ -103,7 +103,7 @@ public partial class AxisManager
         }
     }
 
-    private void ProSimManager_OnHydraulicsChanged(object? sender, DataRefValueChangedEventArgs e) => RefreshHydraulics();
+    private void Simulator_OnHydraulicsChanged(object? sender, DataRefValueChangedEventArgs e) => RefreshHydraulics();
 
     /// <summary>
     /// Setup window "Test Hydraulics Off": the axis behaves as without hydraulic power (torque blends to Hydraulic
@@ -125,7 +125,7 @@ public partial class AxisManager
     {
         if (_isDisposed) return;
         var axis = _axis;
-        var readings = _proSimManager?.Hydraulics ?? default;
+        var readings = _simulator?.Hydraulics ?? default;
         var target = _hydraulicTestActive ? 0.0 : HydraulicsMath.TargetLevel(_name, readings);
 
         lock (_hydraulicsLock)
@@ -196,7 +196,7 @@ public partial class AxisManager
             isOn = axis.HydraulicsOn;
         }
 
-        var readings = _proSimManager?.Hydraulics ?? default;
+        var readings = _simulator?.Hydraulics ?? default;
         var indicatedPsi = HydraulicsMath.IndicatedPsi(axis.HydraulicPowerLevel(nowTick));
         var stateMessage = $"Hydraulics {(isOn ? "ON" : "OFF")}" + (_hydraulicTestActive ? " (test)" :
             readings.HasPressures

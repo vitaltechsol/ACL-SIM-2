@@ -10,7 +10,7 @@ public partial class AxisManager
     private double _trimBaseCenterOffset; // the last Center Controls result: trim centers are offsets from it
     private double _lastRawTrimValue;     // latest ProSim trim, re-applied after centering, return to trim, power back
 
-    private void ProSimManager_OnTrimChanged(object? sender, DataRefValueChangedEventArgs e)
+    private void Simulator_OnTrimChanged(object? sender, DataRefValueChangedEventArgs e)
     {
         _lastRawTrimValue = e.Value;
 
@@ -50,7 +50,7 @@ public partial class AxisManager
     internal Task? TrimLoopTaskForTests => _trim.LoopTask;
     /// <summary>Test hook: a ProSim trim value, as if received from the simulator.</summary>
     internal void ReceiveTrimForTests(double rawTrim)
-        => ProSimManager_OnTrimChanged(this, new DataRefValueChangedEventArgs("trim", rawTrim));
+        => Simulator_OnTrimChanged(this, new DataRefValueChangedEventArgs("trim", rawTrim));
 
     /// <summary>This axis as <see cref="TrimMoveController"/> sees it.</summary>
     private sealed class TrimHost(AxisManager manager) : ITrimHost

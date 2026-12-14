@@ -14,7 +14,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
 {
     private bool _isDisposed;
 
-    private readonly IAircraftManager _proSimManager;
+    private readonly IAircraftManager _simulator;
     private readonly IAppLogger _appLogger;
     private readonly ISettingsService _settingsService;
     /// <summary>Copy of the log in a file (<see cref="FileLog"/>), with each simulator axis value too.</summary>
@@ -56,7 +56,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     public ICommand SetupCommand { get; }
     public ICommand GlobalSettingsCommand { get; }
     public ICommand ClearErrorLogCommand { get; }
-    public ICommand ConnectProSimCommand { get; }
+    public ICommand ConnectSimulatorCommand { get; }
     public ICommand CenterControlsCommand { get; }
     public ICommand CancelCenteringCommand { get; }
 
@@ -79,7 +79,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public MainViewModel(IAircraftManager aircraftManager, IAppLogger appLogger, ISettingsService settingsService)
     {
-        _proSimManager = aircraftManager ?? throw new ArgumentNullException(nameof(aircraftManager));
+        _simulator = aircraftManager ?? throw new ArgumentNullException(nameof(aircraftManager));
         _appLogger = appLogger ?? throw new ArgumentNullException(nameof(appLogger));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
 
@@ -99,32 +99,30 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         // Initialize ProSim Manager
         try
         {
-            _proSimManager.OnConnectionStateChanged += ProSimManager_OnConnectionStateChanged;
+            _simulator.OnConnectionStateChanged += Simulator_OnConnectionStateChanged;
 
             // Subscribe to ProSim DataRef changes
             // ProSim raises these on its SDK thread. Never block that thread on the UI (Dispatcher.Invoke):
             // the UI thread also writes to ProSim (pause / AP disengage), and the two would wait on each other.
-            // Each value also goes to the log file (not the window: several per second), for troubleshooting centering.
-            _proSimManager.OnElevatorCptnChanged += (s, e) => { _fileLog.Write($"[Sim axis] Pitch {e.Value:F1}"); RunOnUi(() => { PitchProSimAxis = e.Value; _proSimAxisValueReceived.Add("Pitch"); }); };
-            _proSimManager.OnAileronCptnChanged += (s, e) => { _fileLog.Write($"[Sim axis] Roll {e.Value:F1}"); RunOnUi(() => { RollProSimAxis = e.Value; _proSimAxisValueReceived.Add("Roll"); }); };
-            _proSimManager.OnRudderCaptChanged += (s, e) => { _fileLog.Write($"[Sim axis] Rudder {e.Value:F1}"); RunOnUi(() => { RudderProSimAxis = e.Value; _proSimAxisValueReceived.Add("Rudder"); }); };
-            _proSimManager.OnTillerCaptChanged += (s, e) => { _fileLog.Write($"[Sim axis] Tiller {e.Value:F1}"); RunOnUi(() => { TillerProSimAxis = e.Value; _proSimAxisValueReceived.Add("Tiller"); }); };
-            _proSimManager.OnElevatorChanged += (s, e) => RunOnUi(() => PitchFlightControl = e.Value * 100);
-            _proSimManager.OnAileronRightChanged += (s, e) => RunOnUi(() => RollFlightControl = e.Value * 100);
-            _proSimManager.OnTrimElevatorChanged += (s, e) => RunOnUi(() => PitchTrim = e.Value);
-            _proSimManager.OnTrimAileronChanged += (s, e) => RunOnUi(() => RollTrim = e.Value);
-            _proSimManager.OnTrimRudderChanged += (s, e) => RunOnUi(() => RudderTrim = e.Value);
-            _proSimManager.OnPauseChanged += (s, e) => _simIsPaused = e.Value != 0;
+            _simulator.OnElevatorCptnChanged += (s, e) => OnSimAxisValue("Pitch", e.Value, v => PitchSimAxis = v);
+            _simulator.OnAileronCptnChanged += (s, e) => OnSimAxisValue("Roll", e.Value, v => RollSimAxis = v);
+            _simulator.OnRudderCaptChanged += (s, e) => OnSimAxisValue("Rudder", e.Value, v => RudderSimAxis = v);
+            _simulator.OnTillerCaptChanged += (s, e) => OnSimAxisValue("Tiller", e.Value, v => TillerSimAxis = v);
+            _simulator.OnElevatorChanged += (s, e) => RunOnUi(() => PitchFlightControl = e.Value * 100);
+            _simulator.OnAileronRightChanged += (s, e) => RunOnUi(() => RollFlightControl = e.Value * 100);
+            _simulator.OnTrimElevatorChanged += (s, e) => RunOnUi(() => PitchTrim = e.Value);
+            _simulator.OnTrimAileronChanged += (s, e) => RunOnUi(() => RollTrim = e.Value);
+            _simulator.OnTrimRudderChanged += (s, e) => RunOnUi(() => RudderTrim = e.Value);
 
             // Auto-connect if enabled in settings
             if (globalSettings?.AutoConnectProsim == true)
             {
-                _ = ConnectProSimAsync();
+                _ = ConnectSimulatorAsync();
             }
         }
         catch (System.Exception ex)
         {
-            LogError($"Failed to initialize ProSim manager: {ex.Message}");
+            LogError($"Failed to set up the simulator connection: {ex.Message}");
         }
 
         // Load settings and create ViewModels for all axes
@@ -150,7 +148,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         SetupCommand = new RelayCommand(OnSetup);
         GlobalSettingsCommand = new RelayCommand(_ => OnGlobalSettings());
         ClearErrorLogCommand = new RelayCommand(_ => ClearErrorLog());
-        ConnectProSimCommand = new RelayCommand(_ => ToggleProSimConnection());
+        ConnectSimulatorCommand = new RelayCommand(_ => ToggleSimulatorConnection());
         CenterControlsCommand = new RelayCommand(_ => CenterAllControls(), _ => CanCenterControls());
         CancelCenteringCommand = new RelayCommand(CancelCentering);
 
@@ -172,6 +170,18 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         else
             dispatcher.BeginInvoke(action);
     }
+
+    /// <summary>
+    /// A simulator axis value (the pilot's control input): shown, noted for auto-center, and written to the log file
+    /// while that axis centers, for troubleshooting (several per second: not to the window).
+    /// </summary>
+    private void OnSimAxisValue(string axisName, double value, Action<double> show) => RunOnUi(() =>
+    {
+        show(value);
+        _simAxisValueReceived.Add(axisName);
+        if (_axes.TryGetValue(axisName, out var axis) && axis.IsCentering)
+            _fileLog.Write($"[Sim axis] {axisName} {value:F1}");
+    });
 
     private void UpdateErrorLogText()
     {
@@ -198,7 +208,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         _axisManagers.TryGetValue(axisName, out var axisManager);
 
         // Open the axis setup window with AxisManager for position testing
-        var vm = new AxisSetupViewModel(axisVm, _settingsService, _appLogger, axisManager, () => GetProSimAxisValue(axisName), _proSimManager);
+        var vm = new AxisSetupViewModel(axisVm, _settingsService, _appLogger, axisManager, () => GetSimAxisValue(axisName), _simulator);
 
         // Subscribe to settings saved event to update encoder registration
         vm.OnSettingsSaved += (savedAxisName, rs485Ip, connectionSettingsChanged) =>

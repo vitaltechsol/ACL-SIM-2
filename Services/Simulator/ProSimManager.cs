@@ -1,3 +1,4 @@
+using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.Infrastructure;
 using ProSimSDK;
 
@@ -92,6 +93,10 @@ public class ProSimManager : IAircraftManager
 
     private readonly IAppLogger? _logger;
 
+    private readonly Lock _holdLock = new();
+    private int _holds;
+    private bool _pausedForCentering;
+
     public ProSimManager(IAppLogger? logger = null)
     {
         _logger = logger;
@@ -103,6 +108,8 @@ public class ProSimManager : IAircraftManager
     public const string Name = "ProSim";
 
     public string SimulatorName => Name;
+
+    public SimulatorKind Kind => SimulatorKind.ProSim;
 
     /// <summary>
     /// Current connection state.
@@ -296,58 +303,40 @@ public class ProSimManager : IAircraftManager
         SetStatus(ConnectionState.Disconnected, "Disconnected");
     }
 
-    /// <summary>
-    /// Gets a reference value from ProSim by name.
-    /// </summary>
-    /// <param name="refName">Name of the ProSim reference variable</param>
-    /// <returns>The current value of the reference variable</returns>
-    /// <example>
-    /// Example reference names:
-    /// - "AXIS_PITCH" - Pitch axis position
-    /// - "AXIS_ROLL" - Roll axis position
-    /// - "AXIS_RUDDER" - Rudder axis position
-    /// - "HYDRAULICS_ON" - Hydraulics system state
-    /// - "AUTOPILOT_ON" - Autopilot state
-    /// 
-    /// Usage:
-    /// double pitchPosition = GetProSimRefVal("AXIS_PITCH");
-    /// double hydraulicsState = GetProSimRefVal("HYDRAULICS_ON");
-    /// </example>
-    public double GetProSimRefVal(string refName)
-    {
-        if (_isDisposed)
-            throw new ObjectDisposedException(nameof(ProSimManager));
-
-        if (State != ConnectionState.Connected)
-            throw new InvalidOperationException("Not connected to ProSim");
-
-        try
-        {
-            return 0;
-            // return connection.RequestDataRefValue(refName);
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidOperationException($"Failed to get value for '{refName}': {ex.Message}", ex);
-        }
-    }
-
     public void DisengageAP()
     {
         WriteDataRefValue(MCP_AP_DISENGAGE, 1);
     }
 
-    /// <summary>ProSim reads the controls' hardware itself, paused or not.</summary>
-    public bool PauseWhileCentering => true;
-
-    public void PauseSim()
+    /// <summary>
+    /// Pauses ProSim, unless it already is (it reads the controls' hardware itself, paused or not). Nested calls
+    /// are counted: only the first pauses. Never refuses: paused or not, ProSim keeps reading the controls.
+    /// </summary>
+    public Task<bool> HoldForCenteringAsync()
     {
-        WriteDataRefValue(PAUSE, true);
+        lock (_holdLock)
+        {
+            if (_holds == 0 && !Pause)
+            {
+                WriteDataRefValue(PAUSE, true);
+                _pausedForCentering = true;
+                _logger?.Log("[ProSim] Paused for centering");
+            }
+            _holds++;
+        }
+        return Task.FromResult(true);
     }
 
-    public void UnpauseSim()
+    /// <summary>Unpauses ProSim when the last hold ends, if <see cref="HoldForCenteringAsync"/> paused it.</summary>
+    public void ReleaseAfterCentering()
     {
-        WriteDataRefValue(PAUSE, false);
+        lock (_holdLock)
+        {
+            if (_holds == 0 || --_holds > 0 || !_pausedForCentering) return;
+            _pausedForCentering = false;
+            WriteDataRefValue(PAUSE, false);
+            _logger?.Log("[ProSim] Unpaused after centering");
+        }
     }
 
     private void WriteDataRefValue(string dataRefName, object value)
@@ -459,6 +448,12 @@ public class ProSimManager : IAircraftManager
             lock (_hydraulicsLock) _hydraulics = default;
             _mcpApDisengageWriteRef = null;
             _pauseWriteRef = null;
+            // A new connection starts unheld: ProSim may have been restarted, unpaused.
+            lock (_holdLock)
+            {
+                _holds = 0;
+                _pausedForCentering = false;
+            }
         }
         catch (Exception ex)
         {

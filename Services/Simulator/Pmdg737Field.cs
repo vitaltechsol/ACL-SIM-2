@@ -1,10 +1,10 @@
 namespace ACL_SIM_2.Services.Simulator;
 
 /// <summary>
-/// The PMDG 737 (NG3) values the axes use, read from its SimConnect client data area "PMDG_NG3_Data"
+/// The PMDG 737 (NG3) values the axes use (<see cref="Pmdg737"/>), read from its SimConnect client data area "PMDG_NG3_Data"
 /// (<see cref="PmdgNg3"/> has their offsets).
 /// </summary>
-internal enum PmdgField
+internal enum Pmdg737Field
 {
     /// <summary>AFS_ControlsPitch: the autoflight system is controlling pitch (ProSim B_PITCH_CMD).</summary>
     ControlsPitch,

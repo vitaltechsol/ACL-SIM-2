@@ -43,7 +43,7 @@ public partial class AxisManager
     /// Handles changes to ProSim autopilot command state (B_PITCH_CMD / B_ROLL_CMD).
     /// Updates AutopilotOn for this axis.
     /// </summary>
-    private void ProSimManager_OnAutopilotChanged(object? sender, DataRefValueChangedEventArgs e)
+    private void Simulator_OnAutopilotChanged(object? sender, DataRefValueChangedEventArgs e)
     {
         var autopilotOn = e.Value != 0;
 
@@ -62,7 +62,7 @@ public partial class AxisManager
 
                 // Ramp first, so the encoder thread never writes Moving Torque in one step.
                 StartMovingTorqueRamp(AUTOPILOT_TORQUE_RAMP_MS);
-                // Actual movement is driven by ProSimManager_OnFlightControlChanged (elevator / aileron events).
+                // Actual movement is driven by Simulator_OnFlightControlChanged (elevator / aileron events).
                 _axis.MotorIsMoving = true;
                 RequestSpeedLoopUpdate(); // PI while the autopilot positions the control
                 _ = Task.Run(() => RunMovingTorqueRampAsync());
@@ -97,7 +97,7 @@ public partial class AxisManager
     /// Raw ProSim flight-control values are approximately -1..+1; multiply by 100 to
     /// obtain the -100..+100 percentage expected by <see cref="AxisMovement.GoToPosition"/>.
     /// </summary>
-    private void ProSimManager_OnFlightControlChanged(object? sender, DataRefValueChangedEventArgs e)
+    private void Simulator_OnFlightControlChanged(object? sender, DataRefValueChangedEventArgs e)
     {
         if (_isDisposed || !_axis.AutopilotOn) return;
         var newTarget = Math.Max(-100.0, Math.Min(100.0, e.Value * 100.0));
@@ -232,8 +232,8 @@ public partial class AxisManager
 
     private void RequestDisengage()
     {
-        if (_proSimManager == null) return;
-        try { _proSimManager.DisengageAP(); }
+        if (_simulator == null) return;
+        try { _simulator.DisengageAP(); }
         catch (Exception ex) { _logger?.Log($"[{_name}] DisengageAP failed: {ex.Message}"); }
     }
 

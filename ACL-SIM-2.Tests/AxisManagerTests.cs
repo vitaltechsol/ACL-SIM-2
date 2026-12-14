@@ -28,7 +28,7 @@ public class AxisManagerTests : IDisposable
         var axis = new Axis("Pitch", settings);
         _axis = axis;
         _manager = new AxisManager("Pitch", _axis, observer: null, modbusClient: null, modbusLock: null,
-                                   proSimManager: null, logger: null);
+                                   simulator: null, logger: null);
     }
 
     public void Dispose()
@@ -154,7 +154,7 @@ public class AxisManagerTests : IDisposable
     }
 
     [Fact]
-    public async Task CenterToProSimPositionAsync_WaitsForTheTorqueRampBeforeMoving()
+    public async Task CenterToSimPositionAsync_WaitsForTheTorqueRampBeforeMoving()
     {
         _axis.Settings.MovingTorquePercentage = 40;
         _manager.CenteringTorqueRampMs = 400;
@@ -162,7 +162,7 @@ public class AxisManagerTests : IDisposable
         var messages = new List<string>();
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        await _manager.CenterToProSimPositionAsync(() => 512.0, messages.Add);
+        await _manager.CenterToSimPositionAsync(() => 512.0, messages.Add);
 
         Assert.True(stopwatch.ElapsedMilliseconds >= 350, $"centering started after {stopwatch.ElapsedMilliseconds} ms");
         Assert.Equal(40, _manager.AppliedTorqueDisplay, 3);
@@ -173,19 +173,19 @@ public class AxisManagerTests : IDisposable
     }
 
     // ------------------------------------------------------------------
-    // CenterToProSimPositionAsync — cancellation path
+    // CenterToSimPositionAsync — cancellation path
     // ------------------------------------------------------------------
 
     [Fact]
-    public async Task CenterToProSimPositionAsync_ImmediateCancellation_CompletesWithoutThrowing()
+    public async Task CenterToSimPositionAsync_ImmediateCancellation_CompletesWithoutThrowing()
     {
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
         var messages = new List<string>();
         // With null ModbusClient the method should exit very quickly (no movement possible).
-        await _manager.CenterToProSimPositionAsync(
-            getProSimValue: () => 512.0,
+        await _manager.CenterToSimPositionAsync(
+            getSimValue: () => 512.0,
             log: m => messages.Add(m),
             cancellationToken: cts.Token
         );

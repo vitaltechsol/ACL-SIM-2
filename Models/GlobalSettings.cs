@@ -1,11 +1,8 @@
-using System.Text.Json.Serialization;
-
 namespace ACL_SIM_2.Models;
 
 public class GlobalSettings
 {
     /// <summary>Which simulator the app connects to. A change applies at the next start.</summary>
-    [JsonConverter(typeof(JsonStringEnumConverter<SimulatorKind>))]
     public SimulatorKind Simulator { get; set; } = SimulatorKind.ProSim;
 
     public string ProsimIp { get; set; } = "127.0.0.1";

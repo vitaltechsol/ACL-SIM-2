@@ -33,7 +33,7 @@ public class TrimLoopTests : IDisposable
             RS485Ip = "",
         };
         _axis = new Axis("Roll", settings);
-        _manager = new AxisManager("Roll", _axis, observer: null, modbusClient: null, modbusLock: null, proSimManager: null, logger: null);
+        _manager = new AxisManager("Roll", _axis, observer: null, modbusClient: null, modbusLock: null, simulator: null, logger: null);
         _manager.UseTrimClockForTests(() => _clock.NowMs, ms => _clock.Delay(ms, CancellationToken.None));
         _manager.SetCenteredForTests(0);
     }
