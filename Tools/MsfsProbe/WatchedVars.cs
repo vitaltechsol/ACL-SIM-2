@@ -36,6 +36,11 @@ internal static class WatchedVars
         // The PCT trims stayed 0 while trimming the PMDG 737 (log 2026-12-13 09:21): try the angles too.
         new("AILERON TRIM", "radians", "trim.aileron.units (+-9)"),
         new("RUDDER TRIM", "radians", "trim.rudder.units (+-15)"),
+        new("AILERON TRIM DISABLED", "bool"),
+        new("RUDDER TRIM DISABLED", "bool"),
+        // Those stayed 0 too: the trim may only show in what it moves (hands off the controls while trimming).
+        new("RUDDER DEFLECTION PCT", "percent over 100", "rudder surface (moves with rudder trim?)"),
+        new("AILERON AVERAGE DEFLECTION", "radians", "ailerons (move with aileron trim?)"),
 
         // Flight state.
         new("STALL WARNING", "bool", "B_STICKSHAKER"),

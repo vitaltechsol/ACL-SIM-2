@@ -20,6 +20,10 @@ internal sealed class Probe(ProbeOptions options, PmdgLayout? layout, ProbeLog l
     private const uint PmdgClientDataId = 1;
     private const uint FirstChunkId = 1000;
     private const uint FirstSendEventId = 2000;
+    private const uint FirstWatchEventId = 3000;
+    private const uint WatchGroupId = 1;
+    /// <summary>THIRD_PARTY_EVENT_ID_MIN in the PMDG SDK: PMDG event ids start here.</summary>
+    private const long PmdgThirdPartyEventIdMin = 0x00011000;
 
     /// <summary>PMDG click parameter (MOUSE_FLAG_LEFTSINGLE in the PMDG SDK), the default for EVT_ events.</summary>
     private const uint PmdgLeftClick = 0x20000000;
@@ -34,6 +38,9 @@ internal sealed class Probe(ProbeOptions options, PmdgLayout? layout, ProbeLog l
     private readonly Dictionary<uint, Action> _onPacketFailed = [];
     private readonly List<string> _failures = [];
     private readonly List<(string Label, string SimEvent, uint Param, Id Id)> _sendEvents = [];
+    private readonly List<(string Label, string SimEvent)> _watchEvents = [];
+    /// <summary>PMDG event id -> its EVT_ name (from the header), to name ROTOR_BRAKE clicks.</summary>
+    private readonly Dictionary<long, string> _pmdgEventNames = [];
 
     private TrackedValue[] _varValues = [];
     private SimConnect? _sc;
@@ -157,6 +164,28 @@ internal sealed class Probe(ProbeOptions options, PmdgLayout? layout, ProbeLog l
             else
                 _sendEvents.Add((name, name, param ?? 0, id));
         }
+
+        foreach (var name in WatchedEvents.Defaults)
+            _watchEvents.Add((name, name));
+        if (layout is not null)
+        {
+            foreach (var (name, value) in layout.Defines.Where(d => d.Key.StartsWith("EVT_", StringComparison.Ordinal)))
+            {
+                _pmdgEventNames.TryAdd(value, name);
+                if (name.Contains("TRIM", StringComparison.Ordinal))
+                    _watchEvents.Add(($"{name} (PMDG #{value})", "#" + value.ToString(CultureInfo.InvariantCulture)));
+            }
+        }
+        foreach (var name in options.WatchEvents)
+        {
+            if (layout is not null && layout.Defines.TryGetValue(name, out var pmdgId))
+                _watchEvents.Add(($"{name} (PMDG #{pmdgId})", "#" + pmdgId.ToString(CultureInfo.InvariantCulture)));
+            else if (name.StartsWith("EVT_", StringComparison.Ordinal))
+                log.Write($"--watch-event {name}: not in the PMDG header (pass --pmdg-header); skipped.");
+            else
+                _watchEvents.Add((name, name));
+        }
+        log.Write($"Watching {_watchEvents.Count} events: {string.Join(", ", _watchEvents.Select(e => e.Label))}.");
     }
 
     private int ChunkAt(int offset) => _chunks.FindIndex(c => offset >= c.Offset && offset < c.Offset + c.Size);
@@ -251,6 +280,17 @@ internal sealed class Probe(ProbeOptions options, PmdgLayout? layout, ProbeLog l
 
         foreach (var e in _sendEvents)
             Send($"map event {e.Label}", () => sc.MapClientEventToSimEvent(e.Id, e.SimEvent));
+
+        // Watched events: not maskable, so the probe only observes them (they still reach MSFS and the aircraft).
+        for (var i = 0; i < _watchEvents.Count; i++)
+        {
+            var (label, simEvent) = _watchEvents[i];
+            var id = (Id)(FirstWatchEventId + (uint)i);
+            Send($"map watched event {label}", () => sc.MapClientEventToSimEvent(id, simEvent));
+            Send($"watch event {label}", () => sc.AddClientEventToNotificationGroup((Id)WatchGroupId, id, false));
+        }
+        if (_watchEvents.Count > 0)
+            Send("watch group priority", () => sc.SetNotificationGroupPriority((Id)WatchGroupId, (uint)GroupPriority.Highest));
     }
 
     /// <summary>
@@ -319,7 +359,22 @@ internal sealed class Probe(ProbeOptions options, PmdgLayout? layout, ProbeLog l
             case SimEventId:
                 log.Write($"Sim = {data.dwData} (1 running, 0 stopped)");
                 break;
+            case var id when id >= FirstWatchEventId && id < FirstWatchEventId + _watchEvents.Count:
+                LogWatchedEvent(_watchEvents[(int)(id - FirstWatchEventId)].Label, data.dwData);
+                break;
         }
+    }
+
+    private void LogWatchedEvent(string label, uint param)
+    {
+        var text = $"EVENT {label} param {param} (0x{param:X8})";
+        if (label == "ROTOR_BRAKE")
+        {
+            var (pmdgEvent, action) = WatchedEvents.DecodeRotorBrake(param, PmdgThirdPartyEventIdMin);
+            var name = _pmdgEventNames.GetValueOrDefault(pmdgEvent, $"PMDG #{pmdgEvent}");
+            text += $" = {name}, mouse action {action}";
+        }
+        log.Write(text);
     }
 
     private void OnClientData(SimConnect sc, SIMCONNECT_RECV_CLIENT_DATA data)

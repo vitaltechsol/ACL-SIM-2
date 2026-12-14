@@ -23,6 +23,8 @@ internal sealed class ProbeOptions
                                    Event sent when you press E: a PMDG event from the header
                                    (e.g. EVT_MCP_DISENGAGE_BAR, default param 0x20000000 = left click),
                                    or an MSFS event (e.g. AUTOPILOT_OFF, default param 0). Repeatable.
+          --watch-event <name>     Extra event to log whenever anything sends it (MSFS name, or a PMDG EVT_ name
+                                   with --pmdg-header). Repeatable. Trim events and ROTOR_BRAKE are always watched.
           --float-interval <ms>    Log a changing number at most this often (default 250).
           --log-dir <folder>       Default %APPDATA%\ACL-SIM-2\msfs-probe.
 
@@ -37,6 +39,7 @@ internal sealed class ProbeOptions
     public int PmdgRawSize { get; private set; } = 2048;
     public List<(string Name, string Units)> ExtraVars { get; } = [];
     public List<(string Name, uint? Param)> SendEvents { get; } = [];
+    public List<string> WatchEvents { get; } = [];
     public int FloatIntervalMs { get; private set; } = 250;
     public string LogDirectory { get; private set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ACL-SIM-2", "msfs-probe");
@@ -87,6 +90,9 @@ internal sealed class ProbeOptions
                     var e = Next();
                     var eq = e.IndexOf('=');
                     o.SendEvents.Add(eq < 0 ? (e.Trim(), null) : (e[..eq].Trim(), ParseUInt(arg, e[(eq + 1)..].Trim())));
+                    break;
+                case "--watch-event":
+                    o.WatchEvents.Add(Next().Trim());
                     break;
                 case "--float-interval":
                     o.FloatIntervalMs = ParseInt(arg, Next());
