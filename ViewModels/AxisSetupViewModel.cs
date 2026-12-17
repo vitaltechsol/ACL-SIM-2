@@ -71,6 +71,7 @@ public partial class AxisSetupViewModel : ViewModelBase
             {
                 OnPropertyChanged(nameof(EncoderPosition));
                 OnPropertyChanged(nameof(TurnDampingNowPercent));
+                NoteRangeCheckPosition();
             }
             else if (e.PropertyName == nameof(AxisViewModel.CurrentTorque))
             {
@@ -93,6 +94,7 @@ public partial class AxisSetupViewModel : ViewModelBase
         TogglePositionTestCommand = new RelayCommand(_ => IsPositionTestEnabled = !IsPositionTestEnabled);
         ToggleHydraulicTestCommand = new RelayCommand(_ => IsHydraulicTestEnabled = !IsHydraulicTestEnabled);
         ToggleCalibrateCommand = new RelayCommand(_ => ToggleCalibrate());
+        AcceptRangeCommand = new RelayCommand(_ => AcceptRange(), _ => IsCheckingRange);
         CloseCommand = new RelayCommand(_ => CloseAction?.Invoke());
     }
 
@@ -143,6 +145,7 @@ public partial class AxisSetupViewModel : ViewModelBase
     public ICommand TogglePositionTestCommand { get; }
     public ICommand ToggleHydraulicTestCommand { get; }
     public ICommand ToggleCalibrateCommand { get; }
+    public ICommand AcceptRangeCommand { get; }
     public ICommand CloseCommand { get; }
 
     // An action the Window can set to close itself when VM requests
@@ -162,6 +165,8 @@ public partial class AxisSetupViewModel : ViewModelBase
             if (IsPositionTestEnabled) IsPositionTestEnabled = false;
             if (IsHydraulicTestEnabled) IsHydraulicTestEnabled = false;
             if (IsCalibrationMode) IsCalibrationMode = false;
+            _closed = true;
+            IsCheckingRange = false; // the range not accepted is not applied
         }
         catch (Exception ex)
         {
@@ -234,6 +239,11 @@ public partial class AxisSetupViewModel : ViewModelBase
             Settings.CenteringGain = loaded.CenteringGain;
             Settings.CenteringGainReversedMotor = loaded.CenteringGainReversedMotor;
             Settings.CenteringGainSimulator = loaded.CenteringGainSimulator;
+            Settings.SendPositionToSimulator = loaded.SendPositionToSimulator;
+            Settings.Calibrated = loaded.Calibrated;
+            Settings.MotorStopLeftOffset = loaded.MotorStopLeftOffset;
+            Settings.MotorStopRightOffset = loaded.MotorStopRightOffset;
+            Settings.MotorStopsMeasured = loaded.MotorStopsMeasured;
 
             OnPropertyChanged(string.Empty);
         }
@@ -281,9 +291,12 @@ public partial class AxisSetupViewModel : ViewModelBase
     /// </summary>
     private void RestoreSavedSettingsSnapshot()
     {
-        // The centering gain is learned (and saved to disk) by Center Controls, not edited in this window:
-        // keep the current value instead of reverting it to what it was when the window opened.
+        // The centering gain (learned by Center Controls) and the stops measured by the motor (after calibration Done)
+        // are saved to disk by the axis, not edited in this window: keep the current values instead of reverting them
+        // to what they were when the window opened.
         var centeringGain = Settings.CenteringGain;
+        var (motorStopLeft, motorStopRight, motorStopsMeasured) =
+            (Settings.MotorStopLeftOffset, Settings.MotorStopRightOffset, Settings.MotorStopsMeasured);
         var centeringGainReversed = Settings.CenteringGainReversedMotor;
         var centeringGainSimulator = Settings.CenteringGainSimulator;
 
@@ -292,6 +305,9 @@ public partial class AxisSetupViewModel : ViewModelBase
         Settings.CenteringGain = centeringGain;
         Settings.CenteringGainReversedMotor = centeringGainReversed;
         Settings.CenteringGainSimulator = centeringGainSimulator;
+        Settings.MotorStopLeftOffset = motorStopLeft;
+        Settings.MotorStopRightOffset = motorStopRight;
+        Settings.MotorStopsMeasured = motorStopsMeasured;
 
         OnPropertyChanged(string.Empty);
 

@@ -116,4 +116,12 @@ public interface IAircraftManager : IDisposable
 
     /// <summary>Undo <see cref="HoldForCenteringAsync"/> (the last of nested calls does).</summary>
     void ReleaseAfterCentering();
+
+    /// <summary>
+    /// The pilot's control position, sent by the app instead of read by the simulator from the control's hardware
+    /// (<see cref="Models.AxisSettings.SendPositionToSimulator"/>): <paramref name="simAxisValue"/> on ProSim's scale,
+    /// 0..1024 with 512 at center (<see cref="Models.SimInputMath"/>). Called on the encoder thread at its rate: never
+    /// blocks and never throws. The latest value wins; dropped while not connected.
+    /// </summary>
+    void SendControlInput(ControlInput input, double simAxisValue);
 }

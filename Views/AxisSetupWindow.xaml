@@ -141,7 +141,14 @@
                 <!-- Position Calibration -->
                 <Border Style="{StaticResource CardBorder}">
                     <StackPanel>
-                        <TextBlock Text="Position Calibration" Style="{StaticResource CardTitle}"/>
+                        <Grid>
+                            <TextBlock Text="Position Calibration" Style="{StaticResource CardTitle}"/>
+                            <CheckBox Content="Send position to simulator"
+                                      Style="{StaticResource ToggleSwitch}"
+                                      HorizontalAlignment="Right" VerticalAlignment="Top"
+                                      ToolTip="The motor encoder sends this control's position to the simulator (ProSim A_DOUBLE_FC_*_CAPT, MSFS axis events) instead of the simulator reading the control's own hardware. Calibrate by hand; at Done the motor also finds both stops. Center Controls then drives the control into the left stop the same way and takes the center from it."
+                                      IsChecked="{Binding SendPositionToSimulator, Mode=TwoWay}"/>
+                        </Grid>
 
                         <!-- Live readouts + recorded range in one row -->
                         <UniformGrid Columns="5" Margin="0,2,0,0">
@@ -209,6 +216,21 @@
                                 </StackPanel>
                             </Border>
                         </UniformGrid>
+
+                        <!-- An axis that sends its own position: how its ends are used -->
+                        <TextBlock Text="Full left / right, set by hand, are the simulator's full travel. At Done the motor also finds both stops (it pushes them further than the hand); Center Controls finds the left stop the same way and takes the center from it." Margin="0,6,0,0" FontSize="11.5" TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SendPositionToSimulator}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
 
                         <!-- Actions + step guidance -->
                         <Grid Margin="0,8,0,0">
@@ -287,6 +309,20 @@
                                         </Style>
                                     </Button.Style>
                                 </Button>
+
+                                <!-- Last step (send position to simulator): accept the range reached by hand -->
+                                <Button Content="Accept Range" Margin="0,0,6,0" Command="{Binding AcceptRangeCommand}">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource CompactPrimaryButton}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsCheckingRange}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
                             </StackPanel>
 
                             <!-- Step guidance -->
@@ -323,15 +359,44 @@
                                                 <Setter Property="Text" Value="Step 3 of 3 · Move the control to its full back limit."/>
                                             </MultiDataTrigger>
                                             <DataTrigger Binding="{Binding ShowDoneLabel}" Value="True">
-                                                <Setter Property="Foreground" Value="{StaticResource WarningBrush}"/>
+                                                <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
                                                 <Setter Property="FontWeight" Value="SemiBold"/>
-                                                <Setter Property="Text" Value="Center the control, release it now and press Done."/>
+                                                <Setter Property="Text" Value="Center the control and click Done. The controls will move."/>
+                                            </DataTrigger>
+                                            <!-- Send position to simulator: at Done the motor finds both stops, then parks at center -->
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding ShowDoneLabel}" Value="True"/>
+                                                    <Condition Binding="{Binding SendPositionToSimulator}" Value="True"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Text" Value="Center the control, release it and click Done. The controls will move: the motor drives into both stops, then to center."/>
+                                            </MultiDataTrigger>
+                                            <DataTrigger Binding="{Binding IsCheckingRange}" Value="True">
+                                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                <Setter Property="Text" Value="Last step · Move the control by hand to both ends, as in flight, then click Accept Range: an end you do not reach is moved in to where you got."/>
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </TextBlock.Style>
                             </TextBlock>
+
                         </Grid>
+
+                        <!-- Last step (send position to simulator): the range reached by hand, live -->
+                        <TextBlock Text="{Binding RangeCheckText}" Margin="0,6,0,0" FontSize="11.5" TextWrapping="Wrap"
+                                   Foreground="{StaticResource WarningBrush}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCheckingRange}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </StackPanel>
                 </Border>
 

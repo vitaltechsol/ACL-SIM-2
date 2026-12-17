@@ -156,6 +156,29 @@ public class AxisSettingsTests
     }
 
     [Fact]
+    public void Clone_KeepsTheSimulatorInput()
+    {
+        var clone = new AxisSettings
+        {
+            SendPositionToSimulator = true, FullLeftPosition = -2000, MotorStopLeftOffset = -500, MotorStopRightOffset = 300,
+            MotorStopsMeasured = true,
+        }.Clone();
+
+        Assert.True(clone.SendPositionToSimulator);
+        Assert.Equal(-500, clone.MotorStopLeftOffset);
+        Assert.Equal(300, clone.MotorStopRightOffset);
+        Assert.True(clone.MotorStopsMeasured);
+        Assert.Equal(-2500, clone.MotorFullLeftPosition);
+    }
+
+    [Fact]
+    public void SimulatorInput_OffByDefault()
+    {
+        var s = new AxisSettings();
+        Assert.False(s.SendPositionToSimulator);
+    }
+
+    [Fact]
     public void Clone_IsIndependent_ChangingCloneDoesNotAffectOriginal()
     {
         var original = new AxisSettings { MinTorquePercent = 5 };

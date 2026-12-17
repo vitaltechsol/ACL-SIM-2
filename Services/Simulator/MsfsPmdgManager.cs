@@ -14,7 +14,8 @@ namespace ACL_SIM_2.Services.Simulator;
 /// the axes expect from ProSim). Every known aircraft's data area is requested (<see cref="KnownAircraft"/>); the one
 /// whose data arrives is the aircraft flown. One background thread owns the SimConnect connection: it receives,
 /// raises the change events (like ProSim's SDK thread) and runs the calls other threads queue (autopilot
-/// disconnect, hold for centering).
+/// disconnect, hold for centering) and sends the control inputs of axes that send their own position
+/// (<see cref="SendControlInput"/>, MSFS axis events).
 /// <para>Trim (aileron, rudder) is not available yet: MSFS's trim values stay 0 with the PMDG and its data has none.</para>
 /// </summary>
 public sealed class MsfsPmdgManager : IAircraftManager
@@ -49,6 +50,23 @@ public sealed class MsfsPmdgManager : IAircraftManager
     private static readonly uint[] FreezeEventIds = [FreezeLatLonEventId, FreezeAltitudeEventId, FreezeAttitudeEventId];
     /// <summary>Aircraft i's AP disconnect button: <c>FirstAircraftEventId + i * 10</c>; its fallback: + 1.</summary>
     private const uint FirstAircraftEventId = 1000;
+    /// <summary>Control input i's event (<see cref="ControlInputEvents"/>): <c>FirstControlInputEventId + i</c>.</summary>
+    private const uint FirstControlInputEventId = 210;
+
+    /// <summary>
+    /// The MSFS events that set the pilot's control inputs (<see cref="SendControlInput"/>), -16383..16383, and the
+    /// direction that makes MSFS read them back as sent (YOKE Y/X POSITION, RUDDER PEDAL POSITION, STEER INPUT
+    /// CONTROL: positive = back / right). Not yet checked in MSFS: <see cref="MsfsPmdgState"/> logs an input that
+    /// reads back the other way, and an unknown event name is logged as a SimConnect error on "map".
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<ControlInput, (string Event, int Direction)> ControlInputEvents =
+        new Dictionary<ControlInput, (string, int)>
+        {
+            [ControlInput.Elevator] = ("AXIS_ELEVATOR_SET", 1),
+            [ControlInput.Aileron] = ("AXIS_AILERONS_SET", 1),
+            [ControlInput.Rudder] = ("AXIS_RUDDER_SET", 1),
+            [ControlInput.Tiller] = ("STEERING_SET", 1),
+        };
 
     private static readonly MsfsVar[] Vars = Enum.GetValues<MsfsVar>();
 
@@ -58,6 +76,8 @@ public sealed class MsfsPmdgManager : IAircraftManager
     private readonly object _connectionLock = new();
     private readonly ConcurrentQueue<(string What, Action<SimConnect> Call)> _calls = new();
     private readonly AutoResetEvent _callQueued = new(false);
+    /// <summary>Control inputs to send (<see cref="SendControlInput"/>), latest value wins: sent by the loop thread.</summary>
+    private readonly PendingControlInputs _controlInputs = new();
     private readonly Lock _holdLock = new();
 
     private ConnectionState _connectionState = ConnectionState.Disconnected;
@@ -242,6 +262,14 @@ public sealed class MsfsPmdgManager : IAircraftManager
         }
     }
 
+    /// <summary>Queues the control position for its MSFS event (<see cref="ControlInputEvents"/>), sent by the loop thread.</summary>
+    public void SendControlInput(ControlInput input, double simAxisValue)
+    {
+        if (_isDisposed || State != ConnectionState.Connected) return;
+        if (!_controlInputs.Set(input, simAxisValue)) return;
+        try { _callQueued.Set(); } catch (ObjectDisposedException) { }
+    }
+
     public void Dispose()
     {
         if (_isDisposed) return;
@@ -349,7 +377,10 @@ public sealed class MsfsPmdgManager : IAircraftManager
                     catch (COMException ex) { Log($"[MSFS] {call.What} failed: {ex.Message}"); }
                 }
                 if (State == ConnectionState.Connected)
+                {
+                    SendControlInputs(sc);
                     Periodic(sc);
+                }
             }
         }
         catch (COMException ex)
@@ -372,6 +403,7 @@ public sealed class MsfsPmdgManager : IAircraftManager
             if (current)
             {
                 _state.Clear();
+                _controlInputs.Clear();
                 while (_calls.TryDequeue(out _)) { }
                 lock (_holdLock) _holds = 0;
             }
@@ -457,6 +489,24 @@ public sealed class MsfsPmdgManager : IAircraftManager
         Send(sc, "map FREEZE_LATITUDE_LONGITUDE_SET", () => sc.MapClientEventToSimEvent((SimConnectId)FreezeLatLonEventId, "FREEZE_LATITUDE_LONGITUDE_SET"));
         Send(sc, "map FREEZE_ALTITUDE_SET", () => sc.MapClientEventToSimEvent((SimConnectId)FreezeAltitudeEventId, "FREEZE_ALTITUDE_SET"));
         Send(sc, "map FREEZE_ATTITUDE_SET", () => sc.MapClientEventToSimEvent((SimConnectId)FreezeAttitudeEventId, "FREEZE_ATTITUDE_SET"));
+
+        foreach (var (input, (name, _)) in ControlInputEvents)
+            Send(sc, $"map {name}", () => sc.MapClientEventToSimEvent((SimConnectId)ControlInputEventId(input), name));
+        _controlInputs.Clear(); // a new connection: send every input again
+    }
+
+    private static uint ControlInputEventId(ControlInput input) => FirstControlInputEventId + (uint)input;
+
+    /// <summary>Loop thread: sends the control inputs queued since the last pass (<see cref="SendControlInput"/>).</summary>
+    private void SendControlInputs(SimConnect sc)
+    {
+        foreach (var (input, value) in _controlInputs.Take())
+        {
+            var (_, direction) = ControlInputEvents[input];
+            var data = MsfsPmdgState.ToAxisEvent(value) * direction;
+            Transmit(sc, ControlInputEventId(input), unchecked((uint)data)); // a failure is a lost connection (RunLoop)
+            _state.NoteInputSent(input, value);
+        }
     }
 
     private static SimConnectId FieldId(int aircraft, int field) => (SimConnectId)(FirstFieldId + (uint)aircraft * IdsPerAircraft + (uint)field);

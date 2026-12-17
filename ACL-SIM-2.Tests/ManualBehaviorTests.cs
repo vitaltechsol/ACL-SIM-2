@@ -40,6 +40,52 @@ public class ManualBehaviorTests
         Assert.Equal(10, s.AirspeedAdditionalTorquePercent);
         Assert.Equal(30, s.StallAdditionalTorquePercent);
         Assert.False(s.ReversedMotor);
+        Assert.False(s.SendPositionToSimulator); // Manual §7: off unless set up new (below)
+    }
+
+    // ---- Manual §7 Send Position to Simulator ----
+    [Fact]
+    public void SendPosition_OnForANewSystem()
+    {
+        var s = AxisSettings.ForNewSystem(driverId: 3);
+        Assert.True(s.SendPositionToSimulator);
+        Assert.Equal(3, s.DriverId);
+    }
+
+    [Theory]
+    [InlineData("{\"DriverId\":2}", false)] // saved before the setting existed: off
+    [InlineData("{\"SendPositionToSimulator\":true}", true)]
+    [InlineData("{\"SendPositionToSimulator\":false}", false)]
+    public void SendPosition_ExistingSettings_KeepTheirValue_OrOff(string json, bool expected)
+        => Assert.Equal(expected, JsonSerializer.Deserialize<AxisSettings>(json)!.SendPositionToSimulator);
+
+    // Manual §7: no centering before the axis is calibrated; a new system starts uncalibrated, older settings files
+    // (their axes were calibrated) load as calibrated.
+    [Theory]
+    [InlineData("{\"DriverId\":2}", true)]
+    [InlineData("{\"Calibrated\":false}", false)]
+    [InlineData("{\"Calibrated\":true}", true)]
+    public void Calibrated_ExistingSettings_KeepTheirValue_OrCalibrated(string json, bool expected)
+        => Assert.Equal(expected, JsonSerializer.Deserialize<AxisSettings>(json)!.Calibrated);
+
+    [Fact]
+    public void Calibrated_NotForANewSystem()
+        => Assert.False(AxisSettings.ForNewSystem(driverId: 1).Calibrated);
+
+    // Manual §7: the stops are measured by the motor at calibration Done; an older settings file has none (calibrate
+    // again before Center All centers such an axis).
+    [Fact]
+    public void MotorStops_NotMeasured_InAnOlderSettingsFile()
+        => Assert.False(JsonSerializer.Deserialize<AxisSettings>("{\"DriverId\":2}")!.MotorStopsMeasured);
+
+    [Fact]
+    public void SendPosition_Scale_FullLeftIs0_CenterIs512_FullRightIs1024_TwoDecimals()
+    {
+        var s = new AxisSettings { FullLeftPosition = -3000, FullRightPosition = 2000 };
+        Assert.Equal(0.0, SimInputMath.ToSimAxis(-3000, s));
+        Assert.Equal(512.0, SimInputMath.ToSimAxis(0, s));
+        Assert.Equal(1024.0, SimInputMath.ToSimAxis(2000, s));
+        Assert.Equal(512.26, SimInputMath.ToSimAxis(1, s)); // 512.256
     }
 
     [Fact]

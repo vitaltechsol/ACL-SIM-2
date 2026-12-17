@@ -135,7 +135,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         foreach (var axisName in AxisNames)
         {
             var settings = _settingsService.LoadAxisSettings(axisName)
-                ?? new AxisSettings { DriverId = DefaultDriverIds[axisName] };
+                ?? AxisSettings.ForNewSystem(DefaultDriverIds[axisName]); // first run: no settings file yet
 
             _axisSettings[axisName] = settings;
             var axisVm = new AxisViewModel(new Axis(axisName, settings));

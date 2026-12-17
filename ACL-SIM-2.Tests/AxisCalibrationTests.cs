@@ -116,4 +116,62 @@ public class AxisCalibrationTests
         if (stepsDone >= 2) _calibration.SetFullLeft(2000);
         Assert.Equal(expected, _calibration.ProSimMatchesNextStep(proSim));
     }
+
+    [Fact]
+    public void ProSim_IsNotChecked_WhenTheAxisSendsItsOwnPosition()
+    {
+        // The simulator only reads back what the app sends: it says nothing of where the control is.
+        _axis.Settings.SendPositionToSimulator = true;
+        Assert.True(_calibration.ProSimMatchesNextStep(37.0));
+    }
+
+    [Fact]
+    public void Finish_TurningMotorReversedOn_FlipsTheCenterWithTheEncoder()
+    {
+        // The encoder reads the other way from now on: the center set at raw 5000 is at -5000 (an axis that sends its
+        // own position takes it as its center at Done).
+        _calibration.SetCenter(5000);
+        _calibration.SetFullLeft(8000);
+        _calibration.SetFullRight(1000);
+        Assert.True(_calibration.Finish());
+        Assert.Equal(-5000, _axis.EncoderCenterOffset);
+    }
+
+    [Fact]
+    public void Finish_BothEndsSet_MarksTheAxisCalibrated()
+    {
+        _axis.Settings.Calibrated = false;
+        _calibration.SetCenter(5000);
+        _calibration.SetFullLeft(2000);
+        _calibration.SetFullRight(8000);
+        _calibration.Finish();
+        Assert.True(_axis.Settings.Calibrated);
+    }
+
+    [Fact]
+    public void Finish_CenterOnly_DoesNotMarkTheAxisCalibrated()
+    {
+        _axis.Settings.Calibrated = false;
+        _calibration.SetCenter(5000);
+        _calibration.Finish();
+        Assert.False(_axis.Settings.Calibrated);
+    }
+
+
+    [Fact]
+    public void SetCenterOrAnEnd_ForgetsTheStopsMeasuredByTheMotor()
+    {
+        // Their differences are from the old center and ends: measured again at Done.
+        _axis.Settings.MotorStopsMeasured = true;
+        _calibration.SetCenter(5000);
+        Assert.False(_axis.Settings.MotorStopsMeasured);
+
+        _axis.Settings.MotorStopsMeasured = true;
+        _calibration.SetFullLeft(2000);
+        Assert.False(_axis.Settings.MotorStopsMeasured);
+
+        _axis.Settings.MotorStopsMeasured = true;
+        _calibration.SetFullRight(8000);
+        Assert.False(_axis.Settings.MotorStopsMeasured);
+    }
 }

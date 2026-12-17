@@ -61,7 +61,7 @@ The main window shows a live dashboard for all four axes: **Pitch**, **Roll**, *
 | Element | Description |
 |---|---|
 | **Settings** | Opens the global settings window. |
-| **Center All** | Commands all enabled axes to find their physical center point simultaneously. The simulator is paused during centering (MSFS: the aircraft is frozen in place instead, MSFS keeps running, so the control positions keep updating). A banner across each axis card shows that it is centering, with the encoder and the sim axis value still visible. Each axis first raises its torque gradually to Moving Torque over 3 seconds (so the controls do not jump), then moves smoothly toward center, then sweeps slowly through center once in each direction to find exactly where ProSim reads it as centered, and parks there. Keep hands off the controls while this runs (a few seconds). The first run on an axis also makes a small test move to learn its direction; this is remembered for later runs. |
+| **Center All** | Commands all enabled axes to find their physical center point simultaneously. The simulator is paused during centering (MSFS: the aircraft is frozen in place instead, MSFS keeps running, so the control positions keep updating). A banner across each axis card shows that it is centering, with the encoder and the sim axis value still visible. Each axis first raises its torque gradually to Moving Torque over 3 seconds (so the controls do not jump), then moves smoothly toward center, then sweeps slowly through center once in each direction to find exactly where ProSim reads it as centered, and parks there. Keep hands off the controls while this runs (a few seconds). The first run on an axis also makes a small test move to learn its direction; this is remembered for later runs. An axis that sends its own position to the simulator (§7, Send Position to Simulator) is centered on its left hard stop instead. |
 | **Connect / Disconnect** | Connects or disconnects from ProSim. |
 | **Enable checkbox** | Enables or disables an axis. Turning an axis off stops its motor and closes its RS485 connection; disabled axes send no motor commands. Turning it on connects to the drive again (the choice is saved at once). |
 | **Setup button** | Opens the Axis Setup window for that axis. |
@@ -132,7 +132,7 @@ ACL-SIM can read Microsoft Flight Simulator (2024, or 2020) with the PMDG 737 di
 
 | ACL-SIM uses | From MSFS / PMDG 737 |
 |---|---|
-| Your control positions (Center Controls, Sim axis) | MSFS `YOKE Y/X POSITION`, `RUDDER PEDAL POSITION`, `STEER INPUT CONTROL` |
+| Your control positions (Center Controls, Sim axis) | MSFS `YOKE Y/X POSITION`, `RUDDER PEDAL POSITION`, `STEER INPUT CONTROL` (with Send position to simulator, §7: what ACL-SIM sends, through `AXIS_ELEVATOR_SET`, `AXIS_AILERONS_SET`, `AXIS_RUDDER_SET`, `STEERING_SET`) |
 | Autopilot position of column and wheel | MSFS `YOKE Y/X INDICATOR` (the controls as the PMDG draws them) |
 | Autopilot engaged (pitch / roll) | PMDG `AFS_ControlsPitch` / `AFS_ControlsRoll` |
 | Hydraulics (§11) | PMDG pressures A / B, FLT CONTROL switches, standby lights, NOSE WHEEL STEERING (details in HYDRAULICS.md) |
@@ -200,18 +200,46 @@ Follow the sequential steps that appear:
 | **1** | Set Center | Hold the control at the neutral/center position and click. This defines encoder `0`. |
 | **2** | Set Full Left (Pitch: Set Full Forward) | Move the control to full left (or full forward for pitch) and click. Stores the negative distance from center. |
 | **3** | Set Full Right (Pitch: Set Full Back) | Move the control to full right (or full back for pitch) and click. Stores the positive distance from center. |
-| **4** | Done | Return the control to center, release it, then click **Done** to exit calibration. |
+| **4** | Done | The window says in red: *Center the control and click Done. The controls will move.* Return the control to center, then click **Done** to exit calibration, and keep hands clear: the torque comes back and the control may move. |
 
 What **Done** does:
 
 - **Saves the calibration at once** (no need to click Save for it; closing the window keeps it).
 - **Detects a reversed motor:** if Full Left came out to the right of Full Right, both distances are flipped and **Motor Reversed** is turned on.
+- **Marks the axis calibrated** when Full Left and Full Right were both set. Until an axis is calibrated, it is never centered: **Center All** (and auto-center) skips it and says so in the log, and Done shows a warning instead of centering. A new installation starts with every axis uncalibrated; axes calibrated with an earlier version count as calibrated.
 - **Keeps the current center when you skip Set Center:** you can redo only the end points without touching the center.
 - **Centers the axis** (the same routine as **Center All**, for this axis only): the autopilot is disengaged, the simulator is paused during the run (MSFS: the aircraft is frozen in place) and the window shows a small centering banner, with the positions still readable. Keep hands off the control. The centering keeps running if you close the window, and closing the window never starts another one.
 
 > **Why relative distances?** The system stores Full Left and Full Right as encoder counts *relative to center* (not absolute values). This means if you run **Center Controls** again later, the full travel range scales correctly with the new center — you do not need to recalibrate after every centering run.
 
 > **Pitch naming:** For the pitch axis the labels read *Full Forward* (nose down / stick forward) and *Full Back* (nose up / stick back) instead of Left/Right.
+
+### Send Position to Simulator
+
+Normally the simulator reads each control from its own hardware (a potentiometer or USB board) and ACL-SIM only moves and loads it. With **Send position to simulator** on (switch at the top of Position Calibration; on for an axis set up for the first time, while an axis whose settings were saved by an earlier version keeps it off until you turn it on), ACL-SIM sends the control's position to the simulator itself, read from the motor's encoder, which is more precise:
+
+| Simulator | Sent to |
+|---|---|
+| ProSim | `system.analog.A_DOUBLE_FC_ELEVATOR_CAPT` (Pitch), `…_AILERON_CAPT` (Roll), `…_RUDDER_CAPT` (Rudder), `…_TILLER_CAPT` (Tiller): 0 … 1024 with 512 at center, two decimals |
+| MSFS + PMDG | MSFS events `AXIS_ELEVATOR_SET`, `AXIS_AILERONS_SET`, `AXIS_RUDDER_SET`, `STEERING_SET` (−16383 … +16383) |
+
+- **Scale:** Full Left (Pitch: Full Forward) is 0, center 512, Full Right (Full Back) 1024, each side scaled on its own distance from center; beyond them the value stays at 0 / 1024. On Roll and Rudder the trim moves the control off center, and the simulator sees that, as it would from a potentiometer.
+- **Remove the control's own input from the simulator** (ProSim: the A_FC_* analog input of that control; MSFS: unbind that axis in its controls), or both inputs move the same control. With MSFS, ACL-SIM logs it if MSFS reads a control back the other way from what is sent.
+- **When it is sent:** only once the axis has been centered (the center is unknown before), and not while it is centering or being calibrated. After a restart, nothing is sent until Center Controls has run.
+
+**Calibrating with Send position to simulator on** takes three steps: by hand, by the motor, by hand again.
+
+| Step | What you do | What happens |
+|---|---|---|
+| **1. By hand** | Set Center, Full Left, Full Right (Pitch: Forward / Back), then **Done**. The window says in red that the controls will move: center the control and release it first. | The center and the ends are recorded at torque 0. |
+| **2. The motor** | Hands off. | At Moving Torque and 8 RPM, the motor drives the control into its left (forward) stop, then its right (back) stop, and parks it at the center you set. The axis and its linkage have slack: the motor pushes the stops further than your hand did. How far each stop lies from Full Left / Full Right is saved (the log shows it, e.g. *differences -202 / +203*); Center All uses it. |
+| **3. By hand, at flight torque** | Move the control to both ends as you would in flight, then click **Accept Range**. | The normal torque is back, and the position is sent to the simulator. The window shows how far you get each way against Full Left / Full Right, and what the simulator gets there. In flight the motor pushes back at Max Torque near the ends, so you usually get a little less far than at step 1 (about 5 simulator units short at the ends, 2026-12-16): Accept Range moves an end you did not reach in to where you got, so the simulator reads full deflection there. An end you reached or passed is kept, and so is a side you did not move to (less than half its travel). The stops the motor found stay where they are, so Center All still finds the same center. |
+
+If a stop is found more than 25 % away from the end you set (a hand held the control, or an end was not set at its stop), nothing is saved at step 2, the control is moved to center directly, step 3 is skipped, and Center All will not center the axis until it is calibrated again. Closing the window during step 3 keeps steps 1 and 2 (already saved) and drops the range not accepted. The Sim display is not checked during steps 1 and 2 (it only shows what ACL-SIM sends). Without Set Center, Done centers the axis on its left stop, as Center All. Setting the center or an end again needs a new Done with Set Center before Center All centers the axis.
+
+After each centering the log shows the range sent as it grows: *Sent to the simulator since centering: 0.00 .. 1024.00 (control -10380 / +9900 units from center); Full Left / Right -10380 / +9900*, so an end still short shows which side, and by how much.
+
+**Center without the simulator: the left hard stop.** The simulator now only reads back what ACL-SIM sends, so Center Controls cannot center against it. Instead, the motor drives the control into its left (Pitch: forward) mechanical stop (no limit switches) the same way as at calibration (Moving Torque, 8 RPM), found when the control stops following the motor, and backs off at once so it does not keep pushing. The center is that stop plus its distance from center as the motor found it at calibration (Full Left plus the difference saved), so the slack cancels out, and the control is parked there. The simulator's full travel stays Full Left / Full Right as set by hand. Keep hands off the control while this runs: a hand that stops the control early is taken for the stop, and the center comes out wrong. If the control started further from the stop than the travel, or no stop is found within 1.25 times the travel, the axis is not centered and the log says why. Without a calibration whose stops were measured by the motor, Center Controls does not center the axis.
 
 ---
 

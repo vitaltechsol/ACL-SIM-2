@@ -85,7 +85,8 @@ public partial class MainViewModel
             axes.Add(new AxisReadiness(axisName,
                 HasManager: manager != null,
                 ServoReady: manager?.IsServoReady == true,
-                SimValueReceived: _simAxisValueReceived.Contains(axisName)));
+                // An axis that sends its own position is centered on its left hard stop: it needs no simulator reading.
+                SimValueReceived: _simAxisValueReceived.Contains(axisName) || _axisSettings[axisName].SendPositionToSimulator));
         }
         return AutoCenterGate.WaitingFor(SimConnectionState == ConnectionState.Connected, axes);
     }
@@ -108,7 +109,8 @@ public partial class MainViewModel
         {
             LogError($"[Center] Starting {axisName}...");
 
-            return await axisManager.CenterToSimPositionAsync(
+            // Against the simulator's reading of the control, or on the left hard stop for an axis that sends its own position.
+            return await axisManager.CenterAsync(
                 getSimValue: () => GetSimAxisValue(axisName),
                 log: message => LogError($"[Center] {message}"),
                 cancellationToken: cancellationToken
@@ -167,6 +169,11 @@ public partial class MainViewModel
                 if (!_axes.TryGetValue(axisName, out var axisVm) || !axisVm.Enabled) continue;
                 if (!_axisManagers.TryGetValue(axisName, out var axisManager) || axisManager == null) continue;
                 if (_centeringCtsByAxis.ContainsKey(axisName)) continue;
+                if (!_axisSettings[axisName].Calibrated)
+                {
+                    LogError($"[{axisName}] Not centered: the axis is not calibrated (Axis Setup, Calibrate)");
+                    continue;
+                }
                 ready.Add((axisName, axisVm, axisManager));
             }
 

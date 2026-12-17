@@ -55,6 +55,7 @@ public partial class AxisManager : IDisposable
         _simulator = simulator;
         _logger = logger;
         _settingsService = settingsService;
+        _controlInput = ControlInputFor(name);
         _trimBaseCenterOffset = _axis.EncoderCenterOffset;
         _torqueLock = modbusLock ?? new object();
 
@@ -142,6 +143,9 @@ public partial class AxisManager : IDisposable
             }
 
             RefreshHydraulics(); // ProSim may already be connected
+
+            if (axis.Settings.SendPositionToSimulator)
+                _logger?.Log($"[{_name}] Sends its position to {_simulator.SimulatorName} once centered (Center Controls, on the left hard stop)");
         }
     }
 
@@ -155,6 +159,7 @@ public partial class AxisManager : IDisposable
         _axis.NoteEncoderReading(value, Axis.StopwatchMs); // control speed, for turn damping
         ApplyTorque(value);
         if (_trimTrace != null) RecordTrimTrace(_trimTrace, value);
+        SendPositionToSimulator(value);
     }
 
     /// <summary>

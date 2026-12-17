@@ -192,6 +192,20 @@ public partial class AxisSetupViewModel
         set => SetProperty(Settings.ReversedMotor, value, v => Settings.ReversedMotor = v);
     }
 
+    /// <summary>
+    /// Send position to simulator: the encoder's reading of the control goes to the simulator, which no longer reads
+    /// the control's own hardware; Center Controls then finds the center on the left hard stop (Full Left).
+    /// </summary>
+    public bool SendPositionToSimulator
+    {
+        get => Settings.SendPositionToSimulator;
+        set
+        {
+            if (!SetProperty(Settings.SendPositionToSimulator, value, v => Settings.SendPositionToSimulator = v)) return;
+            NotifyCalibrationSteps(); // the Sim tile is not checked against the steps then
+        }
+    }
+
     /// <summary>Recalculates the torque for the current position and the changed settings, so it is felt at once.</summary>
     private void PreviewTorque()
     {

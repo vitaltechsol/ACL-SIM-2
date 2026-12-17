@@ -27,7 +27,12 @@ public class ProSimManager : IAircraftManager
     public const string ELEVATOR_CPTN = "system.analog.A_FC_ELEVATOR_CAPT";
     public const string RUDDER_CAPT = "system.analog.A_FC_RUDDER_CAPT";
     public const string TILLER_CAPT = "system.analog.A_FC_TILLER_CAPT";
-    // Is auto-pilot on for Pitch: 
+    // The pilot's controls sent by the app (AxisSettings.SendPositionToSimulator): 0..1024, 512 = center, two decimals.
+    public const string AILERON_CPTN_INPUT = "system.analog.A_DOUBLE_FC_AILERON_CAPT";
+    public const string ELEVATOR_CPTN_INPUT = "system.analog.A_DOUBLE_FC_ELEVATOR_CAPT";
+    public const string RUDDER_CAPT_INPUT = "system.analog.A_DOUBLE_FC_RUDDER_CAPT";
+    public const string TILLER_CAPT_INPUT = "system.analog.A_DOUBLE_FC_TILLER_CAPT";
+    // Is auto-pilot on for Pitch:
     public const string PITCH_CMD = "system.gates.B_PITCH_CMD";
     // Is auto-pilot on for Roll: 
     public const string ROLL_CMD = "system.gates.B_ROLL_CMD";
@@ -96,6 +101,15 @@ public class ProSimManager : IAircraftManager
     private readonly Lock _holdLock = new();
     private int _holds;
     private bool _pausedForCentering;
+
+    // Control inputs sent by the app (SendControlInput): written by their own thread, since a DataRef write goes
+    // through the SDK connection and must never hold up the encoder thread that sets them.
+    private readonly PendingControlInputs _controlInputs = new();
+    private readonly AutoResetEvent _controlInputQueued = new(false);
+    private readonly Lock _controlInputLock = new();
+    private Thread? _controlInputThread;
+    /// <summary>Raised at each disconnect: the writer thread drops its DataRefs (they belong to the old connection).</summary>
+    private int _connectionGeneration;
 
     public ProSimManager(IAppLogger? logger = null)
     {
@@ -339,6 +353,79 @@ public class ProSimManager : IAircraftManager
         }
     }
 
+    /// <summary>Queues the control position for A_DOUBLE_FC_*_CAPT (written by its own thread, latest value wins).</summary>
+    public void SendControlInput(ControlInput input, double simAxisValue)
+    {
+        if (_isDisposed || State != ConnectionState.Connected) return;
+        if (!_controlInputs.Set(input, simAxisValue)) return;
+        try
+        {
+            EnsureControlInputThread();
+            _controlInputQueued.Set();
+        }
+        catch (ObjectDisposedException) { } // disposed meanwhile
+    }
+
+    private static string ControlInputDataRef(ControlInput input) => input switch
+    {
+        ControlInput.Elevator => ELEVATOR_CPTN_INPUT,
+        ControlInput.Aileron => AILERON_CPTN_INPUT,
+        ControlInput.Rudder => RUDDER_CAPT_INPUT,
+        _ => TILLER_CAPT_INPUT,
+    };
+
+    private void EnsureControlInputThread()
+    {
+        lock (_controlInputLock)
+        {
+            if (_controlInputThread != null) return;
+            _controlInputThread = new Thread(WriteControlInputs) { IsBackground = true, Name = "ProSim control inputs" };
+            _controlInputThread.Start();
+        }
+    }
+
+    /// <summary>
+    /// Writer thread: writes the queued control inputs until disposed. A failed write is logged once until a write
+    /// succeeds again (it would otherwise be logged at the encoder rate).
+    /// </summary>
+    private void WriteControlInputs()
+    {
+        var dataRefs = new Dictionary<ControlInput, DataRef>();
+        var generation = Volatile.Read(ref _connectionGeneration);
+        var failing = false;
+        while (!_isDisposed)
+        {
+            try { _controlInputQueued.WaitOne(500); }
+            catch (ObjectDisposedException) { return; }
+
+            var current = Volatile.Read(ref _connectionGeneration);
+            if (current != generation)
+            {
+                dataRefs.Clear();
+                generation = current;
+            }
+            if (_isDisposed || State != ConnectionState.Connected) continue;
+
+            foreach (var (input, value) in _controlInputs.Take())
+            {
+                var name = ControlInputDataRef(input);
+                try
+                {
+                    if (!dataRefs.TryGetValue(input, out var dataRef))
+                        dataRefs[input] = dataRef = new DataRef(name, connection);
+                    dataRef.value = value;
+                    failing = false;
+                }
+                catch (Exception ex)
+                {
+                    dataRefs.Remove(input);
+                    if (!failing) _logger?.Log($"[ProSim] Could not send the control position to {name}: {ex.Message}");
+                    failing = true;
+                }
+            }
+        }
+    }
+
     private void WriteDataRefValue(string dataRefName, object value)
     {
         if (_isDisposed)
@@ -448,6 +535,9 @@ public class ProSimManager : IAircraftManager
             lock (_hydraulicsLock) _hydraulics = default;
             _mcpApDisengageWriteRef = null;
             _pauseWriteRef = null;
+            // Control inputs: the writer drops its DataRefs, and each input is sent again at the next connection.
+            Interlocked.Increment(ref _connectionGeneration);
+            _controlInputs.Clear();
             // A new connection starts unheld: ProSim may have been restarted, unpaused.
             lock (_holdLock)
             {
@@ -561,5 +651,10 @@ public class ProSimManager : IAircraftManager
             }
         }
         catch { }
+
+        // The writer thread sees _isDisposed and ends.
+        try { _controlInputQueued.Set(); } catch { }
+        try { _controlInputThread?.Join(1000); } catch { }
+        try { _controlInputQueued.Dispose(); } catch { }
     }
 }

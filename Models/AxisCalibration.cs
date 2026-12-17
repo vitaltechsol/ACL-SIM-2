@@ -42,6 +42,7 @@ public sealed class AxisCalibration
         _displayOffset = -rawEncoder;
         _axis.Settings.CenterPosition = 0;
         _axis.EncoderCenterOffset = rawEncoder; // positions, torque and moves are relative to it from now on
+        _axis.Settings.MotorStopsMeasured = false; // measured from the old center: measured again at Done
         IsCenterSet = true;
         IsFullLeftSet = false;
         IsFullRightSet = false;
@@ -53,6 +54,7 @@ public sealed class AxisCalibration
     {
         var relative = DisplayPosition(rawEncoder);
         _axis.Settings.FullLeftPosition = relative;
+        _axis.Settings.MotorStopsMeasured = false;
         IsFullLeftSet = true;
         IsFullRightSet = false;
         return relative;
@@ -64,6 +66,7 @@ public sealed class AxisCalibration
     {
         var relative = DisplayPosition(rawEncoder);
         _axis.Settings.FullRightPosition = relative;
+        _axis.Settings.MotorStopsMeasured = false;
         IsFullRightSet = true;
         return relative;
     }
@@ -71,13 +74,15 @@ public sealed class AxisCalibration
     /// <summary>
     /// Done. When both ends were set this session and full left came out right of full right, the encoder counts
     /// the other way: both distances change sign and <see cref="AxisSettings.ReversedMotor"/> is set. The axis
-    /// center stays the one set this session (unchanged when Set Center was not used).
+    /// center stays the one set this session (unchanged when Set Center was not used); when Motor Reversed was just
+    /// turned on, it changes sign with the encoder.
     /// </summary>
     /// <returns>True when the motor was found reversed.</returns>
     public bool Finish()
     {
         var settings = _axis.Settings;
         var reversed = IsFullRightSet && settings.FullLeftPosition > settings.FullRightPosition;
+        var encoderFlipped = reversed && !settings.ReversedMotor;
         if (reversed)
         {
             settings.FullLeftPosition *= -1;
@@ -85,14 +90,25 @@ public sealed class AxisCalibration
             settings.ReversedMotor = true;
         }
 
+        if (IsFullLeftSet && IsFullRightSet) settings.Calibrated = true; // both ends known: centering may run
         if (IsCenterSet) _axis.EncoderCenterOffset = -_displayOffset;
+        if (encoderFlipped)
+        {
+            _axis.EncoderCenterOffset = -_axis.EncoderCenterOffset; // the encoder counts the other way now
+            settings.MotorStopsMeasured = false;
+        }
         _displayOffset = 0;
         return reversed;
     }
 
-    /// <summary>Whether ProSim (-100..+100 %) shows the control where the next step expects it.</summary>
+    /// <summary>
+    /// Whether ProSim (-100..+100 %) shows the control where the next step expects it. Always true for an axis that
+    /// sends its own position (<see cref="AxisSettings.SendPositionToSimulator"/>): the simulator only reads back what
+    /// the app sends, which says nothing of the control.
+    /// </summary>
     public bool ProSimMatchesNextStep(double proSimPercent)
     {
+        if (_axis.Settings.SendPositionToSimulator) return true;
         if (!IsCenterSet) return Math.Abs(proSimPercent) <= CenterTolerancePercent;
         if (!IsFullLeftSet) return Math.Abs(proSimPercent + 100.0) <= EndTolerancePercent;
         return Math.Abs(proSimPercent - 100.0) <= EndTolerancePercent;

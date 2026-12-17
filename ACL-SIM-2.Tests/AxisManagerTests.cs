@@ -37,6 +37,73 @@ public class AxisManagerTests : IDisposable
     }
 
     // ------------------------------------------------------------------
+    // Send position to simulator: Center Controls on the left hard stop
+    // ------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(true)]  // on its left hard stop
+    [InlineData(false)] // against the simulator
+    public async Task CenterAsync_NotCalibrated_IsRefused_AndLeavesCentering(bool sendsPosition)
+    {
+        _axis.Settings.SendPositionToSimulator = sendsPosition;
+        _axis.Settings.Calibrated = false; // a new system before its first calibration
+        _manager.PrepareCentering();
+        var log = new List<string>();
+
+        Assert.False(await _manager.CenterAsync(() => 512.0, log.Add));
+
+        Assert.Contains(log, m => m.Contains("axis is not calibrated"));
+        Assert.False(_manager.IsCentered);
+        Assert.False(_manager.IsCenteringActive);
+    }
+
+    [Fact]
+    public async Task CenterAsync_SendingItsOwnPosition_WithoutCalibratedTravel_DoesNotCenter()
+    {
+        _axis.Settings.SendPositionToSimulator = true;
+        _axis.Settings.FullLeftPosition = 0; // never calibrated: no left stop distance to take the center from
+        var log = new List<string>();
+
+        Assert.False(await _manager.CenterAsync(() => 512.0, log.Add));
+
+        Assert.Contains(log, m => m.Contains("axis is not calibrated"));
+        Assert.False(_manager.IsCentered);
+    }
+
+    [Fact]
+    public async Task MeasureMotorStops_Failed_KeepsTheCenterSet_ButNotTheStops()
+    {
+        // Calibration Done with Set Center, on an axis that sends its own position; no drive here, so no stop is found,
+        // but the center is known from Set Center.
+        _axis.Settings.SendPositionToSimulator = true;
+        _axis.EncoderCenterOffset = 1234;
+        _manager.CenteringTorqueRampMs = 0;
+        var log = new List<string>();
+
+        Assert.False(await _manager.MeasureMotorStopsAsync(log.Add));
+
+        Assert.True(_manager.IsCentered);
+        Assert.Equal(1234, _axis.EncoderCenterOffset);
+        Assert.False(_axis.Settings.MotorStopsMeasured);
+        Assert.False(_manager.IsCenteringActive);
+        Assert.Contains(log, m => m.Contains("Stops NOT measured"));
+    }
+
+    [Fact]
+    public async Task CenterAsync_SendingItsOwnPosition_StopsNotMeasuredByTheMotor_DoesNotCenter()
+    {
+        // Calibrated by hand, but the motor has not found the stops since: their slack is unknown.
+        _axis.Settings.SendPositionToSimulator = true;
+        _axis.Settings.MotorStopsMeasured = false;
+        var log = new List<string>();
+
+        Assert.False(await _manager.CenterAsync(() => 512.0, log.Add));
+
+        Assert.Contains(log, m => m.Contains("not been measured by the motor"));
+        Assert.False(_manager.IsCentered);
+    }
+
+    // ------------------------------------------------------------------
     // Constructor argument validation
     // ------------------------------------------------------------------
 

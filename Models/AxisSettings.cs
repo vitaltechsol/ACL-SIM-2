@@ -12,6 +12,14 @@ public class AxisSettings
     // Range sliders are presented 0..100 in UI. Actual motor uses different ranges (example torque 0..300).
     public double FullLeftPosition { get; set; } = -2000; // relative distance from center (negative)
     public double FullRightPosition { get; set; } = 2000;  // relative distance from center (positive)
+
+    /// <summary>
+    /// Full Left / Full Right have been set by calibration (both ends at one calibration Done). Without it no centering
+    /// runs (the axis's travel, and so the centering speed and the hard stop distance, would be guesses). True here,
+    /// which is what a settings file saved before this setting existed loads as (those axes were calibrated);
+    /// a new installation starts without it (<see cref="ForNewSystem"/>).
+    /// </summary>
+    public bool Calibrated { get; set; } = true;
     public double MinTorquePercent { get; set; } = 5; // 0..100
     public double MaxTorquePercent { get; set; } = 30; // 0..100
     public bool ReversedMotor { get; set; } = false;
@@ -180,6 +188,41 @@ public class AxisSettings
     /// </summary>
     public SimulatorKind CenteringGainSimulator { get; set; } = SimulatorKind.ProSim;
 
+    /// <summary>
+    /// The app sends this control's position, read by the motor encoder, to the simulator (ProSim
+    /// A_DOUBLE_FC_*_CAPT, MSFS axis events) instead of the simulator reading the control's own hardware. The
+    /// simulator then reads nothing to center against: Center Controls finds the left hard stop instead, and takes
+    /// the center from <see cref="FullLeftPosition"/> (set against that stop). See <see cref="SimInputMath"/>.
+    /// False here, which is what a settings file saved before this setting existed loads as; a new installation
+    /// turns it on (<see cref="ForNewSystem"/>).
+    /// </summary>
+    public bool SendPositionToSimulator { get; set; } = false;
+
+    /// <summary>
+    /// Send position to simulator: where the motor finds each stop (at Moving Torque, at calibration Done) less Full
+    /// Left / Full Right set by hand, in encoder units (left usually negative, right positive: beyond the hand). The
+    /// axis has slack, and the motor pushes the stops further than the hand: Center Controls finds the left stop with
+    /// the motor and takes the center from <see cref="MotorFullLeftPosition"/>, while the simulator's scale stays the
+    /// range set by hand. Valid only when <see cref="MotorStopsMeasured"/>.
+    /// </summary>
+    public double MotorStopLeftOffset { get; set; } = 0.0;
+    public double MotorStopRightOffset { get; set; } = 0.0;
+    /// <summary>The stops were measured by the motor since Full Left / Right and the center were last set by hand.</summary>
+    public bool MotorStopsMeasured { get; set; } = false;
+
+    /// <summary>The left stop as the motor finds it, from center: Full Left plus <see cref="MotorStopLeftOffset"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double MotorFullLeftPosition => FullLeftPosition + MotorStopLeftOffset;
+    /// <summary>The right stop as the motor finds it, from center: Full Right plus <see cref="MotorStopRightOffset"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double MotorFullRightPosition => FullRightPosition + MotorStopRightOffset;
+
+    /// <summary>
+    /// The settings of an axis set up for the first time (no settings file yet): the defaults, with
+    /// <see cref="SendPositionToSimulator"/> on and not <see cref="Calibrated"/> (no centering until calibrated).
+    /// </summary>
+    public static AxisSettings ForNewSystem(int driverId) => new() { DriverId = driverId, SendPositionToSimulator = true, Calibrated = false };
+
     public double ConvertTorqueDisplayToActual(double display)
     {
         const double TorqueDisplayMax = 100.0;
@@ -226,6 +269,11 @@ public class AxisSettings
         CenteringGain = other.CenteringGain;
         CenteringGainReversedMotor = other.CenteringGainReversedMotor;
         CenteringGainSimulator = other.CenteringGainSimulator;
+        SendPositionToSimulator = other.SendPositionToSimulator;
+        MotorStopLeftOffset = other.MotorStopLeftOffset;
+        MotorStopRightOffset = other.MotorStopRightOffset;
+        MotorStopsMeasured = other.MotorStopsMeasured;
+        Calibrated = other.Calibrated;
 
         return this;
     }
