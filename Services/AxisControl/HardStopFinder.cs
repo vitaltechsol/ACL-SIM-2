@@ -93,25 +93,14 @@ public sealed class HardStopFinder
     /// <param name="findRight">Also find the right stop, after the left one.</param>
     /// <param name="evaluate">From where the control started and the stops found (right NaN when not searched):
     /// whether to go on, the center to park at, and what to log.</param>
-    private async Task<HardStopResult> RunAsync(double maxTravel, bool findRight,
+    private Task<HardStopResult> RunAsync(double maxTravel, bool findRight,
         Func<double, double, double, (bool Ok, double Center, string Detail)> evaluate, CancellationToken ct)
     {
         double left = double.NaN, right = double.NaN;
         HardStopResult Failed(string detail) => new(false, left, right, double.NaN, detail);
 
-        if (!_servo.IsAvailable) return Failed("servo unavailable");
-
-        IDisposable? ramp = null;
-        try
+        return WithDriveRampAsync(Failed, ct, async () =>
         {
-            _servo.Stop();
-            if (_o.DriveRampMs > 0)
-            {
-                ramp = _servo.UseAccelRamp(_o.DriveRampMs);
-                _rampMs = _o.DriveRampMs;
-            }
-            await WaitForStillAsync(1000, ct).ConfigureAwait(false);
-
             var rpm = Math.Max(1, _o.Rpm);
             var start = _servo.ReadPosition().Feedback;
             Log($"Finding the {(findRight ? "left, then the right stop" : "left stop")} at {rpm} RPM");
@@ -132,34 +121,40 @@ public sealed class HardStopFinder
             var toCenter = center - _servo.ReadPosition().Command;
             await MoveAndWaitAsync(toCenter, rpm, ct).ConfigureAwait(false);
             return new HardStopResult(true, left, right, center, detail);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            try { _servo.Stop(); } catch { }
-            return Failed("cancelled");
-        }
-        catch (Exception ex)
-        {
-            try { _servo.Stop(); } catch { }
-            return Failed(ex.Message);
-        }
-        finally
-        {
-            // After any Stop above, so the drive setting never changes under a running move.
-            try { ramp?.Dispose(); } catch { }
-            _rampMs = 0;
-        }
+        });
     }
 
     /// <summary>
     /// Moves the control to <paramref name="center"/> (calibration Done when the stops could not be measured), at the
     /// torque the drive has (Moving Torque). No stop is searched.
     /// </summary>
-    public async Task<HardStopResult> ParkAtAsync(double center, CancellationToken ct = default)
+    public Task<HardStopResult> ParkAtAsync(double center, CancellationToken ct = default)
     {
-        HardStopResult Failed(string detail) => new(false, double.NaN, double.NaN, double.NaN, detail);
-        if (double.IsNaN(center)) return Failed("no center");
-        if (!_servo.IsAvailable) return Failed("servo unavailable");
+        static HardStopResult Failed(string detail) => new(false, double.NaN, double.NaN, double.NaN, detail);
+        if (double.IsNaN(center)) return Task.FromResult(Failed("no center"));
+
+        return WithDriveRampAsync(Failed, ct, async () =>
+        {
+            var at = _servo.ReadPosition();
+            // The drive pulls the control to its command: the move is sized from it, never from a saturated reading.
+            if (at.DeviationSaturated)
+                return Failed($"the drive command is unknown (deviation {at.Deviation:F0} at its reporting limit)");
+            var toCenter = center - at.Command;
+            Log($"Moving to center {center:F0}: {toCenter:F0} units from the drive command");
+            await MoveAndWaitAsync(toCenter, Math.Max(1, _o.Rpm), ct).ConfigureAwait(false);
+            return new HardStopResult(true, double.NaN, double.NaN, center, $"parked at {_servo.ReadPosition().Feedback:F0}");
+        });
+    }
+
+    /// <summary>
+    /// Every motor run: stops the drive, turns its acceleration ramp on (<see cref="HardStopOptions.DriveRampMs"/>),
+    /// waits for the control to rest, runs <paramref name="run"/>, and puts the ramp back. On cancellation or an error
+    /// the drive is stopped and <paramref name="failed"/> gives the result.
+    /// </summary>
+    private async Task<HardStopResult> WithDriveRampAsync(Func<string, HardStopResult> failed, CancellationToken ct,
+        Func<Task<HardStopResult>> run)
+    {
+        if (!_servo.IsAvailable) return failed("servo unavailable");
 
         IDisposable? ramp = null;
         try
@@ -171,28 +166,21 @@ public sealed class HardStopFinder
                 _rampMs = _o.DriveRampMs;
             }
             await WaitForStillAsync(1000, ct).ConfigureAwait(false);
-
-            var at = _servo.ReadPosition();
-            // The drive pulls the control to its command: the move is sized from it, never from a saturated reading.
-            if (at.DeviationSaturated)
-                return Failed($"the drive command is unknown (deviation {at.Deviation:F0} at its reporting limit)");
-            var toCenter = center - at.Command;
-            Log($"Moving to center {center:F0}: {toCenter:F0} units from the drive command");
-            await MoveAndWaitAsync(toCenter, Math.Max(1, _o.Rpm), ct).ConfigureAwait(false);
-            return new HardStopResult(true, double.NaN, double.NaN, center, $"parked at {_servo.ReadPosition().Feedback:F0}");
+            return await run().ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             try { _servo.Stop(); } catch { }
-            return Failed("cancelled");
+            return failed("cancelled");
         }
         catch (Exception ex)
         {
             try { _servo.Stop(); } catch { }
-            return Failed(ex.Message);
+            return failed(ex.Message);
         }
         finally
         {
+            // After any Stop above, so the drive setting never changes under a running move.
             try { ramp?.Dispose(); } catch { }
             _rampMs = 0;
         }

@@ -35,31 +35,37 @@ public sealed class RangeCheck
 
     /// <summary>
     /// Moves Full Left / Full Right in to the range reached where the hand fell short of them (only sides that count),
-    /// keeping the stops as the motor found them (the offsets change by as much). Returns what changed.
+    /// keeping the stops as the motor found them (the offsets change by as much). Returns what happened to each end:
+    /// moved in, reached (kept), or not checked (kept: the control did not go far enough that way).
     /// </summary>
     public string Apply(AxisSettings s)
     {
         ArgumentNullException.ThrowIfNull(s);
         var motorLeft = s.MotorFullLeftPosition;
         var motorRight = s.MotorFullRightPosition;
-        var changes = new List<string>();
 
-        if (LeftCounts(s) && ReachedLeft > s.FullLeftPosition)
+        string left, right;
+        if (!LeftCounts(s)) left = "Full Left not checked, kept";
+        else if (ReachedLeft > s.FullLeftPosition)
         {
-            changes.Add($"Full Left {s.FullLeftPosition:F0} → {ReachedLeft:F0}");
+            left = $"Full Left {s.FullLeftPosition:F0} → {ReachedLeft:F0}";
             s.FullLeftPosition = ReachedLeft;
         }
-        if (RightCounts(s) && ReachedRight < s.FullRightPosition)
+        else left = "Full Left reached";
+
+        if (!RightCounts(s)) right = "Full Right not checked, kept";
+        else if (ReachedRight < s.FullRightPosition)
         {
-            changes.Add($"Full Right +{s.FullRightPosition:F0} → +{ReachedRight:F0}");
+            right = $"Full Right +{s.FullRightPosition:F0} → +{ReachedRight:F0}";
             s.FullRightPosition = ReachedRight;
         }
+        else right = "Full Right reached";
 
         if (s.MotorStopsMeasured)
         {
             s.MotorStopLeftOffset = motorLeft - s.FullLeftPosition;
             s.MotorStopRightOffset = motorRight - s.FullRightPosition;
         }
-        return changes.Count == 0 ? "both ends reached, nothing changed" : string.Join(", ", changes);
+        return $"{left}, {right}";
     }
 }

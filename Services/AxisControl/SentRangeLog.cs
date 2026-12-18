@@ -24,7 +24,8 @@ internal sealed class SentRangeLog
     }
 
     /// <summary>One position sent: <paramref name="fromCenter"/> encoder units from center, <paramref name="sent"/> the value.</summary>
-    public void Note(double fromCenter, double sent, long nowMs, Action<string> log)
+    /// <returns>The line to log now, or null (nothing allocated per reading: called at the encoder rate).</returns>
+    public string? Note(double fromCenter, double sent, long nowMs)
     {
         string? message = null;
         lock (_sync)
@@ -51,6 +52,6 @@ internal sealed class SentRangeLog
                           $"(control {_minFromCenter:F0} / {_maxFromCenter:+0;-0;0} units from center)";
             }
         }
-        if (message != null) log(message);
+        return message;
     }
 }

@@ -220,4 +220,35 @@ public class AxisSettingsTests
         var s = new AxisSettings();
         Assert.Equal(0.0, s.CenterPosition);
     }
+
+    // ------------------------------------------------------------------
+    // Centering allowed (one rule for Center Controls, Center All, calibration Done)
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void CenteringBlockedReason_CalibratedAxis_None()
+        => Assert.Null(new AxisSettings().CenteringBlockedReason());
+
+    [Fact]
+    public void CenteringBlockedReason_NotCalibrated_OrEndOnTheWrongSide()
+    {
+        Assert.Contains("not calibrated", AxisSettings.ForNewSystem(1).CenteringBlockedReason());
+        Assert.Contains("not calibrated", new AxisSettings { FullLeftPosition = 0 }.CenteringBlockedReason());
+        Assert.Contains("not calibrated", new AxisSettings { FullRightPosition = -5 }.CenteringBlockedReason());
+    }
+
+    [Fact]
+    public void CenteringBlockedReason_SendsItsOwnPosition_NeedsTheStopsMeasured()
+    {
+        var s = new AxisSettings { SendPositionToSimulator = true };
+        Assert.Contains("not been measured by the motor", s.CenteringBlockedReason());
+
+        s.MotorStopsMeasured = true;
+        Assert.Null(s.CenteringBlockedReason());
+    }
+
+    [Fact]
+    public void HasCalibratedTravel_IsNotSaved()
+        => Assert.DoesNotContain(nameof(AxisSettings.HasCalibratedTravel),
+            System.Text.Json.JsonSerializer.Serialize(new AxisSettings()));
 }

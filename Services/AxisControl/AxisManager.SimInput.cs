@@ -38,8 +38,8 @@ public partial class AxisManager
         var fromCenter = encoder - _trimBaseCenterOffset;
         var value = SimInputMath.ToSimAxis(fromCenter, _axis.Settings);
         _simulator.SendControlInput(input, value);
-        _sentRange.Note(fromCenter, value, Environment.TickCount64, m => _logger?.Log(
-            $"[{_name}] {m}; Full Left / Right {_axis.Settings.FullLeftPosition:F0} / +{_axis.Settings.FullRightPosition:F0}"));
+        if (_sentRange.Note(fromCenter, value, Environment.TickCount64) is { } grown)
+            _logger?.Log($"[{_name}] {grown}; Full Left / Right {_axis.Settings.FullLeftPosition:F0} / +{_axis.Settings.FullRightPosition:F0}");
     }
 
     /// <summary>The range sent since the last centering (logged as it grows: which side falls short, and by how much).</summary>

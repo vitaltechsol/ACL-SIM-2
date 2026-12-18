@@ -217,6 +217,24 @@ public class AxisSettings
     [System.Text.Json.Serialization.JsonIgnore]
     public double MotorFullRightPosition => FullRightPosition + MotorStopRightOffset;
 
+    /// <summary>Full Left / Full Right set by calibration (<see cref="Calibrated"/>) and on their sides of center.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasCalibratedTravel => Calibrated && FullLeftPosition < 0 && FullRightPosition > 0;
+
+    /// <summary>
+    /// Why Center Controls may not center this axis (its travel, or for an axis that sends its own position its stops
+    /// as the motor finds them, would be a guess), or null when it may. One rule for every place that centers.
+    /// </summary>
+    public string? CenteringBlockedReason()
+    {
+        if (!HasCalibratedTravel)
+            return "the axis is not calibrated. Calibrate it first (Axis Setup, Calibrate: Set Center, Full Left, Full Right, Done).";
+        if (SendPositionToSimulator && !MotorStopsMeasured)
+            return "the stops have not been measured by the motor since the last calibration. Calibrate it again " +
+                   "(Axis Setup, Calibrate: Set Center, Full Left, Full Right, Done: the motor then finds the stops).";
+        return null;
+    }
+
     /// <summary>
     /// The settings of an axis set up for the first time (no settings file yet): the defaults, with
     /// <see cref="SendPositionToSimulator"/> on and not <see cref="Calibrated"/> (no centering until calibrated).

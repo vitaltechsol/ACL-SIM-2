@@ -169,9 +169,10 @@ public partial class MainViewModel
                 if (!_axes.TryGetValue(axisName, out var axisVm) || !axisVm.Enabled) continue;
                 if (!_axisManagers.TryGetValue(axisName, out var axisManager) || axisManager == null) continue;
                 if (_centeringCtsByAxis.ContainsKey(axisName)) continue;
-                if (!_axisSettings[axisName].Calibrated)
+                // Checked before the simulator is held: an axis refused here must not pause it for nothing.
+                if (_axisSettings[axisName].CenteringBlockedReason() is { } blocked)
                 {
-                    LogError($"[{axisName}] Not centered: the axis is not calibrated (Axis Setup, Calibrate)");
+                    LogError($"[{axisName}] Not centered: {blocked}");
                     continue;
                 }
                 ready.Add((axisName, axisVm, axisManager));

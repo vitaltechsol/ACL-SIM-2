@@ -54,7 +54,10 @@ internal sealed class MsfsPmdgState(IReadOnlyList<IPmdgAircraft> aircraft, Actio
 
     /// <summary>ProSim's axis value 0..1024 (512 = center) as an MSFS axis event value: the inverse of <see cref="ToProSimAxis"/>.</summary>
     public static int ToAxisEvent(double simAxisValue)
-        => (int)Math.Round(Math.Clamp((simAxisValue - 512.0) / 512.0, -1.0, 1.0) * AxisEventMax, MidpointRounding.AwayFromZero);
+        => (int)Math.Round(FromProSimAxis(simAxisValue) * AxisEventMax, MidpointRounding.AwayFromZero);
+
+    /// <summary>ProSim's axis value 0..1024 (512 = center) as the pilot's input -1..1: the inverse of <see cref="ToProSimAxis"/>.</summary>
+    private static double FromProSimAxis(double simAxisValue) => Math.Clamp((simAxisValue - 512.0) / 512.0, -1.0, 1.0);
 
     // Read-back check of the control inputs the app sends (NoteInputSent): MSFS reads them back as the pilot's input
     // (YOKE Y/X POSITION, ...). One that reads back the other way several times running is logged once per connection:
@@ -68,7 +71,7 @@ internal sealed class MsfsPmdgState(IReadOnlyList<IPmdgAircraft> aircraft, Actio
 
     /// <summary>A control input was sent (<paramref name="simAxisValue"/> 0..1024): checked against MSFS's reading of it.</summary>
     public void NoteInputSent(ControlInput input, double simAxisValue)
-        => _inputSent[(int)input] = Math.Clamp((simAxisValue - 512.0) / 512.0, -1.0, 1.0);
+        => _inputSent[(int)input] = FromProSimAxis(simAxisValue);
 
     private static ControlInput? InputReadBy(MsfsVar v) => v switch
     {

@@ -12,7 +12,7 @@ public partial class AxisManager
     private SimulatorKind Simulator => _simulator?.Kind ?? SimulatorKind.ProSim;
 
     /// <summary>True once a centering (or, for an axis that sends its own position, calibration) has found this axis's center.</summary>
-    public bool IsCentered => _centeringPerformed;
+    internal bool IsCentered => _centeringPerformed;
 
     /// <summary>A centering is prepared or running (tests).</summary>
     internal bool IsCenteringActive => _isCenteringActive;
@@ -52,27 +52,16 @@ public partial class AxisManager
     /// <param name="log">Action to log status messages</param>
     /// <param name="cancellationToken">Token to cancel centering early</param>
     /// <returns>True when a center was found and applied; false when centering failed or was cancelled.</returns>
-    public async Task<bool> CenterToSimPositionAsync(Func<double> getSimValue, Action<string> log, CancellationToken cancellationToken = default)
+    public Task<bool> CenterToSimPositionAsync(Func<double> getSimValue, Action<string> log, CancellationToken cancellationToken = default)
     {
-        if (_isDisposed)
-        {
-            log($"[{_name}] ERROR: AxisManager is disposed");
-            return false;
-        }
-        if (RefuseUncalibrated(log)) return false;
-
         var settings = _axis.Settings;
         var magnitude = CenteringController.EstimateGainMagnitude(settings);
         var savedGain = CenteringController.UsableSavedGain(settings, magnitude, Simulator);
-        log($"[{_name}] Centering started - EncoderCenterOffset = {_axis.EncoderCenterOffset:F2}" +
-            (savedGain != 0 ? $", saved gain {savedGain:F3}" : settings.CenteringGain != 0 ? ", saved gain ignored (Motor Reversed or simulator changed, or out of range)" : ""));
+        var start = $"Centering started - EncoderCenterOffset = {_axis.EncoderCenterOffset:F2}" +
+            (savedGain != 0 ? $", saved gain {savedGain:F3}" : settings.CenteringGain != 0 ? ", saved gain ignored (Motor Reversed or simulator changed, or out of range)" : "");
 
-        var stopwatch = Stopwatch.StartNew();
-        await BeginCenteringAsync();
-        try
+        return RunCenteringAsync(start, requireCalibration: true, log, cancellationToken, async stopwatch =>
         {
-            await RaiseCenteringTorqueAsync(stopwatch, log, cancellationToken);
-
             var options = CenteringOptions.ForAxis(settings);
             log($"[{_name}] Approach cruise speed {options.ApproachMaxRpm} RPM (Motor Max Speed)");
             var controller = new CenteringController(_axisMovement, getSimValue, options, log: m => log($"[{_name}] {m}"));
@@ -82,23 +71,12 @@ public partial class AxisManager
 
             log($"[{_name}] Centering {result.Outcome} in {stopwatch.ElapsedMilliseconds} ms: center={result.CenterEncoder:F1}, " +
                 $"ProSim={result.FinalProSim:F1}, gain={result.Gain:F3}, moves={result.Moves} ({result.Detail})");
-
-            if (!result.Succeeded)
-                return false;
+            if (!result.Succeeded) return false;
 
             ApplyCenter(result.CenterEncoder, log);
             SaveCenteringGain(result.Gain, log);
             return true;
-        }
-        catch (Exception ex)
-        {
-            log($"[{_name}] Error: {ex.Message}");
-            return false;
-        }
-        finally
-        {
-            EndCentering();
-        }
+        });
     }
 
     /// <summary>
@@ -109,27 +87,16 @@ public partial class AxisManager
     /// the control is parked there.
     /// </summary>
     /// <returns>True when a center was found and applied.</returns>
-    public async Task<bool> CenterOnHardStopsAsync(Action<string> log, CancellationToken cancellationToken = default)
+    public Task<bool> CenterOnHardStopsAsync(Action<string> log, CancellationToken cancellationToken = default)
     {
-        if (_isDisposed)
-        {
-            log($"[{_name}] ERROR: AxisManager is disposed");
-            return false;
-        }
-
-        if (RefuseUncalibrated(log)) return false;
         var settings = _axis.Settings;
         var motorLeft = settings.MotorFullLeftPosition;
         var motorRight = settings.MotorFullRightPosition;
+        var start = $"Centering on the left hard stop ({motorLeft:F0} from center as the motor finds it: Full Left " +
+                    $"{settings.FullLeftPosition:F0} {settings.MotorStopLeftOffset:+0;-0;0})";
 
-        log($"[{_name}] Centering on the left hard stop ({motorLeft:F0} from center as the motor finds it: Full Left " +
-            $"{settings.FullLeftPosition:F0} {settings.MotorStopLeftOffset:+0;-0;0})");
-        var stopwatch = Stopwatch.StartNew();
-        await BeginCenteringAsync();
-        try
+        return RunCenteringAsync(start, requireCalibration: true, log, cancellationToken, async stopwatch =>
         {
-            await RaiseCenteringTorqueAsync(stopwatch, log, cancellationToken);
-
             var finder = new HardStopFinder(_axisMovement, new HardStopOptions(), log: m => log($"[{_name}] {m}"));
             var result = await Task.Run(() => finder.CenterAsync(motorLeft, motorRight, cancellationToken));
 
@@ -139,16 +106,7 @@ public partial class AxisManager
 
             ApplyCenter(result.Center, log);
             return true;
-        }
-        catch (Exception ex)
-        {
-            log($"[{_name}] Error: {ex.Message}");
-            return false;
-        }
-        finally
-        {
-            EndCentering();
-        }
+        });
     }
 
     /// <summary>
@@ -161,24 +119,15 @@ public partial class AxisManager
     /// center is applied either way: it is known from Set Center.
     /// </summary>
     /// <returns>True when the stops were measured and the control moved to center.</returns>
-    public async Task<bool> MeasureMotorStopsAsync(Action<string> log, CancellationToken cancellationToken = default)
+    public Task<bool> MeasureMotorStopsAsync(Action<string> log, CancellationToken cancellationToken = default)
     {
-        if (_isDisposed)
-        {
-            log($"[{_name}] ERROR: AxisManager is disposed");
-            EndCentering();
-            return false;
-        }
-
         var settings = _axis.Settings;
         var center = _axis.EncoderCenterOffset;
-        log($"[{_name}] Finding the stops with the motor around the center set at calibration ({center:F0})");
-        var stopwatch = Stopwatch.StartNew();
-        await BeginCenteringAsync();
-        try
-        {
-            await RaiseCenteringTorqueAsync(stopwatch, log, cancellationToken);
+        var start = $"Finding the stops with the motor around the center set at calibration ({center:F0})";
 
+        // Not refused before the stops are measured: this is what measures them.
+        return RunCenteringAsync(start, requireCalibration: false, log, cancellationToken, async stopwatch =>
+        {
             var finder = new HardStopFinder(_axisMovement, new HardStopOptions(), log: m => log($"[{_name}] {m}"));
             var result = await Task.Run(() => finder.MeasureAsync(center, settings.FullLeftPosition, settings.FullRightPosition, cancellationToken));
             log($"[{_name}] Stops {(result.Succeeded ? "measured" : "NOT measured")} in {stopwatch.ElapsedMilliseconds} ms ({result.Detail})");
@@ -193,6 +142,42 @@ public partial class AxisManager
             var parked = await Task.Run(() => finder.ParkAtAsync(center, cancellationToken));
             log($"[{_name}] Move to center {(parked.Succeeded ? "done" : "FAILED")} ({parked.Detail})");
             return false;
+        }, always: () => ApplyCenter(center, log)); // known from Set Center, whatever the motor found
+    }
+
+    /// <summary>
+    /// Every centering run. Refused when disposed or, with <paramref name="requireCalibration"/>, when the axis may not
+    /// be centered (<see cref="AxisSettings.CenteringBlockedReason"/>: its travel would be a guess); either way the
+    /// centering state <see cref="PrepareCentering"/> may have started is ended. Otherwise: logs <paramref name="start"/>,
+    /// starts the centering (<see cref="BeginCenteringAsync"/>), waits for Moving Torque (a step made the controls
+    /// jump), runs <paramref name="run"/> (given the time since the start), then <paramref name="always"/> and the end
+    /// of the centering whatever happened.
+    /// </summary>
+    /// <returns>What <paramref name="run"/> returned; false when refused or on an error (logged).</returns>
+    private async Task<bool> RunCenteringAsync(string start, bool requireCalibration, Action<string> log,
+        CancellationToken cancellationToken, Func<Stopwatch, Task<bool>> run, Action? always = null)
+    {
+        if (_isDisposed)
+        {
+            log($"[{_name}] ERROR: AxisManager is disposed");
+            EndCentering();
+            return false;
+        }
+        if (requireCalibration && _axis.Settings.CenteringBlockedReason() is { } reason)
+        {
+            log($"[{_name}] Not centered: {reason}");
+            EndCentering();
+            return false;
+        }
+
+        log($"[{_name}] {start}");
+        var stopwatch = Stopwatch.StartNew();
+        await BeginCenteringAsync();
+        try
+        {
+            await RunMovingTorqueRampAsync(cancellationToken);
+            log($"[{_name}] Torque raised to {AppliedTorqueDisplay:F0}% over {CenteringTorqueRampMs} ms (waited {stopwatch.ElapsedMilliseconds} ms)");
+            return await run(stopwatch);
         }
         catch (Exception ex)
         {
@@ -201,30 +186,9 @@ public partial class AxisManager
         }
         finally
         {
-            ApplyCenter(center, log);
+            always?.Invoke();
             EndCentering();
         }
-    }
-
-    /// <summary>
-    /// No centering on an axis that is not calibrated (<see cref="AxisSettings.Calibrated"/>, and Full Left / Right on
-    /// their sides of center; an axis that sends its own position also needs its stops measured by the motor,
-    /// <see cref="AxisSettings.MotorStopsMeasured"/>): its travel would be a guess. Ends the centering state
-    /// <see cref="PrepareCentering"/> may have started.
-    /// </summary>
-    /// <returns>True when refused (logged).</returns>
-    private bool RefuseUncalibrated(Action<string> log)
-    {
-        var s = _axis.Settings;
-        var calibrated = s.Calibrated && s.FullLeftPosition < 0 && s.FullRightPosition > 0;
-        if (calibrated && (!s.SendPositionToSimulator || s.MotorStopsMeasured)) return false;
-        log(calibrated
-            ? $"[{_name}] Not centered: the stops have not been measured by the motor since the last calibration. " +
-              "Calibrate it again (Axis Setup, Calibrate: Set Center, Full Left, Full Right, Done: the motor then finds the stops)."
-            : $"[{_name}] Not centered: the axis is not calibrated. Calibrate it first (Axis Setup, Calibrate: Set Center, " +
-              "Full Left, Full Right, Done).");
-        EndCentering();
-        return true;
     }
 
     /// <summary>
@@ -254,13 +218,6 @@ public partial class AxisManager
         _isCenteringActive = true;
         ApplyCenteringSpeed();
         await Task.Run(UpdateSpeedLoopMode);
-    }
-
-    /// <summary>Waits for the torque to reach Moving Torque before the first move: a step made the controls jump.</summary>
-    private async Task RaiseCenteringTorqueAsync(Stopwatch stopwatch, Action<string> log, CancellationToken cancellationToken)
-    {
-        await RunMovingTorqueRampAsync(cancellationToken);
-        log($"[{_name}] Torque raised to {AppliedTorqueDisplay:F0}% over {CenteringTorqueRampMs} ms (waited {stopwatch.ElapsedMilliseconds} ms)");
     }
 
     private void EndCentering()

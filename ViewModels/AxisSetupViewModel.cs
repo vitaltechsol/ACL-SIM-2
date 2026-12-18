@@ -208,42 +208,10 @@ public partial class AxisSetupViewModel : ViewModelBase
         var loaded = _settingsService.LoadAxisSettings(AxisName);
         if (loaded != null)
         {
-            // copy loaded values into existing settings instance
-            Settings.CenterPosition = loaded.CenterPosition;
-            Settings.FullLeftPosition = loaded.FullLeftPosition;
-            Settings.FullRightPosition = loaded.FullRightPosition;
-            Settings.MinTorquePercent = loaded.MinTorquePercent;
-            Settings.MaxTorquePercent = loaded.MaxTorquePercent;
-            Settings.ReversedMotor = loaded.ReversedMotor;
-            Settings.MovingTorquePercentage = loaded.MovingTorquePercentage;
-            Settings.TrimTorquePercent = loaded.TrimTorquePercent;
-            Settings.SelfCenteringSpeed = loaded.SelfCenteringSpeed;
-            Settings.MotorResponse = loaded.MotorResponse;
-            Settings.HydraulicOffTorquePercent = loaded.HydraulicOffTorquePercent;
-            Settings.AutopilotOverridePercent = loaded.AutopilotOverridePercent;
+            // copy loaded values into existing settings instance (the axis uses it), then bring old values into range
+            Settings.CopyFrom(loaded);
             Settings.TurnDampingPercent = Math.Clamp(loaded.TurnDampingPercent, 0.0, 100.0);
-            Settings.OutputIntervalMs = loaded.OutputIntervalMs;
-            Settings.SpeedRateLimitPercent = loaded.SpeedRateLimitPercent;
-            Settings.InputIntervalMs = loaded.InputIntervalMs;
-            Settings.TargetFilterAlpha = loaded.TargetFilterAlpha;
-            Settings.MinMotorCommandIntervalMs = loaded.MinMotorCommandIntervalMs;
-            Settings.MotorSpeedRpm = loaded.MotorSpeedRpm;
-            Settings.MotorAccelMode = loaded.MotorAccelMode;
-            Settings.MotorAccelParam1Ms = loaded.MotorAccelParam1Ms;
-            Settings.MotorAccelParam2Ms = loaded.MotorAccelParam2Ms;
-            Settings.Enabled = loaded.Enabled;
-            Settings.RS485Ip = loaded.RS485Ip;
-            Settings.DriverId = loaded.DriverId;
             Settings.AirspeedAdditionalTorquePercent = Math.Max(1.0, Math.Min(50.0, loaded.AirspeedAdditionalTorquePercent));
-            Settings.StallAdditionalTorquePercent = loaded.StallAdditionalTorquePercent;
-            Settings.CenteringGain = loaded.CenteringGain;
-            Settings.CenteringGainReversedMotor = loaded.CenteringGainReversedMotor;
-            Settings.CenteringGainSimulator = loaded.CenteringGainSimulator;
-            Settings.SendPositionToSimulator = loaded.SendPositionToSimulator;
-            Settings.Calibrated = loaded.Calibrated;
-            Settings.MotorStopLeftOffset = loaded.MotorStopLeftOffset;
-            Settings.MotorStopRightOffset = loaded.MotorStopRightOffset;
-            Settings.MotorStopsMeasured = loaded.MotorStopsMeasured;
 
             OnPropertyChanged(string.Empty);
         }
@@ -291,12 +259,11 @@ public partial class AxisSetupViewModel : ViewModelBase
     /// </summary>
     private void RestoreSavedSettingsSnapshot()
     {
-        // The centering gain (learned by Center Controls) and the stops measured by the motor (after calibration Done)
-        // are saved to disk by the axis, not edited in this window: keep the current values instead of reverting them
-        // to what they were when the window opened.
+        // The centering gain is learned (and saved to disk) by Center Controls, not edited in this window:
+        // keep the current value instead of reverting it to what it was when the window opened. (The stops measured
+        // by the motor are put in the snapshot when measured, MeasureStopsThenCheckRangeAsync: a calibration left
+        // unfinished, which clears them, must not keep them cleared.)
         var centeringGain = Settings.CenteringGain;
-        var (motorStopLeft, motorStopRight, motorStopsMeasured) =
-            (Settings.MotorStopLeftOffset, Settings.MotorStopRightOffset, Settings.MotorStopsMeasured);
         var centeringGainReversed = Settings.CenteringGainReversedMotor;
         var centeringGainSimulator = Settings.CenteringGainSimulator;
 
@@ -305,9 +272,6 @@ public partial class AxisSetupViewModel : ViewModelBase
         Settings.CenteringGain = centeringGain;
         Settings.CenteringGainReversedMotor = centeringGainReversed;
         Settings.CenteringGainSimulator = centeringGainSimulator;
-        Settings.MotorStopLeftOffset = motorStopLeft;
-        Settings.MotorStopRightOffset = motorStopRight;
-        Settings.MotorStopsMeasured = motorStopsMeasured;
 
         OnPropertyChanged(string.Empty);
 

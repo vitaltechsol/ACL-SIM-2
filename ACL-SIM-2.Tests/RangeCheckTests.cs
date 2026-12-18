@@ -65,6 +65,28 @@ public class RangeCheckTests
     }
 
     [Fact]
+    public void AcceptedBeforeMoving_SaysNeitherEndWasChecked_NotThatBothWereReached()
+    {
+        var s = Roll();
+
+        var changed = Reached(0).Apply(s);
+
+        Assert.Equal(-10474, s.FullLeftPosition);
+        Assert.Equal(10002, s.FullRightPosition);
+        Assert.Equal("Full Left not checked, kept, Full Right not checked, kept", changed);
+    }
+
+    [Fact]
+    public void Apply_SaysWhatHappenedToEachEnd()
+    {
+        var s = Roll();
+
+        var changed = Reached(-10600, 9900).Apply(s);
+
+        Assert.Equal("Full Left reached, Full Right +10002 → +9900", changed);
+    }
+
+    [Fact]
     public void Note_TracksTheFurthestEachWay()
     {
         var r = Reached(-100, -800, -300, 500, 200);

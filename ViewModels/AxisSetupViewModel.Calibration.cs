@@ -109,6 +109,7 @@ public partial class AxisSetupViewModel
     private void AcceptRange()
     {
         if (!IsCheckingRange) return;
+        var bothChecked = _rangeCheck.LeftCounts(Settings) && _rangeCheck.RightCounts(Settings);
         var changed = _rangeCheck.Apply(Settings);
         IsCheckingRange = false;
         try
@@ -123,7 +124,7 @@ public partial class AxisSetupViewModel
         _logger?.Log($"[{AxisName}] Range checked by hand: {changed}");
         OnPropertyChanged(nameof(Settings));
         NotifyAxisPositionChanged();
-        ShowToastNotification($"✓ Calibration complete – {changed}");
+        ShowToastNotification(bothChecked ? $"✓ Calibration complete – {changed}" : $"⚠ Range accepted – {changed}");
     }
 
     /// <summary>A calibration step changed the axis center or travel.</summary>
@@ -194,7 +195,7 @@ public partial class AxisSetupViewModel
         }
 
         // No centering before the axis is calibrated (both ends set at one Done): its travel would be a guess.
-        if (!Settings.Calibrated)
+        if (!Settings.HasCalibratedTravel)
         {
             ShowToastNotification("⚠ Not centered: calibrate first (Set Center, Full Left, Full Right, Done)");
             return;
@@ -307,7 +308,13 @@ public partial class AxisSetupViewModel
     {
         var ok = await RunCalibrationCenteringAsync(log => axisManager.MeasureMotorStopsAsync(log),
             "✓ Stops measured – now move the control by hand to both ends", "⚠ Center set, but the stops were not measured (see the log)");
-        if (ok && !_closed) BeginRangeCheck();
+        if (!ok) return;
+
+        // Saved to disk by the axis: closing the window keeps them (RestoreSavedSettingsSnapshot).
+        _savedSettingsSnapshot.MotorStopLeftOffset = Settings.MotorStopLeftOffset;
+        _savedSettingsSnapshot.MotorStopRightOffset = Settings.MotorStopRightOffset;
+        _savedSettingsSnapshot.MotorStopsMeasured = Settings.MotorStopsMeasured;
+        if (!_closed) BeginRangeCheck();
     }
 
     private void TryDisengageMcpAutopilot()

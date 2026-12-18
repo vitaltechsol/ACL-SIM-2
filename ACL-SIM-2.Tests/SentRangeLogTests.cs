@@ -4,18 +4,23 @@ namespace ACL_SIM_2.Tests;
 
 public class SentRangeLogTests
 {
+    private static void Add(List<string> log, string? message)
+    {
+        if (message != null) log.Add(message);
+    }
+
     [Fact]
     public void LogsTheRangeAsItGrows_AtMostEveryTwoSeconds()
     {
         var r = new SentRangeLog();
         var log = new List<string>();
 
-        r.Note(0, 512, 0, log.Add);         // first reading: nothing grown yet
-        r.Note(-5000, 256, 100, log.Add);   // grown: logged
-        r.Note(-10000, 0, 500, log.Add);    // grown, too soon: kept for later
-        r.Note(-10000, 0, 2200, log.Add);   // 2 s after the last: the growth at 500 is logged
-        r.Note(-10000, 0, 3000, log.Add);   // not grown since: nothing
-        r.Note(9000, 1000, 4300, log.Add);  // grown: logged
+        Add(log, r.Note(0, 512, 0));         // first reading: nothing grown yet
+        Add(log, r.Note(-5000, 256, 100));   // grown: logged
+        Add(log, r.Note(-10000, 0, 500));    // grown, too soon: kept for later
+        Add(log, r.Note(-10000, 0, 2200));   // 2 s after the last: the growth at 500 is logged
+        Add(log, r.Note(-10000, 0, 3000));   // not grown since: nothing
+        Add(log, r.Note(9000, 1000, 4300));  // grown: logged
 
         Assert.Equal(3, log.Count);
         Assert.Contains("256.00 .. 512.00", log[0]);
@@ -29,11 +34,11 @@ public class SentRangeLogTests
     {
         var r = new SentRangeLog();
         var log = new List<string>();
-        r.Note(0, 512, 0, log.Add);
-        r.Note(-10000, 0, 100, log.Add);
+        Add(log, r.Note(0, 512, 0));
+        Add(log, r.Note(-10000, 0, 100));
         r.Reset();
-        r.Note(0, 512, 200, log.Add);
-        r.Note(100, 520, 300, log.Add);
+        Add(log, r.Note(0, 512, 200));
+        Add(log, r.Note(100, 520, 300));
 
         Assert.Equal(2, log.Count);
         Assert.Contains("512.00 .. 520.00", log[1]);
