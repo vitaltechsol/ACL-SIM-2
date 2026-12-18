@@ -45,7 +45,7 @@ The same values, from the PMDG 737's SimConnect data (`PMDG_NG3_Data`, `MsfsPmdg
 
 | PMDG value | Meaning |
 |---|---|
-| bytes 686 / 688 (`reserved`, undocumented) | System A / B pressure (psi): matched the lower display (pumps off, FLT CONTROL OFF; probe logs 2026-12-13) |
+| bytes 686 / 688 (`reserved`, undocumented) | System A / B pressure (psi): matched the lower display (pumps off, FLT CONTROL OFF) |
 | `FCTL_FltControl_Sw[0]` / `[1]` | FLT CONTROL A / B: PMDG codes 0 STBY RUD, 1 OFF, 2 ON, turned into ProSim's 0 OFF, 1 STBY RUD, 2 ON |
 | `FCTL_annunLOW_STBY_RUD_ON` | STBY RUD ON light |
 | `FCTL_annunLOW_PRESSURE` | Standby LOW PRESSURE light |
@@ -53,7 +53,7 @@ The same values, from the PMDG 737's SimConnect data (`PMDG_NG3_Data`, `MsfsPmdg
 
 The pressures are undocumented and a PMDG update could move them. A value above 3500 psi, or one that disagrees with its FLT CONTROL LOW PRESSURE light for 3 s while the switch is ON (light on above 2500 psi, or off below 500 psi; the light changes near 1200 psi), makes the app log it once and use the lights from then on: 0 psi with the light on, 3000 psi otherwise. The torque still changes at the display's speed. PMDG also has the standby pressure (byte 690) and the pressure after each FLT CONTROL valve (692 / 694); the app does not use them yet.
 
-### PMDG 777 (planned, decided 2026-12-14)
+### PMDG 777 (planned)
 
 Not supported yet: its data has to be mapped with `Tools/MsfsProbe` first. The 777 is fly-by-wire with three systems (Left, Center, Right), no FLT CONTROL switches and no standby rudder. Its column, wheel and pedals get their feel from feel units and springs, not from the hydraulic systems: losing hydraulics stops the surfaces but does not change the feel. Decision (the realistic option):
 

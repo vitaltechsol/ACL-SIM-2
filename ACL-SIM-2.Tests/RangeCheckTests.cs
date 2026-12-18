@@ -8,7 +8,7 @@ namespace ACL_SIM_2.Tests;
 /// </summary>
 public class RangeCheckTests
 {
-    // Roll after the motor step (log 2026-12-16): Full Left / Right by hand, the motor stops 202 / 203 beyond.
+    // Roll after the motor step: Full Left / Right by hand, the motor stops 202 / 203 beyond.
     private static AxisSettings Roll() => new()
     {
         FullLeftPosition = -10474, FullRightPosition = 10002,
@@ -79,7 +79,7 @@ public class RangeCheckTests
     [Fact]
     public void AnEndCounts_From95PercentOfTheEndSetByHand()
     {
-        // At half of it the lamp lit far too soon (2026-12-18); an end is now moved in by at most 5 %.
+        // At half of it the lamp lit far too soon; an end is now moved in by at most 5 %.
         var s = Roll(); // Full Left -10474: 95 % is -9950.3
         Assert.False(Reached(-9950).LeftCounts(s));
         Assert.True(Reached(-9951).LeftCounts(s));

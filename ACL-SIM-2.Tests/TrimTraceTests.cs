@@ -252,11 +252,11 @@ public class TrimTraceTests
     // PI -> P waits for the control to rest on the drive command with little effort (SpeedLoopController.DriveRestsOnCommand):
     // the drive keeps the speed loop integral when it turns P only.
     [Theory]
-    [InlineData(1, 1, 17, true)]        // at rest on the command, drive torque well below its limit (trace 2026-12-08 07:17)
+    [InlineData(1, 1, 17, true)]        // at rest on the command, drive torque well below its limit
     [InlineData(-40, 3, 6, true)]       // half the 2 % Min Torque limit
-    [InlineData(-10, 6, 6, false)]      // at rest but AT the 2 % limit: the integral behind it is unknown; turning P sent Roll to the stop (trace 2026-12-08 10:17)
+    [InlineData(-10, 6, 6, false)]      // at rest but AT the 2 % limit: the integral behind it is unknown; turning P sent Roll to the stop
     [InlineData(0, -6, 6, false)]       // the same the other way
-    [InlineData(5059, -77, 93, false)]  // held off center at the torque limit (trace 2026-12-08, Roll)
+    [InlineData(5059, -77, 93, false)]  // held off center at the torque limit (Roll)
     [InlineData(2, 93, 132, false)]     // on the command but the drive pushes hard (a hand holds it there)
     [InlineData(9999, 0, 60, false)]    // deviation at the drive's reporting limit
     public void SpeedLoop_TurnsPOnlyOnlyWhenTheDriveRestsOnItsCommand(int deviation, int torque, int torqueLimit, bool expected)

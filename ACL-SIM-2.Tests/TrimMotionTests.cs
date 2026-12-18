@@ -106,7 +106,7 @@ public class TrimMotionTests
     // direction, where more torque only pulls the control the wrong way (toward the command).
     [Theory]
     [InlineData(-1, -89, -93)]  // trim-tests run-3: wheel 4 units short of the command, trim going the other way
-    [InlineData(-1, 1200, 1080)] // 2026-12-07: wheel left 120+ units short by the last trim, trim now coming toward it
+    [InlineData(-1, 1200, 1080)] // Wheel left 120+ units short by the last trim, trim now coming toward it
     public void AssistGate_CommandBehindTheControl_Waits(int direction, double command, double feedback)
         => Assert.False(TrimMath.TrimAssistMayStart(direction, command, feedback, 3));
 
@@ -206,7 +206,7 @@ public class TrimMotionTests
     [Fact]
     public void Regression_ControlLeftAheadByTheLastTrim_IsNotHeld_UntilTheTrimCenterHasReachedIt()
     {
-        // 2026-12-07: trim right left the wheel at 1083 (trim center 1256); the trim left found it 156 units "ahead",
+        // Trim right left the wheel at 1083 (trim center 1256); the trim left found it 156 units "ahead",
         // counted it as held and ran the whole trim at Min Torque.
         var a = TrimmingRoll();
         a.TrimDirection = -1;

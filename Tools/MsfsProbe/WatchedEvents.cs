@@ -2,8 +2,8 @@ namespace MsfsProbe;
 
 /// <summary>
 /// Events the probe listens for (it only observes them: they still reach MSFS and the aircraft). The PMDG 737
-/// publishes no aileron / rudder trim position (not in PMDG_NG3_Data; MSFS's trim variables stay 0, logs
-/// 2026-12-13), so these show what the trim switches send. With --pmdg-header, every PMDG event with TRIM in its
+/// publishes no aileron / rudder trim position (not in PMDG_NG3_Data; MSFS's trim variables stay 0 in the
+/// probe logs), so these show what the trim switches send. With --pmdg-header, every PMDG event with TRIM in its
 /// name is watched too.
 /// </summary>
 internal static class WatchedEvents

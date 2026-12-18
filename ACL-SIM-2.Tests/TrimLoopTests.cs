@@ -248,7 +248,7 @@ public class TrimLoopTests : IDisposable
     [Fact]
     public async Task Regression_WheelLeftShortByTheLastTrim_TrimBack_GetsTrimTorque()
     {
-        // 2026-12-07: trim right left the wheel 173 units short; trimming left counted it as held by hand ("ahead" of the
+        // Trim right left the wheel 173 units short; trimming left counted it as held by hand ("ahead" of the
         // trim center moving toward it) and the whole trim ran at Min Torque, too weak to move it.
         var resting = await TrimUpLeavingTheWheelShortAsync(1.0, 173);
 

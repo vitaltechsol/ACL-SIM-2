@@ -177,7 +177,7 @@ public partial class AxisManager
     /// The next torque change happens over <paramref name="durationMs"/> from the torque applied now instead of in one
     /// step. Leaving calibration (torque 0): call it before turning calibration mode off, so the encoder thread never
     /// writes the normal torque in one step first (calibration Done jumped to Min Torque, then the moving torque search
-    /// ramped from there, 2026-12-18). A Moving Torque ramp started after it takes over from where this one is.
+    /// ramped from there). A Moving Torque ramp started after it takes over from where this one is.
     /// </summary>
     public void RampTorqueFromApplied(int durationMs)
     {

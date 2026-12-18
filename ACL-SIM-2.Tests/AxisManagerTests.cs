@@ -107,7 +107,7 @@ public class AxisManagerTests : IDisposable
     [Fact]
     public async Task FindMovingTorque_RampsStraightToTheFirstTorqueTried_NotToTheOldMovingTorque()
     {
-        // 2026-12-18: the torque rose to the Moving Torque set before (37 % here) over 3 s, then fell to the search's
+        // The torque rose to the Moving Torque set before (37 % here) over 3 s, then fell to the search's
         // 5 % in 0.5 s, and the axis bounced. The centering ramp now heads straight for 5 %.
         _axis.Settings.MovingTorquePercentage = 37;
         _manager.CenteringTorqueRampMs = 400;
@@ -238,7 +238,7 @@ public class AxisManagerTests : IDisposable
     [Fact]
     public async Task LeavingCalibration_TheTorqueComesBackGradually_AndTheMotorStepRampsOnFromThere()
     {
-        // 2026-12-18: calibration Done wrote Min Torque (30 % here) in one step as calibration mode ended, and the
+        // Calibration Done wrote Min Torque (30 % here) in one step as calibration mode ended, and the
         // moving torque search then ramped from there: the torque jumped as the search started.
         _axis.Settings.MinTorquePercent = 30;
         _axis.Settings.MovingTorquePercentage = 5;
@@ -261,7 +261,7 @@ public class AxisManagerTests : IDisposable
     [Fact]
     public async Task ACenteringRun_WithMovingTorqueAlreadyApplied_DoesNotWaitForARamp()
     {
-        // 2026-12-18: after the moving torque search, the stop search waited 3 s for a ramp from 20 % to 20 %.
+        // After the moving torque search, the stop search waited 3 s for a ramp from 20 % to 20 %.
         _axis.Settings.MovingTorquePercentage = 40;
         _manager.CenteringTorqueRampMs = 400;
         _axis.MotorIsMoving = true;

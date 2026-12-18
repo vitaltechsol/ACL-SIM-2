@@ -122,7 +122,7 @@ public class SpeedLoopControllerTests
     [Fact]
     public void ToP_DriveTorqueAboveHalfTheLimit_StaysPI()
     {
-        // Trace 2026-12-08 (Roll): resting on the command with the drive torque at its (low) limit hides the integral
+        // On hardware (Roll): resting on the command with the drive torque at its (low) limit hides the integral
         // behind it. 12 is little effort (≤ 15) but more than half of a 6 % limit (18).
         StartInPI();
         _wantsP = true;
@@ -137,7 +137,7 @@ public class SpeedLoopControllerTests
     [Fact]
     public void ToP_LongWait_IsLoggedAtTheStart_10s_1min_ThenEvery10min_WithWhatItWaitsFor()
     {
-        // Log 2026-12-09 (Roll): resting at center at the 2 % Min Torque limit, the drive pushing at that limit (+6):
+        // On hardware (Roll): resting at center at the 2 % Min Torque limit, the drive pushing at that limit (+6):
         // a line every 2 s for 18 minutes.
         StartInPI();
         _wantsP = true;

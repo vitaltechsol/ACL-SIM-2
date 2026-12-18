@@ -222,9 +222,9 @@ public sealed class MsfsPmdgManager : IAircraftManager
     /// <summary>
     /// Freezes the aircraft in place (position, altitude, attitude) instead of pausing MSFS: paused, the control
     /// positions stopped updating (requested per sim frame and also per visual frame; the PMDG is paused too), and
-    /// the centering reads them throughout (2026-12-14). Frozen, MSFS and the PMDG keep running. If MSFS is paused,
+    /// the centering reads them throughout. Frozen, MSFS and the PMDG keep running. If MSFS is paused,
     /// it is unpaused for the centering and paused again on release; if it stays paused (a menu or its settings
-    /// open keep it paused whatever the app sends, 2026-12-14), nothing is held and the centering must not run.
+    /// open keep it paused whatever the app sends), nothing is held and the centering must not run.
     /// </summary>
     public async Task<bool> HoldForCenteringAsync()
     {

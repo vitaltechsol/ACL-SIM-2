@@ -36,8 +36,8 @@ internal sealed record PmdgLayout(string StructName, IReadOnlyList<PmdgField> Fi
     IReadOnlyDictionary<string, long> Defines)
 {
     /// <summary>
-    /// Undocumented values found in the NG3 struct's reserved bytes, 16-bit hydraulic pressures in psi (probe logs
-    /// 2026-12-13: 09:04 and 09:14 pumps off / on, matched the lower display; 09:31 FLT CONTROL switches).
+    /// Undocumented values found in the NG3 struct's reserved bytes, 16-bit hydraulic pressures in psi (probe logs:
+    /// pumps off / on matched the lower display; then the FLT CONTROL switches).
     /// </summary>
     private static readonly (string Name, int Offset)[] Undocumented =
     [

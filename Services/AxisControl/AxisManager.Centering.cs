@@ -163,7 +163,7 @@ public partial class AxisManager
 
         // Start low: the centering ramp (PrepareCentering's, already running; it reads the setting as it goes) heads
         // straight to the search's first torque. Before, it rose to the Moving Torque set before over 3 s and then fell
-        // to 5 % in 0.5 s, and the axis bounced (2026-12-18).
+        // to 5 % in 0.5 s, and the axis bounced.
         settings.MovingTorquePercentage = options.StartPercent;
         try
         {
@@ -198,7 +198,7 @@ public partial class AxisManager
     /// Calibration ends, torque still 0: moves the drive command onto the control. Calibrating, the control is moved by
     /// hand at torque 0 while the drive command stays where it was (Set Center does not move it), so as the torque came
     /// back the drive pulled the control there, as fast as its speed limit allows: the axis jumped as calibration Done
-    /// started the motor, however gradually the torque rose (2026-12-18). Moving the command takes no torque and moves
+    /// started the motor, however gradually the torque rose. Moving the command takes no torque and moves
     /// nothing (<see cref="ServoMotion.SyncCommandToControlAsync"/>).
     /// </summary>
     public Task SyncDriveCommandToControlAsync(Action<string>? log = null) => Task.Run(async () =>
@@ -287,7 +287,7 @@ public partial class AxisManager
     /// <summary>
     /// Start of a centering run: Moving Torque ramp (kept if <see cref="PrepareCentering"/> started it; none when Moving
     /// Torque is already applied: after the moving torque search, the stop search waited 3 s for a ramp from 20 % to
-    /// 20 %, 2026-12-18), the configured centering speed even without hydraulic power, and the speed loop PI (centering
+    /// 20 %), the configured centering speed even without hydraulic power, and the speed loop PI (centering
     /// needs the integral to land exactly).
     /// </summary>
     private async Task BeginCenteringAsync()

@@ -4,7 +4,7 @@ namespace ACL_SIM_2.Models;
 /// Calibration, last step for an axis that sends its own position (<see cref="AxisSettings.SendPositionToSimulator"/>):
 /// after the motor has found the stops, the control is moved by hand to both ends at the normal (flight) torque, and
 /// the range reached is compared with Full Left / Full Right set at torque 0. The hand reaches less in flight (the motor
-/// pushes back at Max Torque near the ends, so the stops give less: ~5 sim units short, 2026-12-16), so an end the hand
+/// pushes back at Max Torque near the ends, so the stops give less: ~5 sim units short), so an end the hand
 /// did not reach is moved in to where it did (<see cref="Apply"/>); an end reached or passed is kept. The stops as the
 /// motor found them stay where they are, so Center Controls still finds the same center.
 /// </summary>
@@ -12,7 +12,7 @@ public sealed class RangeCheck
 {
     /// <summary>
     /// An end counts as reached (its lamp lights) once the control went at least this fraction of the end set by hand:
-    /// at half of it the lamp lit far too soon (2026-12-18). So an end is moved in by at most the rest.
+    /// at half of it the lamp lit far too soon. So an end is moved in by at most the rest.
     /// </summary>
     public const double MinSideFraction = 0.95;
 

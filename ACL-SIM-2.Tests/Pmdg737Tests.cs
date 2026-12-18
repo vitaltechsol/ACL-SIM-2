@@ -5,7 +5,7 @@ namespace ACL_SIM_2.Tests;
 
 /// <summary>
 /// The PMDG 737's values as the axes expect them from ProSim (Pmdg737). Pressure sequences are from the probe
-/// logs of 2026-12-13 (PMDG 737-800, MSFS 2024).
+/// logs (PMDG 737-800, MSFS 2024).
 /// </summary>
 public class Pmdg737Tests
 {

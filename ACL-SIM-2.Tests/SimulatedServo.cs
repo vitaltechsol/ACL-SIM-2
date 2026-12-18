@@ -122,7 +122,7 @@ internal sealed class SimulatedServo : IServoAxis
 
     /// <summary>
     /// Each move's command ends this many units short of its target, as a drive whose command does not land exactly
-    /// where the app computed it (a few units off: the moving torque search waited out its timeouts, 2026-12-18).
+    /// where the app computed it (a few units off: the moving torque search waited out its timeouts).
     /// </summary>
     public double MoveShortfallUnits { get; set; }
 

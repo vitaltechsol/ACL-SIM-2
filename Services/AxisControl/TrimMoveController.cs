@@ -42,7 +42,7 @@ public sealed class TrimMoveController
 
     /// <summary>
     /// A return to trim ran (autopilot disconnect). After a manual override it runs at the normal torque and friction
-    /// can stop the released control short of the trim center (251 units, 2026-12-09): the next trim must not read that
+    /// can stop the released control short of the trim center (251 units): the next trim must not read that
     /// control as held by hand. Like a control the last trim left short, held detection arms once the trim center has
     /// reached it. For the next trim only.
     /// </summary>
@@ -327,7 +327,7 @@ public sealed class TrimMoveController
                     if (snap.DeviationSaturated)
                     {
                         // Command unknown (Dn03 capped at ±9999): "correcting" from it moved the trim center by
-                        // hundreds of units (trace 2026-12-07, +547 then -507). Leave the command alone.
+                        // hundreds of units (+547 then -507). Leave the command alone.
                         _log($"Trim: control {snap.Feedback:F0} is held beyond the drive's deviation reporting limit: drive command not checked");
                     }
                     else if (Math.Abs(error) > toleranceUnits)

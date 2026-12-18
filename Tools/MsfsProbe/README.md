@@ -84,7 +84,7 @@ Then press **Q** and send the log file back.
 ## Trim test (aileron and rudder)
 
 The PMDG 737 publishes no aileron or rudder trim position: `PMDG_NG3_Data` has no such value, and MSFS's
-`AILERON TRIM PCT` / `RUDDER TRIM PCT` / `AILERON TRIM` / `RUDDER TRIM` stayed 0 while trimming (logs 2026-12-13).
+`AILERON TRIM PCT` / `RUDDER TRIM PCT` / `AILERON TRIM` / `RUDDER TRIM` stayed 0 while trimming.
 This test looks for the trim another way:
 
 - **Events:** the probe logs every trim event it can see (`EVENT ...` lines): MSFS's trim events, PMDG's own

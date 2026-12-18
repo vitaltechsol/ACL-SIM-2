@@ -175,7 +175,7 @@ public class Axis
     /// Trim move: notes where the control actually is. A control more than <see cref="TrimMath.TrimHeldAheadUnits"/>
     /// ahead of the moving trim center is being held there, see <see cref="TrimControlHeld"/> — unless detection is not
     /// armed yet (<see cref="TrimHeldDetectionArmed"/>): then it arms once the control is no longer ahead.
-    /// Measured (2026-12-07): a trim right left the wheel 173 units short; the trim left then counted it as held (156
+    /// Measured: a trim right left the wheel 173 units short; the trim left then counted it as held (156
     /// units "ahead") and ran the whole trim at Min Torque, too weak to move it.
     /// </summary>
     public void NoteTrimControlPosition(double encoderPosition)

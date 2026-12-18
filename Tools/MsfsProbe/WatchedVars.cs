@@ -33,7 +33,7 @@ internal static class WatchedVars
         new("ELEVATOR TRIM PCT", "percent over 100", "trim.elevator"),
         new("AILERON TRIM PCT", "percent over 100", "trim.aileron.units (+-9)"),
         new("RUDDER TRIM PCT", "percent over 100", "trim.rudder.units (+-15)"),
-        // The PCT trims stayed 0 while trimming the PMDG 737 (log 2026-12-13 09:21): try the angles too.
+        // The PCT trims stayed 0 while trimming the PMDG 737: try the angles too.
         new("AILERON TRIM", "radians", "trim.aileron.units (+-9)"),
         new("RUDDER TRIM", "radians", "trim.rudder.units (+-15)"),
         new("AILERON TRIM DISABLED", "bool"),

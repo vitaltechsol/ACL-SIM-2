@@ -10,7 +10,7 @@ namespace ACL_SIM_2.Services.AxisControl;
 /// first a short one from center, until a move is smooth, then from center to near that side's end
 /// (<see cref="MovingTorqueOptions.EndTravelFraction"/>: the ends need more torque); the first torque smooth there wins.
 /// One direction per trial, alternating: each move goes to the far end of the stretch from where the control is, so no
-/// move is spent only on getting back (the other direction moves the same, 2026-12-18). After a rough trial the drive
+/// move is spent only on getting back (the other direction moves the same). After a rough trial the drive
 /// command is moved back onto the control (no stored push released by the next, higher torque). The control ends where
 /// it started. All timing goes through injectable delay and clock.
 /// </summary>
@@ -121,7 +121,7 @@ public sealed class MovingTorqueFinder
     /// One test move, read throughout and judged on its constant-speed part; ends with the drive still. Stopped as soon
     /// as the control falls behind more than a smooth move ever does (<see cref="SmoothMoveCheck.LagLimit"/>; the caller
     /// then takes the command back onto the control): run to its end, a stuck move let the drive build up a lag of 935-1791
-    /// units, released as a lunge when the control broke free, and the axis jumped and oscillated (log 2026-12-18).
+    /// units, released as a lunge when the control broke free, and the axis jumped and oscillated.
     /// </summary>
     private async Task<SmoothMoveCheck> TestMoveAsync(int units, int rpm, CancellationToken ct)
     {
@@ -136,7 +136,7 @@ public sealed class MovingTorqueFinder
         _servo.MoveRelative(units, rpm);
 
         // Done once the command is at its end, or has stopped after the time the move takes: a command a few units off
-        // its computed end waited out this limit, the motion still ~10 s at a time (2026-12-18).
+        // its computed end waited out this limit, the motion still ~10 s at a time.
         var limitMs = commandMs * 2 + _motion.RampMs + 1500;
         var previous = double.NaN;
         while (true)

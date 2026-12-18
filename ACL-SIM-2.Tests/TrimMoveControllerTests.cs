@@ -169,7 +169,7 @@ public class TrimMoveControllerTests
     [Fact]
     public async Task AfterAReturnToTrim_AControlRestingShortOfTheTrimCenter_IsNotHeldByHand()
     {
-        // 2026-12-09 (Roll): after a manual autopilot override the return ran at normal torque and friction stopped
+        // Roll: after a manual autopilot override the return ran at normal torque and friction stopped
         // the released wheel 251 units short of the trim center. The next trim found it "ahead", counted it as held by
         // hand and ran without Trim Torque.
         _trim.NoteReturnToTrim();

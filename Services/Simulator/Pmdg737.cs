@@ -21,7 +21,7 @@ internal sealed class Pmdg737(Action<string>? log = null) : IPmdgAircraft
     public const double FallbackPsi = 3000;
     /// <summary>With the FLT CONTROL switch ON, the light off below this pressure (psi) disagrees with it ...</summary>
     public const double LightOffBelowPsi = 500;
-    /// <summary>... and the light on above this. (The light changes near 1200 psi, measured 2026-12-13.)</summary>
+    /// <summary>... and the light on above this. (The light changes near 1200 psi, measured.)</summary>
     public const double LightOnAbovePsi = 2500;
     /// <summary>How long the pressure and the light may disagree (ms) before the lights are used: they do for a moment when a pump starts.</summary>
     public const long InconsistentForMs = 3000;

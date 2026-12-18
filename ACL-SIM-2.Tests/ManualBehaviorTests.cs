@@ -171,7 +171,7 @@ public class ManualBehaviorTests
         Assert.Equal(32.0 / 3.0, TorqueMath.TurnDampingDisplayPercent(5000, 10.0, s, 5.0), 6); // halfway: 20 of 30 Max
     }
 
-    // ---- Renamed settings (2026-12-08): files saved with the old names keep their values ----
+    // ---- Renamed settings: files saved with the old names keep their values ----
     [Fact]
     public void AxisSettings_Json_OldNames_AreMigrated()
     {

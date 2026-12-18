@@ -72,7 +72,7 @@ public sealed class SpeedLoopController
     public SpeedLoopMode Mode => (SpeedLoopMode)Volatile.Read(ref _mode);
 
     /// <summary>
-    /// Whether the drive's speed loop should be P only (no integral). Measured (trim trace 2026-12-07): with PI, a
+    /// Whether the drive's speed loop should be P only (no integral). Measured: with PI, a
     /// control resting 25 units off the drive command at Min Torque made the integral wind up; when the next trim
     /// raised the torque the drive kept pushing the old way ~500 ms at its full limit (598-unit jerk) although the
     /// command was already far the other way. P only cannot store that push. It does not close the last units against
@@ -91,8 +91,8 @@ public sealed class SpeedLoopController
     /// Whether a drive reading counts as the control resting on the drive command with little effort: the deviation
     /// is readable and within <paramref name="maxDeviation"/>, and the drive torque (register scale) within
     /// <paramref name="maxTorqueRegister"/> and at most half the torque limit written to the drive
-    /// (<paramref name="torqueLimitRegister"/>). A torque at its limit says nothing about the integral behind it: trace
-    /// 2026-12-08 (Roll) rested on its command at +6 = the 2 % Min Torque limit, turned P, and the stored push, released
+    /// (<paramref name="torqueLimitRegister"/>). A torque at its limit says nothing about the integral behind it: on hardware
+    /// Roll rested on its command at +6 = the 2 % Min Torque limit, turned P, and the stored push, released
     /// as the positional torque rose off center, drove the control to the stop.
     /// </summary>
     public static bool DriveRestsOnCommand(int deviation, int driveTorque, double maxDeviation, int maxTorqueRegister,
@@ -171,7 +171,7 @@ public sealed class SpeedLoopController
     /// <summary>
     /// PI -> P only once the speed loop integral holds little: the control has rested on the drive command for
     /// <see cref="SettleMs"/> with low drive torque. The drive KEEPS the integral when the PC input turns the loop P
-    /// only, and P alone can no longer wind it down. Measured (trace 2026-12-07, Roll): hydraulics off (PI, Hydraulic
+    /// only, and P alone can no longer wind it down. Measured (Roll): hydraulics off (PI, Hydraulic
     /// Off Torque), the control held 3600 units right of center wound the integral up; power back, P only, the control
     /// released went through center to the left stop and stayed there, the drive pushing left at its full limit (+132)
     /// against a command 10 000 units to the right. Under PI the integral winds down as the control comes back, so the

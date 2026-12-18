@@ -15,21 +15,20 @@ public sealed class MovingTorqueOptions
 
     /// <summary>
     /// The test speed: the hard stop search and centering speed, where a control that sticks shows. Motor Max Speed
-    /// was tested too at first, and made the search far too long for a speed the axis never needs (2026-12-18).
+    /// was tested too at first, and made the search far too long for a speed the axis never needs.
     /// </summary>
     public int Rpm { get; init; } = HardStopOptions.DefaultRpm;
     /// <summary>Near center: each test move goes this fraction of the shorter side's travel out, then back (quick).</summary>
     public double MoveTravelFraction { get; init; } = 0.25;
     /// <summary>
     /// Full travel: once smooth near center, the torque is checked out to this fraction of Full Left and of Full Right
-    /// and back: the ends need more torque (2026-12-18: a torque smooth near center was too low there). Short of the
+    /// and back: the ends need more torque (a torque smooth near center was too low there). Short of the
     /// stops: the hand set the ends at them.
     /// </summary>
     public double EndTravelFraction { get; init; } = 0.85;
     /// <summary>
     /// Each new torque is reached at this rate, never in one step, and over at least <see cref="TorqueStepRampMs"/>:
-    /// +3 points take 0.75 s, +6 points 1.5 s (every step in 0.5 s looked like a jump after the 3 s ramp to the start,
-    /// 2026-12-18).
+    /// +3 points take 0.75 s, +6 points 1.5 s (every step in 0.5 s looked like a jump after the 3 s ramp to the start).
     /// </summary>
     public double TorqueRampPercentPerSecond { get; init; } = 4;
     public int TorqueStepRampMs { get; init; } = 500;

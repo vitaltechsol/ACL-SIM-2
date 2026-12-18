@@ -8,7 +8,7 @@ public class ServoMotionTests
     [Fact]
     public async Task SyncCommandToControl_MovesOnlyTheCommand_EvenBeyondTheDeviationReadingLimit()
     {
-        // Calibration end (2026-12-18): the control was moved by hand at torque 0, 25000 units from the drive command,
+        // Calibration end: the control was moved by hand at torque 0, 25000 units from the drive command,
         // which then pulled it back as the torque returned. The command is moved onto the control instead; the hand
         // (torque 0) keeps the control where it is.
         var servo = new SimulatedServo { UseRpmSpeed = true, ClampDeviationReading = true };

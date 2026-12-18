@@ -56,7 +56,7 @@ public class AxisSettings
     /// right feel was at 90–100 of the unscaled setting; scaled, it sits near 60 with room above.</summary>
     public const double TurnDampingScale = 1.6;
 
-    // Migration of renamed settings (2026-12-08): settings files saved earlier use the old names. Read only: the getters
+    // Migration of renamed settings: settings files saved earlier use the old names. Read only: the getters
     // return null, so the old names are never written back.
 
     /// <summary>Old name of <see cref="MotorResponse"/>.</summary>

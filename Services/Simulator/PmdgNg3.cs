@@ -6,7 +6,7 @@ namespace ACL_SIM_2.Services.Simulator;
 /// <c>EnableDataBroadcast=1</c> under <c>[SDK]</c> in 737NG3_Options.ini.
 /// <para>
 /// The documented offsets are from the header, laid out like MSVC does (Tools/MsfsProbe --print-layout). The
-/// pressures are in the struct's <c>reserved</c> bytes, found with the probe on 2026-12-13 (pumps off / on matched
+/// pressures are in the struct's <c>reserved</c> bytes, found with the probe (pumps off / on matched
 /// the lower display; FLT CONTROL OFF does not change them). PMDG may move them in an update:
 /// <see cref="MsfsPmdgState"/> checks them and falls back to the LOW PRESSURE lights.
 /// </para>

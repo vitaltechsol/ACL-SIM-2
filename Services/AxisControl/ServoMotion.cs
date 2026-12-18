@@ -60,7 +60,7 @@ internal sealed class ServoMotion(IServoAxis servo, Func<int, CancellationToken,
     /// <summary>
     /// Polls until command and feedback stop changing for several samples (and, when given, the command has reached
     /// <paramref name="commandEnd"/>, or <paramref name="arrivedAfterMs"/> have passed: a command that stops a few units
-    /// off its computed end otherwise waited out <paramref name="maxMs"/>, ~10 s still at a time, 2026-12-18), or
+    /// off its computed end otherwise waited out <paramref name="maxMs"/>, ~10 s still at a time), or
     /// <paramref name="maxMs"/> passes.
     /// </summary>
     public async Task WaitForStillAsync(int maxMs, CancellationToken ct, double? commandEnd = null, int arrivedAfterMs = int.MaxValue)

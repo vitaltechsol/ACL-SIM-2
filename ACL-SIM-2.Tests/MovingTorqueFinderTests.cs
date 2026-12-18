@@ -47,7 +47,7 @@ public class MovingTorqueFinderTests
     [Fact]
     public async Task ACommandEndingAFewUnitsOff_DoesNotStallTheSearch()
     {
-        // 2026-12-18: the motion stopped ~10 s at a time: a move counted as done only with the drive command within
+        // The motion stopped ~10 s at a time: a move counted as done only with the drive command within
         // 1.5 units of its computed end, so a command a few units off waited out the timeout.
         await FindAsync(t => _servo.StickUnits = t < 20 ? 300 : 0);
         var exactMs = _servo.NowMs;
@@ -65,7 +65,7 @@ public class MovingTorqueFinderTests
     [Fact]
     public async Task OneMovePerTorque_OnTheLongerSideOnly()
     {
-        // 2026-12-18: both directions doubled the search; the other direction moves the same. Right is the longer side
+        // Both directions doubled the search; the other direction moves the same. Right is the longer side
         // here: the control never goes left of center, reaches the right end's stretch, and ends at center.
         double min = 0, max = 0;
         _servo.OnTick = () => { min = Math.Min(min, _servo.Feedback); max = Math.Max(max, _servo.Feedback); };
@@ -84,7 +84,7 @@ public class MovingTorqueFinderTests
     [Fact]
     public async Task OnlyTheSlowSpeedIsTested()
     {
-        // Motor Max Speed was tested too at first: far too long for a speed the axis never needs (2026-12-18).
+        // Motor Max Speed was tested too at first: far too long for a speed the axis never needs.
         await FindAsync(t => _servo.StickUnits = t < 20 ? 300 : 0);
 
         Assert.All(_servo.MoveLog, m => Assert.Equal(HardStopOptions.DefaultRpm, m.Rpm));
@@ -93,7 +93,7 @@ public class MovingTorqueFinderTests
     [Fact]
     public async Task TheEndsNeedMore_TheTorqueIsRaisedUntilSmoothOverTheFullTravel()
     {
-        // Smooth near center from 5 %, but beyond 2500 units from it the control sticks below 26 % (2026-12-18: the
+        // Smooth near center from 5 %, but beyond 2500 units from it the control sticks below 26 % (the
         // torque found near center was too low at the ends).
         var torque = 0.0;
         _servo.OnTick = () => _servo.StickUnits = Math.Abs(_servo.Feedback) > 2500 && torque < 26 ? 300 : 0;
@@ -113,7 +113,7 @@ public class MovingTorqueFinderTests
     {
         // Below 26 % the control follows 8 RPM (1.33 units/ms) at 0.3 units/ms. Run to its end, such a move let the
         // drive build up a lag of 935-1791 units, released as a lunge when the control broke free: the axis jumped and
-        // oscillated (log 2026-12-18). Stopped once the lag passes a smooth move's limit (200 at 8 RPM) instead.
+        // oscillated. Stopped once the lag passes a smooth move's limit (200 at 8 RPM) instead.
         var maxLag = 0.0;
         _servo.OnTick = () => maxLag = Math.Max(maxLag, Math.Abs(_servo.Command - _servo.Feedback));
         var log = new List<string>();

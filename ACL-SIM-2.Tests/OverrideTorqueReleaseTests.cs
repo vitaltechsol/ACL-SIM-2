@@ -5,7 +5,7 @@ namespace ACL_SIM_2.Tests;
 
 /// <summary>
 /// After a manual autopilot override the torque leaves Moving Torque at once, ramped, instead of staying there for the
-/// whole return to trim (2026-12-09, Roll: 50 % for 2-3 s with the pilot's hand on the wheel).
+/// whole return to trim (Roll: 50 % for 2-3 s with the pilot's hand on the wheel).
 /// </summary>
 [Collection(RealTimeCollection.RealTime)]
 public class OverrideTorqueReleaseTests : IDisposable

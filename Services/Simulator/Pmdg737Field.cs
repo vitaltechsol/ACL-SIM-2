@@ -26,7 +26,7 @@ internal enum Pmdg737Field
     NoseWheelSteeringNormal,
     /// <summary>MCP_DisengageBar: the MCP autopilot disengage bar is down.</summary>
     DisengageBar,
-    /// <summary>System A pressure (psi), undocumented (reserved bytes): matched the lower display (2026-12-13).</summary>
+    /// <summary>System A pressure (psi), undocumented (reserved bytes): matched the lower display.</summary>
     PressureA,
     /// <summary>System B pressure (psi), undocumented, as <see cref="PressureA"/>.</summary>
     PressureB,
