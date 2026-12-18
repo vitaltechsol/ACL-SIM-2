@@ -55,7 +55,7 @@ public class RangeCheckTests
     [Fact]
     public void SideNotMovedTo_IsKept()
     {
-        // Moved only right: the left end is not changed (less than half of it reached).
+        // Moved only right: the left end is not changed (less than 95 % of it reached).
         var s = Roll();
 
         Reached(-3000, 9900).Apply(s);
@@ -73,7 +73,19 @@ public class RangeCheckTests
 
         Assert.Equal(-10474, s.FullLeftPosition);
         Assert.Equal(10002, s.FullRightPosition);
-        Assert.Equal("Full Left not checked, kept, Full Right not checked, kept", changed);
+        Assert.Equal("Full Left not reached, kept, Full Right not reached, kept", changed);
+    }
+
+    [Fact]
+    public void AnEndCounts_From95PercentOfTheEndSetByHand()
+    {
+        // At half of it the lamp lit far too soon (2026-12-18); an end is now moved in by at most 5 %.
+        var s = Roll(); // Full Left -10474: 95 % is -9950.3
+        Assert.False(Reached(-9950).LeftCounts(s));
+        Assert.True(Reached(-9951).LeftCounts(s));
+
+        Reached(-9900, 9900).Apply(s);
+        Assert.Equal(-10474, s.FullLeftPosition); // 94.5 %: not reached, kept
     }
 
     [Fact]

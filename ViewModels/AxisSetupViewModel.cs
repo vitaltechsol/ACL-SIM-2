@@ -166,7 +166,7 @@ public partial class AxisSetupViewModel : ViewModelBase
         {
             if (IsPositionTestEnabled) IsPositionTestEnabled = false;
             if (IsHydraulicTestEnabled) IsHydraulicTestEnabled = false;
-            if (IsCalibrationMode) IsCalibrationMode = false;
+            _ = EndCalibrationModeAsync(); // the drive command onto the control first, then the torque back
             _closed = true;
             IsCheckingRange = false; // the range not accepted is not applied
         }
@@ -268,12 +268,17 @@ public partial class AxisSetupViewModel : ViewModelBase
         var centeringGain = Settings.CenteringGain;
         var centeringGainReversed = Settings.CenteringGainReversedMotor;
         var centeringGainSimulator = Settings.CenteringGainSimulator;
+        var movingTorque = Settings.MovingTorquePercentage;
 
         Settings.CopyFrom(_savedSettingsSnapshot);
 
         Settings.CenteringGain = centeringGain;
         Settings.CenteringGainReversedMotor = centeringGainReversed;
         Settings.CenteringGainSimulator = centeringGainSimulator;
+        // While the motor runs (the moving torque search after Done keeps going when the window closes), Moving Torque
+        // is the axis's: the search sets it as it goes and the ramp follows the setting, so putting the saved value back
+        // stepped the torque mid-search. The search saves its result itself, or puts the value before it back.
+        if (IsCentering) Settings.MovingTorquePercentage = movingTorque;
 
         OnPropertyChanged(string.Empty);
         _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.SendsPositionToSimulator)); // an unsaved switch put back

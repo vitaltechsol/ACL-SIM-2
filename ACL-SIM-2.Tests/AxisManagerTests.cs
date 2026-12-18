@@ -90,6 +90,37 @@ public class AxisManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task FindMovingTorque_NotFound_KeepsTheMovingTorqueSetBefore()
+    {
+        // No drive here, so no torque moves the control: the Moving Torque set before stays, and centering ends.
+        _axis.Settings.MovingTorquePercentage = 37;
+        _manager.CenteringTorqueRampMs = 0;
+        var log = new List<string>();
+
+        Assert.False(await _manager.FindMovingTorqueAsync(log.Add));
+
+        Assert.Equal(37, _axis.Settings.MovingTorquePercentage);
+        Assert.False(_manager.IsCenteringActive);
+        Assert.Contains(log, m => m.Contains("Moving torque NOT found"));
+    }
+
+    [Fact]
+    public async Task FindMovingTorque_RampsStraightToTheFirstTorqueTried_NotToTheOldMovingTorque()
+    {
+        // 2026-12-18: the torque rose to the Moving Torque set before (37 % here) over 3 s, then fell to the search's
+        // 5 % in 0.5 s, and the axis bounced. The centering ramp now heads straight for 5 %.
+        _axis.Settings.MovingTorquePercentage = 37;
+        _manager.CenteringTorqueRampMs = 400;
+        _manager.PrepareCentering(); // as the setup window does, before the motor moves the control
+        _axis.MotorIsMoving = true;
+        var log = new List<string>();
+
+        await _manager.FindMovingTorqueAsync(log.Add);
+
+        Assert.Contains(log, m => m.Contains("Torque raised to 5%"));
+    }
+
+    [Fact]
     public async Task CenterAsync_SendingItsOwnPosition_StopsNotMeasuredByTheMotor_DoesNotCenter()
     {
         // Calibrated by hand, but the motor has not found the stops since: their slack is unknown.
@@ -203,6 +234,45 @@ public class AxisManagerTests : IDisposable
     // ------------------------------------------------------------------
     // Centering torque ramp: Moving Torque is reached gradually, never in one step
     // ------------------------------------------------------------------
+
+    [Fact]
+    public async Task LeavingCalibration_TheTorqueComesBackGradually_AndTheMotorStepRampsOnFromThere()
+    {
+        // 2026-12-18: calibration Done wrote Min Torque (30 % here) in one step as calibration mode ended, and the
+        // moving torque search then ramped from there: the torque jumped as the search started.
+        _axis.Settings.MinTorquePercent = 30;
+        _axis.Settings.MovingTorquePercentage = 5;
+        _axis.CalibrationMode = true;
+        await _manager.UpdateTorqueAsync();
+        Assert.Equal(0, _manager.AppliedTorqueDisplay, 3);
+
+        _manager.RampTorqueFromApplied(10_000); // the setup window, before calibration mode ends
+        _axis.CalibrationMode = false;
+        await _manager.UpdateTorqueAsync();
+        Assert.InRange(_manager.AppliedTorqueDisplay, 0, 3); // just started rising, not 30
+
+        _manager.CenteringTorqueRampMs = 10_000;
+        _manager.PrepareCentering(); // the motor step after Done
+        _axis.MotorIsMoving = true;
+        await _manager.UpdateTorqueAsync();
+        Assert.InRange(_manager.AppliedTorqueDisplay, 0, 3); // rising from there toward 5 %, never via 30
+    }
+
+    [Fact]
+    public async Task ACenteringRun_WithMovingTorqueAlreadyApplied_DoesNotWaitForARamp()
+    {
+        // 2026-12-18: after the moving torque search, the stop search waited 3 s for a ramp from 20 % to 20 %.
+        _axis.Settings.MovingTorquePercentage = 40;
+        _manager.CenteringTorqueRampMs = 400;
+        _axis.MotorIsMoving = true;
+        await _manager.CenterToSimPositionAsync(() => 512.0, _ => { }); // ramps up to 40 %, as the search leaves it
+        Assert.Equal(40, _manager.AppliedTorqueDisplay, 3);
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        await _manager.CenterToSimPositionAsync(() => 512.0, _ => { });
+
+        Assert.True(stopwatch.ElapsedMilliseconds < 300, $"waited {stopwatch.ElapsedMilliseconds} ms");
+    }
 
     [Fact]
     public async Task PrepareCentering_MovingTorqueRisesFromTheTorqueFeltBefore()

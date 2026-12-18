@@ -684,7 +684,7 @@
             <Border Style="{StaticResource CardBorder}" Padding="16,8" Margin="0,0,0,12"
                     HorizontalAlignment="Center" VerticalAlignment="Bottom">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="Finding center" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBlock Text="{Binding MotorActivity}" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,10,0"/>
                     <Viewbox Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,6,0">
                         <Canvas Width="24" Height="24"><Path Data="{StaticResource HandGeometry}" Fill="{StaticResource WarningBrush}"/></Canvas>
                     </Viewbox>

@@ -17,7 +17,9 @@ public partial class AxisSetupViewModel
             if (!SetProperty(ref _isCalibrationMode, value)) return;
             NotifyCalibrationSteps();
 
-            // Torque 0 while calibrating
+            // Torque 0 while calibrating; when it ends, the torque comes back gradually, never in one step (started
+            // before calibration mode is off: the encoder thread would write the normal torque at once first).
+            if (!value) _axisManager?.RampTorqueFromApplied(Services.AxisControl.AxisManager.CalibrationExitTorqueRampMs);
             _axisVm.Underlying.CalibrationMode = value;
 
             // Hydraulic changes are ignored during calibration: catch up with ProSim when it ends.
@@ -72,8 +74,21 @@ public partial class AxisSetupViewModel
     public string LeftLampLabel => AxisName == "Pitch" ? "FWD" : "LEFT";
     public string RightLampLabel => AxisName == "Pitch" ? "AFT" : "RIGHT";
 
-    public string CalibrationGuidanceText
-        => CalibrationGuide.Text(CalibrationStep, AxisName == "Pitch", Settings.SendPositionToSimulator, _centerReached);
+    public string CalibrationGuidanceText => CalibrationGuide.Text(CalibrationStep, AxisName == "Pitch",
+        Settings.SendPositionToSimulator, _centerReached, _motorActivity);
+
+    /// <summary>What the motor is doing after calibration Done (the banner and the step text): null = centering.</summary>
+    private string? _motorActivity;
+
+    /// <summary>The centering banner's title: what the motor is doing ("Finding center" unless a calibration step says).</summary>
+    public string MotorActivity => _motorActivity ?? "Finding center";
+
+    private void SetMotorActivity(string? activity)
+    {
+        _motorActivity = activity;
+        OnPropertyChanged(nameof(MotorActivity));
+        OnPropertyChanged(nameof(CalibrationGuidanceText));
+    }
 
     /// <summary>
     /// Not calibrating, and Center Controls would skip this axis (<see cref="AxisSettings.CenteringBlockedReason"/>; the
@@ -111,7 +126,7 @@ public partial class AxisSetupViewModel
     }
 
     /// <summary>Calibrate, or Done: offered only with the control back near center.</summary>
-    private bool CanToggleCalibrate() => !ShowDoneLabel || _centerReached;
+    private bool CanToggleCalibrate() => !_endingCalibration && (!ShowDoneLabel || _centerReached);
 
     // ---- Last step (an axis that sends its own position): the range reached by hand at the normal torque ----
 
@@ -186,7 +201,7 @@ public partial class AxisSetupViewModel
         _logger?.Log($"[{AxisName}] Range checked by hand: {changed}");
         OnPropertyChanged(nameof(Settings));
         NotifyAxisPositionChanged();
-        ShowToastNotification(bothChecked ? "✓ Calibration complete" : "✓ Calibration complete (an end you did not move to was kept)");
+        ShowToastNotification(bothChecked ? "✓ Calibration complete" : "✓ Calibration complete (an end you did not reach was kept)");
     }
 
     /// <summary>A calibration step changed the axis center or travel.</summary>
@@ -219,7 +234,21 @@ public partial class AxisSetupViewModel
         ShowToastNotification($"✓ {FullRightName} set");
     }
 
-    private void ToggleCalibrate()
+    /// <summary>Calibrate / Done (an async command handler: everything is caught and logged).</summary>
+    private async void ToggleCalibrate()
+    {
+        try
+        {
+            await ToggleCalibrateAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger?.Log($"[{AxisName}] Calibration failed: {ex.Message}");
+            ShowToastNotification("⚠ Calibration failed (see the log)");
+        }
+    }
+
+    private async Task ToggleCalibrateAsync()
     {
         if (!IsCalibrationMode)
         {
@@ -235,13 +264,12 @@ public partial class AxisSetupViewModel
             ShowToastNotification("⚠ Bring the control back to center first");
             return;
         }
-        var centerSetNow = _calibration.IsCenterSet;
         if (_calibration.Finish())
         {
             OnPropertyChanged(nameof(Reversed));
             OnPropertyChanged(nameof(Settings));
         }
-        IsCalibrationMode = false; // torque back
+        await EndCalibrationModeAsync(); // torque back, without pulling the control anywhere
 
         // Save the calibration at once; closing the window keeps it (not put back to the old values) even if the save
         // failed: it stays applied in memory and Save can be retried.
@@ -268,39 +296,77 @@ public partial class AxisSetupViewModel
             return;
         }
 
-        // An axis that sends its own position: the simulator cannot show its center. The center set by hand is the
-        // axis center; the motor finds both stops at Moving Torque (it takes up the slack the hand did not), the
-        // differences from Full Left / Right are saved for Center Controls, and the control is parked at center.
-        // Without Set Center the motor finds the center on the left stop, as Center Controls.
+        ShowToastNotification("↻ Hands off: finding the ideal moving torque…");
+
+        // An axis that sends its own position: the simulator cannot show its center. The center set by hand (the steps
+        // always set it) is the axis center; the motor finds both stops at Moving Torque (it takes up the slack the hand
+        // did not), the differences from Full Left / Right are saved for Center Controls, and the control is parked at
+        // center.
         if (Settings.SendPositionToSimulator)
         {
-            if (centerSetNow)
-            {
-                ShowToastNotification("↻ Hands off: the motor is finding the end stops…");
-                _ = MeasureStopsThenCheckRangeAsync(_axisManager);
-                return;
-            }
-            if (!Settings.MotorStopsMeasured)
-            {
-                ShowToastNotification("⚠ Calibrate again, starting with Set Center");
-                return;
-            }
-            ShowToastNotification("↻ Hands off: centering…");
-            _ = RunCalibrationCenteringAsync(log => _axisManager.CenterOnHardStopsAsync(log),
-                "✓ Calibration complete", "⚠ Centering failed (see the log)");
+            _ = MeasureStopsThenCheckRangeAsync(_axisManager);
             return;
         }
 
-        // Center Controls for this axis, so the center matches ProSim's
-        ShowToastNotification("↻ Hands off: centering…");
-        _ = RunCalibrationCenteringAsync(log => _axisManager.CenterToSimPositionAsync(_getSimValue, log),
+        // Center Controls for this axis, so the center matches ProSim's, at the Moving Torque found first
+        _ = RunCalibrationCenteringAsync(
+            WithMovingTorque(_axisManager, log => _axisManager.CenterToSimPositionAsync(_getSimValue, log), "Finding center"),
             "✓ Calibration complete", "⚠ Centering failed (see the log)");
     }
 
+    private bool _endingCalibration; // EndCalibrationModeAsync runs: no second Done meanwhile
+
     /// <summary>
-    /// Runs the centering after Done (<paramref name="center"/>: <see cref="Services.AxisControl.AxisManager.CenterToSimPositionAsync"/>,
-    /// or <see cref="Services.AxisControl.AxisManager.MeasureMotorStopsAsync"/> or <see cref="Services.AxisControl.AxisManager.CenterOnHardStopsAsync"/> for an axis that sends its own
-    /// position) with the autopilot disengaged and the sim held (<see cref="Services.Simulator.IAircraftManager.HoldForCenteringAsync"/>;
+    /// Calibration ends (Done, or the window closes): the drive command is first moved onto the control, while the
+    /// torque is still 0 (<see cref="Services.AxisControl.AxisManager.SyncDriveCommandToControlAsync"/>: else the drive
+    /// pulls the control to where it was when calibration began as the torque comes back), then calibration mode ends
+    /// and the torque comes back gradually.
+    /// </summary>
+    private async Task EndCalibrationModeAsync()
+    {
+        if (!IsCalibrationMode || _endingCalibration) return;
+        _endingCalibration = true;
+        CommandManager.InvalidateRequerySuggested();
+        try
+        {
+            if (_axisManager != null) await _axisManager.SyncDriveCommandToControlAsync(m => _logger?.Log(m));
+        }
+        finally
+        {
+            _endingCalibration = false;
+            IsCalibrationMode = false;
+        }
+    }
+
+    /// <summary>Set by a calibration step that failed with its own message; <see cref="RunCalibrationCenteringAsync"/> shows it.</summary>
+    private string? _stepFailedToast;
+
+    /// <summary>
+    /// Calibration Done, every axis: first the Moving Torque is found (<see cref="Services.AxisControl.AxisManager.FindMovingTorqueAsync"/>),
+    /// then <paramref name="next"/> (the motor moving the control) runs at it. Nothing more runs if no torque is found.
+    /// </summary>
+    /// <param name="nextActivity">What the motor does next, for the banner and the toast ("Finding center").</param>
+    private Func<Action<string>, Task<bool>> WithMovingTorque(Services.AxisControl.AxisManager manager,
+        Func<Action<string>, Task<bool>> next, string nextActivity) => async log =>
+    {
+        SetMotorActivity("Finding ideal moving torque");
+        if (!await manager.FindMovingTorqueAsync(log))
+        {
+            _stepFailedToast = "⚠ Calibration failed: the motor could not move the control smoothly (see the log)";
+            return false;
+        }
+        // Saved to disk by the axis: shown in the window, and kept when it closes.
+        _savedSettingsSnapshot.MovingTorquePercentage = Settings.MovingTorquePercentage;
+        OnPropertyChanged(nameof(MovingTorquePercentage));
+        SetMotorActivity(nextActivity);
+        ShowToastNotification($"↻ Moving torque set to {Settings.MovingTorquePercentage:F0}%. Hands off: {nextActivity.ToLowerInvariant()}…");
+        return await next(log);
+    };
+
+    /// <summary>
+    /// Runs the motor steps after Done (<paramref name="center"/>, after the moving torque search: <see cref="Services.AxisControl.AxisManager.CenterToSimPositionAsync"/>,
+    /// or <see cref="Services.AxisControl.AxisManager.MeasureMotorStopsAsync"/> for an axis that sends its own position)
+    /// with the autopilot disengaged and the sim held (<see cref="Services.Simulator.IAircraftManager.HoldForCenteringAsync"/>;
     /// not centered if it refuses), showing the centering overlay. Keeps running when the window closes.
     /// </summary>
     /// <returns>True when the centering succeeded.</returns>
@@ -308,6 +374,7 @@ public partial class AxisSetupViewModel
     {
         var simHeld = false;
         var ok = false;
+        _stepFailedToast = null;
         try
         {
             TryDisengageMcpAutopilot();
@@ -341,7 +408,7 @@ public partial class AxisSetupViewModel
             _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPosition));
 
             ok = await center(message => _logger?.Log($"[{AxisName}] {message}"));
-            ShowToastNotification(ok ? succeeded : failed);
+            ShowToastNotification(ok ? succeeded : _stepFailedToast ?? failed);
         }
         catch (Exception ex)
         {
@@ -354,6 +421,7 @@ public partial class AxisSetupViewModel
             _axisVm.Underlying.RecalculateTorqueTarget();
             _axisVm.Underlying.MotorIsMoving = false;
             _axisVm.IsCentering = false;
+            SetMotorActivity(null);
             _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.MotorIsMoving));
             _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPosition));
             OnPropertyChanged(nameof(IsCentering));
@@ -368,12 +436,13 @@ public partial class AxisSetupViewModel
     }
 
     /// <summary>
-    /// Calibration Done, an axis that sends its own position: the motor finds the stops (second step), then the range
-    /// reached by hand at the normal torque is checked (last step, <see cref="IsCheckingRange"/>).
+    /// Calibration Done, an axis that sends its own position: the motor finds the moving torque, then the stops at it
+    /// (second step), then the range reached by hand at the normal torque is checked (last step, <see cref="IsCheckingRange"/>).
     /// </summary>
     private async Task MeasureStopsThenCheckRangeAsync(Services.AxisControl.AxisManager axisManager)
     {
-        var ok = await RunCalibrationCenteringAsync(log => axisManager.MeasureMotorStopsAsync(log),
+        var ok = await RunCalibrationCenteringAsync(
+            WithMovingTorque(axisManager, log => axisManager.MeasureMotorStopsAsync(log), "Finding the end stops"),
             "✓ Now move the control to both ends", "⚠ Calibration failed: the end stops were not found (see the log)");
         if (!ok) return;
 

@@ -151,8 +151,12 @@
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="FocusRing" Property="Opacity" Value="1"/>
                         </Trigger>
+                        <!-- Disabled: the fill (teal or grey) mostly faded into the card, so a disabled teal button is a
+                             dark teal, not a dimmed bright one that still looks clickable; muted text, no focus ring -->
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.4"/>
+                            <Setter TargetName="Bg" Property="Opacity" Value="0.25"/>
+                            <Setter TargetName="FocusRing" Property="Opacity" Value="0"/>
+                            <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

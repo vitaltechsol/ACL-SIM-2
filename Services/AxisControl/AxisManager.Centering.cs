@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using ACL_SIM_2.Models;
+using ACL_SIM_2.Services.Hardware;
 using ACL_SIM_2.Services.Infrastructure;
 
 namespace ACL_SIM_2.Services.AxisControl;
@@ -146,6 +147,81 @@ public partial class AxisManager
     }
 
     /// <summary>
+    /// Calibration Done, before the motor moves the control on its own: finds the lowest torque that moves it smoothly
+    /// out to 85 % of its longer side, at 8 RPM (<see cref="MovingTorqueFinder"/>), and makes that plus 15 % the Moving
+    /// Torque, in memory and in the settings file. The torque rises gradually from where it is to the search's start,
+    /// and each torque tried is ramped in, never stepped; if none is smooth, the Moving Torque set before is ramped back
+    /// and kept.
+    /// </summary>
+    /// <returns>True when a Moving Torque was found and applied.</returns>
+    public async Task<bool> FindMovingTorqueAsync(Action<string> log, CancellationToken cancellationToken = default)
+    {
+        var settings = _axis.Settings;
+        var options = new MovingTorqueOptions();
+        var before = settings.MovingTorquePercentage;
+        var found = false;
+
+        // Start low: the centering ramp (PrepareCentering's, already running; it reads the setting as it goes) heads
+        // straight to the search's first torque. Before, it rose to the Moving Torque set before over 3 s and then fell
+        // to 5 % in 0.5 s, and the axis bounced (2026-12-18).
+        settings.MovingTorquePercentage = options.StartPercent;
+        try
+        {
+            // Not refused before the axis is calibrated: this is part of its calibration.
+            return await RunCenteringAsync($"Finding the moving torque (now {before:F0} %)", requireCalibration: false, log,
+                cancellationToken, async stopwatch =>
+                {
+                    var finder = new MovingTorqueFinder(_axisMovement,
+                        (percent, ct) => RampMovingTorqueToAsync(percent, options.TorqueRampMs(AppliedTorqueDisplay, percent), ct), options,
+                        log: m => log($"[{_name}] {m}"));
+                    var result = await Task.Run(() => finder.FindAsync(
+                        Math.Min(Math.Abs(settings.FullLeftPosition), Math.Abs(settings.FullRightPosition)) * options.MoveTravelFraction,
+                        settings.FullLeftPosition * options.EndTravelFraction, settings.FullRightPosition * options.EndTravelFraction,
+                        cancellationToken));
+                    log($"[{_name}] Moving torque {(result.Succeeded ? "found" : "NOT found")} in {stopwatch.ElapsedMilliseconds} ms ({result.Detail})");
+                    if (!result.Succeeded) return false;
+
+                    await RampMovingTorqueToAsync(result.MovingTorque, options.TorqueRampMs(AppliedTorqueDisplay, result.MovingTorque), cancellationToken);
+                    SaveToSettingsFile(onDisk => onDisk.MovingTorquePercentage = result.MovingTorque, "moving torque", log);
+                    found = true;
+                    return true;
+                });
+        }
+        finally
+        {
+            // Not found (or refused): back to the Moving Torque set before, ramped from the torque the search left.
+            if (!found) _ = RampMovingTorqueToAsync(before, options.TorqueRampMs(AppliedTorqueDisplay, before));
+        }
+    }
+
+    /// <summary>
+    /// Calibration ends, torque still 0: moves the drive command onto the control. Calibrating, the control is moved by
+    /// hand at torque 0 while the drive command stays where it was (Set Center does not move it), so as the torque came
+    /// back the drive pulled the control there, as fast as its speed limit allows: the axis jumped as calibration Done
+    /// started the motor, however gradually the torque rose (2026-12-18). Moving the command takes no torque and moves
+    /// nothing (<see cref="ServoMotion.SyncCommandToControlAsync"/>).
+    /// </summary>
+    public Task SyncDriveCommandToControlAsync(Action<string>? log = null) => Task.Run(async () =>
+    {
+        if (!_axisMovement.IsAvailable) return;
+        var motion = new ServoMotion(_axisMovement, (ms, ct) => Task.Delay(ms, ct), settlePollMs: 30, settleStableUnits: 3,
+            settleStableSamples: 2, AxisMovement.CountsPerRev);
+        try
+        {
+            var off = await motion.SyncCommandToControlAsync(CommandSyncRpm, CancellationToken.None);
+            if (Math.Abs(off) >= 2)
+                log?.Invoke($"[{_name}] Drive command moved onto the control ({off:+0;-0} units off) before the torque comes back");
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"[{_name}] Could not move the drive command onto the control: {ex.Message}");
+        }
+    });
+
+    /// <summary>Speed of <see cref="SyncDriveCommandToControlAsync"/>: only the command moves (torque 0), so it can be quick.</summary>
+    private const int CommandSyncRpm = 60;
+
+    /// <summary>
     /// Every centering run. Refused when disposed or, with <paramref name="requireCalibration"/>, when the axis may not
     /// be centered (<see cref="AxisSettings.CenteringBlockedReason"/>: its travel would be a guess); either way the
     /// centering state <see cref="PrepareCentering"/> may have started is ended. Otherwise: logs <paramref name="start"/>,
@@ -209,12 +285,16 @@ public partial class AxisManager
     }
 
     /// <summary>
-    /// Start of a centering run: Moving Torque ramp (kept if <see cref="PrepareCentering"/> started it), the configured
-    /// centering speed even without hydraulic power, and the speed loop PI (centering needs the integral to land exactly).
+    /// Start of a centering run: Moving Torque ramp (kept if <see cref="PrepareCentering"/> started it; none when Moving
+    /// Torque is already applied: after the moving torque search, the stop search waited 3 s for a ramp from 20 % to
+    /// 20 %, 2026-12-18), the configured centering speed even without hydraulic power, and the speed loop PI (centering
+    /// needs the integral to land exactly).
     /// </summary>
     private async Task BeginCenteringAsync()
     {
-        StartMovingTorqueRamp(CenteringTorqueRampMs, unlessRunning: true);
+        var movingTorqueApplied = _axis.MotorIsMoving
+            && Math.Abs(AppliedTorqueDisplay - _axis.Settings.MovingTorquePercentage) < 0.01;
+        if (!movingTorqueApplied) StartMovingTorqueRamp(CenteringTorqueRampMs, unlessRunning: true);
         _isCenteringActive = true;
         ApplyCenteringSpeed();
         await Task.Run(UpdateSpeedLoopMode);

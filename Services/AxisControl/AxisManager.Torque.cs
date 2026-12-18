@@ -144,6 +144,18 @@ public partial class AxisManager
         => RunTorqueRampAsync(MovingTorqueRampRemainingMs, cancellationToken);
 
     /// <summary>
+    /// Sets Moving Torque to <paramref name="percent"/>, reached from the torque applied now over
+    /// <paramref name="durationMs"/> (never in one step); completes once applied. Nothing to do when already applied.
+    /// </summary>
+    private Task RampMovingTorqueToAsync(double percent, int durationMs, CancellationToken cancellationToken = default)
+    {
+        _axis.Settings.MovingTorquePercentage = percent;
+        if (Math.Abs(AppliedTorqueDisplay - percent) < 0.01) return Task.CompletedTask;
+        StartMovingTorqueRamp(durationMs);
+        return RunMovingTorqueRampAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// Leaves Moving Torque without a step: the torque falls from the torque applied now to the normal torque for the
     /// position over <paramref name="durationMs"/> (<see cref="ApplyReleaseRamp"/>). Clears MotorIsMoving.
     /// </summary>
@@ -151,14 +163,35 @@ public partial class AxisManager
     {
         lock (_torqueLock)
         {
-            var applied = Volatile.Read(ref _appliedTorqueDisplay);
-            _releaseRampFrom = double.IsNaN(applied) ? 0.0 : applied;
-            _releaseRampMs = durationMs;
-            _releaseRampStartTick = Math.Max(1, Environment.TickCount64);
+            StartReleaseRamp(durationMs);
             _axis.MotorIsMoving = false;
         }
         _observer?.StateChanged(AxisStateChange.MotorIsMoving);
         _ = Task.Run(() => RunTorqueRampAsync(ReleaseRampRemainingMs));
+    }
+
+    /// <summary>How long the torque takes to come back when calibration ends (<see cref="RampTorqueFromApplied"/>).</summary>
+    public const int CalibrationExitTorqueRampMs = 1000;
+
+    /// <summary>
+    /// The next torque change happens over <paramref name="durationMs"/> from the torque applied now instead of in one
+    /// step. Leaving calibration (torque 0): call it before turning calibration mode off, so the encoder thread never
+    /// writes the normal torque in one step first (calibration Done jumped to Min Torque, then the moving torque search
+    /// ramped from there, 2026-12-18). A Moving Torque ramp started after it takes over from where this one is.
+    /// </summary>
+    public void RampTorqueFromApplied(int durationMs)
+    {
+        lock (_torqueLock) StartReleaseRamp(durationMs);
+        _ = Task.Run(() => RunTorqueRampAsync(ReleaseRampRemainingMs));
+    }
+
+    // Caller holds _torqueLock.
+    private void StartReleaseRamp(int durationMs)
+    {
+        var applied = Volatile.Read(ref _appliedTorqueDisplay);
+        _releaseRampFrom = double.IsNaN(applied) ? 0.0 : applied;
+        _releaseRampMs = durationMs;
+        _releaseRampStartTick = Math.Max(1, Environment.TickCount64);
     }
 
     // Caller holds _torqueLock.

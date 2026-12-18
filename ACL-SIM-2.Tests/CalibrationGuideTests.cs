@@ -40,6 +40,14 @@ public class CalibrationGuideTests
     }
 
     [Fact]
+    public void MotorMoving_SaysWhatTheMotorIsDoing()
+    {
+        Assert.Equal("Hands off · Finding ideal moving torque.",
+            CalibrationGuide.Text(MotorMoving, false, true, false, "Finding ideal moving torque"));
+        Assert.Equal("Hands off · The motor is moving the control.", CalibrationGuide.Text(MotorMoving, false, true, false));
+    }
+
+    [Fact]
     public void BackAtCenterBeforeDone_TheCenterLampLights_AndHandsOffWarns()
     {
         Assert.Equal(Lit, CalibrationGuide.Center(ReturnToCenter, centerReached: true));

@@ -61,7 +61,9 @@ public static class CalibrationGuide
     /// <param name="sendsPosition">Send position to simulator: Done makes the motor find the stops, and the range
     /// check by hand is the last step.</param>
     /// <param name="centerReached">The control is back near center before Done.</param>
-    public static string Text(CalibrationStep step, bool pitch, bool sendsPosition, bool centerReached)
+    /// <param name="motorActivity">While the motor moves the control: what it is doing ("Finding ideal moving torque").</param>
+    public static string Text(CalibrationStep step, bool pitch, bool sendsPosition, bool centerReached,
+        string? motorActivity = null)
     {
         var steps = sendsPosition ? 5 : 4;
         return step switch
@@ -74,7 +76,7 @@ public static class CalibrationGuide
             CalibrationStep.ReturnToCenter =>
                 $"Step 4 of {steps} · Click Done, then let go of the control. The controls will move" +
                 (sendsPosition ? ": the motor drives into both stops, then to center." : "."),
-            CalibrationStep.MotorMoving => "Hands off · The motor is moving the control.",
+            CalibrationStep.MotorMoving => $"Hands off · {motorActivity ?? "The motor is moving the control"}.",
             CalibrationStep.CheckRange =>
                 "Step 5 of 5 · Move the control by hand to both ends, as in flight: each end lights up once reached. " +
                 "Then click Accept Range (an end you do not reach is moved in to where you got).",

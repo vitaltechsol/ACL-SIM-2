@@ -111,12 +111,29 @@ internal sealed class SimulatedServo : IServoAxis
     /// <summary>Simulated time of the first relative move, or null if none was issued.</summary>
     public long? FirstMoveAtMs { get; private set; }
 
+    /// <summary>
+    /// Stick-slip (too little torque for the friction): the control stays put until the deviation reaches this, then
+    /// slips until it is below a fifth of it, and sticks again. 0 = none.
+    /// </summary>
+    public double StickUnits { get; set; }
+    private bool _slipping;
+    /// <summary>The fastest the control can follow (too little torque to keep up at speed). Infinity = no limit.</summary>
+    public double MaxFeedbackUnitsPerMs { get; set; } = double.PositiveInfinity;
+
+    /// <summary>
+    /// Each move's command ends this many units short of its target, as a drive whose command does not land exactly
+    /// where the app computed it (a few units off: the moving torque search waited out its timeouts, 2026-12-18).
+    /// </summary>
+    public double MoveShortfallUnits { get; set; }
+
     /// <summary>Mechanical end stops: feedback cannot go beyond these (the command can, building deviation).</summary>
     public double MinStop { get; set; } = double.NegativeInfinity;
     public double MaxStop { get; set; } = double.PositiveInfinity;
 
     public bool IsAvailable { get; set; } = true;
     public bool ThrowOnRead { get; set; }
+    /// <summary>Reports the deviation as the drive does: at most ±9999 (Dn03), however far the command really is.</summary>
+    public bool ClampDeviationReading { get; set; }
 
     public List<string> Calls { get; } = new();
 
@@ -126,7 +143,10 @@ internal sealed class SimulatedServo : IServoAxis
         {
             if (ThrowOnRead) throw new InvalidOperationException("Modbus read failed");
             Calls.Add("Read");
-            return new ServoPositionSnapshot(Feedback, Command - Feedback);
+            var deviation = Command - Feedback;
+            if (ClampDeviationReading)
+                deviation = Math.Clamp(deviation, -ServoPositionSnapshot.DeviationLimit, ServoPositionSnapshot.DeviationLimit);
+            return new ServoPositionSnapshot(Feedback, deviation);
         }
     }
 
@@ -156,6 +176,8 @@ internal sealed class SimulatedServo : IServoAxis
                     break;
             }
             _moveSpeed = UseRpmSpeed ? Math.Max(1, rpm) * 10000.0 / 60000.0 : CommandSpeedUnitsPerMs;
+            if (Math.Abs(encoderUnits) > MoveShortfallUnits)
+                _moveTarget -= Math.Sign(encoderUnits) * MoveShortfallUnits;
         }
     }
 
@@ -223,8 +245,18 @@ internal sealed class SimulatedServo : IServoAxis
                 }
                 else
                 {
-                    Feedback += (Command - Feedback) * FollowPerMs;
-                    if (Math.Abs(Command - Feedback) < 0.5) Feedback = Command;
+                    var deviation = Command - Feedback;
+                    if (StickUnits > 0)
+                    {
+                        if (!_slipping && Math.Abs(deviation) >= StickUnits) _slipping = true;
+                        else if (_slipping && Math.Abs(deviation) < StickUnits / 5) _slipping = false;
+                    }
+                    if (StickUnits <= 0 || _slipping)
+                    {
+                        var step = Math.Clamp(deviation * FollowPerMs, -MaxFeedbackUnitsPerMs, MaxFeedbackUnitsPerMs);
+                        Feedback += step;
+                        if (Math.Abs(Command - Feedback) < 0.5) Feedback = Command;
+                    }
                     Feedback = Math.Clamp(Feedback, MinStop, MaxStop);
                 }
 

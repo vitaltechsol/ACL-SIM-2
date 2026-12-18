@@ -10,8 +10,11 @@ namespace ACL_SIM_2.Models;
 /// </summary>
 public sealed class RangeCheck
 {
-    /// <summary>A side counts only once the control went at least this fraction of its calibrated end: not moved that way otherwise.</summary>
-    public const double MinSideFraction = 0.5;
+    /// <summary>
+    /// An end counts as reached (its lamp lights) once the control went at least this fraction of the end set by hand:
+    /// at half of it the lamp lit far too soon (2026-12-18). So an end is moved in by at most the rest.
+    /// </summary>
+    public const double MinSideFraction = 0.95;
 
     /// <summary>Furthest left reached, from center (0 or negative).</summary>
     public double ReachedLeft { get; private set; }
@@ -36,7 +39,7 @@ public sealed class RangeCheck
     /// <summary>
     /// Moves Full Left / Full Right in to the range reached where the hand fell short of them (only sides that count),
     /// keeping the stops as the motor found them (the offsets change by as much). Returns what happened to each end:
-    /// moved in, reached (kept), or not checked (kept: the control did not go far enough that way).
+    /// moved in, reached (kept), or not reached (kept: the control did not get near enough that end).
     /// </summary>
     public string Apply(AxisSettings s)
     {
@@ -45,7 +48,7 @@ public sealed class RangeCheck
         var motorRight = s.MotorFullRightPosition;
 
         string left, right;
-        if (!LeftCounts(s)) left = "Full Left not checked, kept";
+        if (!LeftCounts(s)) left = "Full Left not reached, kept";
         else if (ReachedLeft > s.FullLeftPosition)
         {
             left = $"Full Left {s.FullLeftPosition:F0} → {ReachedLeft:F0}";
@@ -53,7 +56,7 @@ public sealed class RangeCheck
         }
         else left = "Full Left reached";
 
-        if (!RightCounts(s)) right = "Full Right not checked, kept";
+        if (!RightCounts(s)) right = "Full Right not reached, kept";
         else if (ReachedRight < s.FullRightPosition)
         {
             right = $"Full Right +{s.FullRightPosition:F0} → +{ReachedRight:F0}";
