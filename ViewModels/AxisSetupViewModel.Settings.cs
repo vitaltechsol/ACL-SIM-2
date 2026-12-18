@@ -202,7 +202,8 @@ public partial class AxisSetupViewModel
         set
         {
             if (!SetProperty(Settings.SendPositionToSimulator, value, v => Settings.SendPositionToSimulator = v)) return;
-            NotifyCalibrationSteps(); // the Sim tile is not checked against the steps then
+            NotifyCalibrationSteps(); // the Sim tile is not checked against the steps then; the step count changes
+            _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.SendsPositionToSimulator)); // the main window's marker
         }
     }
 

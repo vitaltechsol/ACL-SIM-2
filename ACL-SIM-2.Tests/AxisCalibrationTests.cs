@@ -174,4 +174,31 @@ public class AxisCalibrationTests
         _calibration.SetFullRight(8000);
         Assert.False(_axis.Settings.MotorStopsMeasured);
     }
+
+    // Manual §7, step 4: Done only with the control back near the center set (5 % of the shorter side).
+    [Theory]
+    [InlineData(5000, true)]
+    [InlineData(5150, true)]   // 150 of the shorter side's 3000: 5 %
+    [InlineData(4850, true)]
+    [InlineData(5151, false)]
+    [InlineData(2000, false)]  // still at full left
+    public void IsNearCenter_WithinFivePercentOfTheShorterSide(double raw, bool near)
+    {
+        _calibration.SetCenter(5000);
+        _calibration.SetFullLeft(2000);  // -3000
+        _calibration.SetFullRight(9000); // +4000
+
+        Assert.Equal(near, _calibration.IsNearCenter(raw));
+    }
+
+    [Fact]
+    public void IsNearCenter_ReversedEndsBeforeDone_UsesTheirSize()
+    {
+        _calibration.SetCenter(5000);
+        _calibration.SetFullLeft(8000);  // +3000: the encoder counts the other way, flipped at Done
+        _calibration.SetFullRight(1000); // -4000
+
+        Assert.True(_calibration.IsNearCenter(4860));
+        Assert.False(_calibration.IsNearCenter(4800));
+    }
 }

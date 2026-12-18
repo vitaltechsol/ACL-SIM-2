@@ -122,6 +122,9 @@ public partial class AxisViewModel : INotifyPropertyChanged
 
     public bool IsReversed => _axis.Settings.ReversedMotor;
 
+    /// <summary>The axis sends its own position to the simulator (main window marker; Center Controls uses its left hard stop).</summary>
+    public bool SendsPositionToSimulator => _axis.Settings.SendPositionToSimulator;
+
     public bool HydraulicsOn => _axis.HydraulicsOn;
 
     public bool AutopilotOn => _axis.AutopilotOn;

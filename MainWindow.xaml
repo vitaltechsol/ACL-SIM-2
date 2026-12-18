@@ -94,6 +94,15 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="IsHitTestVisible" Value="True"/>
         </Style>
+        <!-- "SIM" marker by the axis name: the axis sends its own position to the simulator -->
+        <Style x:Key="SimMarker" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource InfoSoftBrush}"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Padding" Value="5,1"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="ToolTip" Value="Sends its position to the simulator (read by the motor encoder). Center Controls centers it on its left hard stop."/>
+        </Style>
         <Style x:Key="DangerCompactButton" TargetType="Button" BasedOn="{StaticResource CompactButton}">
             <Setter Property="Background" Value="{StaticResource DangerBrush}"/>
             <Setter Property="Foreground" Value="#2A0B0B"/>
@@ -199,7 +208,12 @@
                             <ColumnDefinition/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Pitch" Style="{StaticResource AxisTitle}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Pitch" Style="{StaticResource AxisTitle}"/>
+                            <Border Style="{StaticResource SimMarker}" Visibility="{Binding Pitch.SendsPositionToSimulator, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="SIM" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource InfoBrush}"/>
+                            </Border>
+                        </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                             <CheckBox Content="Enabled" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" Margin="0,0,12,0"
                                       IsChecked="{Binding Pitch.Enabled, Mode=TwoWay}"/>
@@ -261,9 +275,12 @@
                     <Border Grid.Row="1" Style="{StaticResource CenteringOverlay}"
                             Visibility="{Binding Pitch.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Viewbox Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <Canvas Width="24" Height="24"><Path Data="{StaticResource HandGeometry}" Fill="{StaticResource WarningBrush}"/></Canvas>
+                            </Viewbox>
                             <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                                 <TextBlock Text="Finding center" FontSize="13" FontWeight="Bold"/>
-                                <TextBlock Text="Do not touch controls" FontSize="11" Foreground="{StaticResource WarningBrush}"/>
+                                <TextBlock Text="Hands off: do not touch the control" FontSize="11" Foreground="{StaticResource WarningBrush}"/>
                             </StackPanel>
                             <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" VerticalAlignment="Center"
                                     Command="{Binding CancelCenteringCommand}" CommandParameter="Pitch"/>
@@ -284,7 +301,12 @@
                             <ColumnDefinition/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Roll" Style="{StaticResource AxisTitle}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Roll" Style="{StaticResource AxisTitle}"/>
+                            <Border Style="{StaticResource SimMarker}" Visibility="{Binding Roll.SendsPositionToSimulator, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="SIM" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource InfoBrush}"/>
+                            </Border>
+                        </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                             <CheckBox Content="Enabled" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" Margin="0,0,12,0"
                                       IsChecked="{Binding Roll.Enabled, Mode=TwoWay}"/>
@@ -343,9 +365,12 @@
                     <Border Grid.Row="1" Style="{StaticResource CenteringOverlay}"
                             Visibility="{Binding Roll.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Viewbox Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <Canvas Width="24" Height="24"><Path Data="{StaticResource HandGeometry}" Fill="{StaticResource WarningBrush}"/></Canvas>
+                            </Viewbox>
                             <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                                 <TextBlock Text="Finding center" FontSize="13" FontWeight="Bold"/>
-                                <TextBlock Text="Do not touch controls" FontSize="11" Foreground="{StaticResource WarningBrush}"/>
+                                <TextBlock Text="Hands off: do not touch the control" FontSize="11" Foreground="{StaticResource WarningBrush}"/>
                             </StackPanel>
                             <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" VerticalAlignment="Center"
                                     Command="{Binding CancelCenteringCommand}" CommandParameter="Roll"/>
@@ -366,7 +391,12 @@
                             <ColumnDefinition/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Rudder" Style="{StaticResource AxisTitle}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Rudder" Style="{StaticResource AxisTitle}"/>
+                            <Border Style="{StaticResource SimMarker}" Visibility="{Binding Rudder.SendsPositionToSimulator, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="SIM" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource InfoBrush}"/>
+                            </Border>
+                        </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                             <CheckBox Content="Enabled" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" Margin="0,0,12,0"
                                       IsChecked="{Binding Rudder.Enabled, Mode=TwoWay}"/>
@@ -422,9 +452,12 @@
                     <Border Grid.Row="1" Style="{StaticResource CenteringOverlay}"
                             Visibility="{Binding Rudder.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Viewbox Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <Canvas Width="24" Height="24"><Path Data="{StaticResource HandGeometry}" Fill="{StaticResource WarningBrush}"/></Canvas>
+                            </Viewbox>
                             <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                                 <TextBlock Text="Finding center" FontSize="13" FontWeight="Bold"/>
-                                <TextBlock Text="Do not touch controls" FontSize="11" Foreground="{StaticResource WarningBrush}"/>
+                                <TextBlock Text="Hands off: do not touch the control" FontSize="11" Foreground="{StaticResource WarningBrush}"/>
                             </StackPanel>
                             <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" VerticalAlignment="Center"
                                     Command="{Binding CancelCenteringCommand}" CommandParameter="Rudder"/>
@@ -445,7 +478,12 @@
                             <ColumnDefinition/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Tiller" Style="{StaticResource AxisTitle}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Tiller" Style="{StaticResource AxisTitle}"/>
+                            <Border Style="{StaticResource SimMarker}" Visibility="{Binding Tiller.SendsPositionToSimulator, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="SIM" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource InfoBrush}"/>
+                            </Border>
+                        </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                             <CheckBox Content="Enabled" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" Margin="0,0,12,0"
                                       IsChecked="{Binding Tiller.Enabled, Mode=TwoWay}"/>
@@ -499,9 +537,12 @@
                     <Border Grid.Row="1" Style="{StaticResource CenteringOverlay}"
                             Visibility="{Binding Tiller.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Viewbox Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <Canvas Width="24" Height="24"><Path Data="{StaticResource HandGeometry}" Fill="{StaticResource WarningBrush}"/></Canvas>
+                            </Viewbox>
                             <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                                 <TextBlock Text="Finding center" FontSize="13" FontWeight="Bold"/>
-                                <TextBlock Text="Do not touch controls" FontSize="11" Foreground="{StaticResource WarningBrush}"/>
+                                <TextBlock Text="Hands off: do not touch the control" FontSize="11" Foreground="{StaticResource WarningBrush}"/>
                             </StackPanel>
                             <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" VerticalAlignment="Center"
                                     Command="{Binding CancelCenteringCommand}" CommandParameter="Tiller"/>

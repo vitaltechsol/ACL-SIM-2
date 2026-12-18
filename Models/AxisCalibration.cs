@@ -12,6 +12,11 @@ public sealed class AxisCalibration
     public const double CenterTolerancePercent = 0.8;
     /// <summary>ProSim within this of -100 / +100 % counts as at full travel for Set Full Left / Right.</summary>
     public const double EndTolerancePercent = 2.0;
+    /// <summary>
+    /// Before Done the control is brought back to center by hand: within this fraction of the shorter side's travel of
+    /// the center set (<see cref="IsNearCenter"/>), or Done is not offered.
+    /// </summary>
+    public const double DoneCenterToleranceFraction = 0.05;
 
     private readonly Axis _axis;
     private double _displayOffset; // -raw encoder at the center set this session, so the window shows center as 0
@@ -27,6 +32,19 @@ public sealed class AxisCalibration
     {
         _displayOffset = 0;
         IsCenterSet = IsFullLeftSet = IsFullRightSet = false;
+    }
+
+    /// <summary>
+    /// Whether the control (<paramref name="rawEncoder"/>) is back near the axis center: within
+    /// <see cref="DoneCenterToleranceFraction"/> of the shorter side's travel (either sign: before Done the ends of a
+    /// reversed motor are still on the wrong sides). True when there is no travel to measure against.
+    /// </summary>
+    public bool IsNearCenter(double rawEncoder)
+    {
+        var s = _axis.Settings;
+        var travel = Math.Min(Math.Abs(s.FullLeftPosition), Math.Abs(s.FullRightPosition));
+        if (travel <= 0) return true;
+        return Math.Abs(rawEncoder - _axis.EncoderCenterOffset) <= travel * DoneCenterToleranceFraction;
     }
 
     /// <summary>The control position the window shows while calibrating: relative to the center set this session.</summary>

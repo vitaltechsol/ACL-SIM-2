@@ -200,7 +200,17 @@ Follow the sequential steps that appear:
 | **1** | Set Center | Hold the control at the neutral/center position and click. This defines encoder `0`. |
 | **2** | Set Full Left (Pitch: Set Full Forward) | Move the control to full left (or full forward for pitch) and click. Stores the negative distance from center. |
 | **3** | Set Full Right (Pitch: Set Full Back) | Move the control to full right (or full back for pitch) and click. Stores the positive distance from center. |
-| **4** | Done | The window says in red: *Center the control and click Done. The controls will move.* Return the control to center, then click **Done** to exit calibration, and keep hands clear: the torque comes back and the control may move. |
+| **4** | Done | Bring the control back to center. **Done** is offered only once it is within 5 % of the shorter side's travel of the center set at step 1: the **CENTER** lamp lights green, the **HANDS OFF** lamp turns amber and the window says in red: *Click Done, then let go of the control. The controls will move.* Click **Done** and keep hands clear: the torque comes back and the control may move. |
+
+**The lamps** under the readouts show where each step wants the control: **LEFT**, **CENTER**, **RIGHT** (Pitch: **FWD**, **CENTER**, **AFT**), and **HANDS OFF**.
+
+| Lamp | Meaning |
+|---|---|
+| Light blue, pulsing | This step: move the control there. |
+| Grey outline | Recorded in an earlier step. |
+| Green | The control is there now (step 4: back at center; Send position to simulator, last step: that end reached). |
+| HANDS OFF amber | The control will move when you click Done: let go of it then. |
+| HANDS OFF red, pulsing | The motor is moving the control (centering, or finding the stops): do not touch it. |
 
 What **Done** does:
 
@@ -226,14 +236,15 @@ Normally the simulator reads each control from its own hardware (a potentiometer
 - **Scale:** Full Left (Pitch: Full Forward) is 0, center 512, Full Right (Full Back) 1024, each side scaled on its own distance from center; beyond them the value stays at 0 / 1024. On Roll and Rudder the trim moves the control off center, and the simulator sees that, as it would from a potentiometer.
 - **Remove the control's own input from the simulator** (ProSim: the A_FC_* analog input of that control; MSFS: unbind that axis in its controls), or both inputs move the same control. With MSFS, ACL-SIM logs it if MSFS reads a control back the other way from what is sent.
 - **When it is sent:** only once the axis has been centered (the center is unknown before), and not while it is centering or being calibrated. After a restart, nothing is sent until Center Controls has run.
+- **Where it shows:** a blue **SIM** marker next to the axis name in the main window. In Position Calibration, *This axis needs calibrating. Click Calibrate.* shows in amber while Center All would skip the axis (not calibrated, or with Send position to simulator its end stops not measured yet); the log says which. The calibration ends with *✓ Calibration complete*.
 
 **Calibrating with Send position to simulator on** takes three steps: by hand, by the motor, by hand again.
 
 | Step | What you do | What happens |
 |---|---|---|
-| **1. By hand** | Set Center, Full Left, Full Right (Pitch: Forward / Back), then **Done**. The window says in red that the controls will move: center the control and release it first. | The center and the ends are recorded at torque 0. |
-| **2. The motor** | Hands off. | At Moving Torque and 8 RPM, the motor drives the control into its left (forward) stop, then its right (back) stop, and parks it at the center you set. The axis and its linkage have slack: the motor pushes the stops further than your hand did. How far each stop lies from Full Left / Full Right is saved (the log shows it, e.g. *differences -202 / +203*); Center All uses it. |
-| **3. By hand, at flight torque** | Move the control to both ends as you would in flight, then click **Accept Range**. | The normal torque is back, and the position is sent to the simulator. The window shows how far you get each way against Full Left / Full Right, and what the simulator gets there. In flight the motor pushes back at Max Torque near the ends, so you usually get a little less far than at step 1 (about 5 simulator units short at the ends, 2026-12-16): Accept Range moves an end you did not reach in to where you got, so the simulator reads full deflection there. An end you reached or passed is kept, and so is a side you did not move to (less than half its travel). The stops the motor found stay where they are, so Center All still finds the same center. |
+| **1. By hand** | Set Center, Full Left, Full Right (Pitch: Forward / Back), bring the control back to center (the CENTER lamp lights), then **Done**, and let go: the window says in red that the controls will move. The steps read *Step 1 of 5* … *Step 5 of 5* (4 without Send position to simulator). | The center and the ends are recorded at torque 0. |
+| **2. The motor** | Hands off (the HANDS OFF lamp is red). | At Moving Torque and 8 RPM, the motor drives the control into its left (forward) stop, then its right (back) stop, and parks it at the center you set. The axis and its linkage have slack: the motor pushes the stops further than your hand did. How far each stop lies from Full Left / Full Right is saved (the log shows it, e.g. *differences -202 / +203*); Center All uses it. |
+| **3. By hand, at flight torque** | Move the control to both ends as you would in flight (each end's lamp lights green once you got at least half way there), then click **Accept Range** (the only button shown in this step: Calibrate is hidden until it is done). | The normal torque is back, and the position is sent to the simulator. The window shows how far you get each way against Full Left / Full Right, and what the simulator gets there. In flight the motor pushes back at Max Torque near the ends, so you usually get a little less far than at step 1 (about 5 simulator units short at the ends, 2026-12-16): Accept Range moves an end you did not reach in to where you got, so the simulator reads full deflection there. An end you reached or passed is kept, and so is a side you did not move to (less than half its travel): the message after Accept Range says for each end whether it was moved in, reached, or not checked (then it starts with ⚠). The stops the motor found stay where they are, so Center All still finds the same center. |
 
 If a stop is found more than 25 % away from the end you set (a hand held the control, or an end was not set at its stop), nothing is saved at step 2, the control is moved to center directly, step 3 is skipped, and Center All will not center the axis until it is calibrated again. Closing the window during step 3 keeps steps 1 and 2 (already saved) and drops the range not accepted. The Sim display is not checked during steps 1 and 2 (it only shows what ACL-SIM sends). Without Set Center, Done centers the axis on its left stop, as Center All. Setting the center or an end again needs a new Done with Set Center before Center All centers the axis.
 

@@ -217,20 +217,53 @@
                             </Border>
                         </UniformGrid>
 
-                        <!-- An axis that sends its own position: how its ends are used -->
-                        <TextBlock Text="Full left / right, set by hand, are the simulator's full travel. At Done the motor also finds both stops (it pushes them further than the hand); Center Controls finds the left stop the same way and takes the center from it." Margin="0,6,0,0" FontSize="11.5" TextWrapping="Wrap">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding SendPositionToSimulator}" Value="True">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
+                        <!-- Center Controls would skip this axis (the log says why): just ask for a calibration -->
+                        <TextBlock Text="This axis needs calibrating. Click Calibrate." Margin="0,6,0,0" FontSize="11.5"
+                                   Foreground="{StaticResource WarningBrush}"
+                                   Visibility="{Binding NeedsCalibration, Converter={StaticResource BoolToVis}}"/>
+
+                        <!-- Calibration lamps: where the step wants the control (left / center / right; Pitch: forward /
+                             center / aft), and hands off while the motor moves it -->
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal">
+                                <controls:StepLamp State="{Binding LeftLamp}" Label="{Binding LeftLampLabel}"
+                                                   ToolTip="Full left (Pitch: full forward)">
+                                    <controls:StepLamp.Style>
+                                        <Style TargetType="controls:StepLamp">
+                                            <Setter Property="Icon" Value="{StaticResource ArrowLeftGeometry}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding AxisName}" Value="Pitch">
+                                                    <Setter Property="Icon" Value="{StaticResource ArrowUpGeometry}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </controls:StepLamp.Style>
+                                </controls:StepLamp>
+                                <controls:StepLamp State="{Binding CenterLamp}" Label="CENTER" Margin="6,0"
+                                                   Icon="{StaticResource CenterGeometry}" ToolTip="Center"/>
+                                <controls:StepLamp State="{Binding RightLamp}" Label="{Binding RightLampLabel}"
+                                                   ToolTip="Full right (Pitch: full back)">
+                                    <controls:StepLamp.Style>
+                                        <Style TargetType="controls:StepLamp">
+                                            <Setter Property="Icon" Value="{StaticResource ArrowRightGeometry}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding AxisName}" Value="Pitch">
+                                                    <Setter Property="Icon" Value="{StaticResource ArrowDownGeometry}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </controls:StepLamp.Style>
+                                </controls:StepLamp>
+                            </StackPanel>
+                            <controls:StepLamp Grid.Column="2" State="{Binding HandsOffLamp}" Label="HANDS OFF" Caution="True"
+                                               Icon="{StaticResource HandGeometry}"
+                                               ToolTip="Do not touch the control. Amber: it moves when you click Done. Red: the motor is moving it."/>
+                        </Grid>
 
                         <!-- Actions + step guidance -->
                         <Grid Margin="0,8,0,0">
@@ -254,6 +287,10 @@
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding ShowDoneLabel}" Value="True">
                                                     <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                                <!-- Last step: Accept Range only, one button at a time -->
+                                                <DataTrigger Binding="{Binding IsCheckingRange}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -325,56 +362,27 @@
                                 </Button>
                             </StackPanel>
 
-                            <!-- Step guidance -->
-                            <TextBlock Grid.Column="1" Margin="6,0,0,0" TextWrapping="Wrap" FontSize="11.5" VerticalAlignment="Center">
+                            <!-- Step guidance (CalibrationGuide) -->
+                            <TextBlock Grid.Column="1" Margin="6,0,0,0" TextWrapping="Wrap" FontSize="11.5" VerticalAlignment="Center"
+                                       Text="{Binding CalibrationGuidanceText}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
-                                        <Setter Property="Text" Value="Records the center and full-travel limits."/>
+                                        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding ShowSetCenterButton}" Value="True">
-                                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
-                                                <Setter Property="Text" Value="Step 1 of 3 · Hold the control at center."/>
+                                            <DataTrigger Binding="{Binding CalibrationStep}" Value="Idle">
+                                                <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
                                             </DataTrigger>
-                                            <DataTrigger Binding="{Binding ShowSetFullLeftButton}" Value="True">
-                                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
-                                                <Setter Property="Text" Value="Step 2 of 3 · Move the control to its full left limit."/>
-                                            </DataTrigger>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding ShowSetFullLeftButton}" Value="True"/>
-                                                    <Condition Binding="{Binding AxisName}" Value="Pitch"/>
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter Property="Text" Value="Step 2 of 3 · Move the control to its full forward limit."/>
-                                            </MultiDataTrigger>
-                                            <DataTrigger Binding="{Binding ShowSetFullRightButton}" Value="True">
-                                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
-                                                <Setter Property="Text" Value="Step 3 of 3 · Move the control to its full right limit."/>
-                                            </DataTrigger>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding ShowSetFullRightButton}" Value="True"/>
-                                                    <Condition Binding="{Binding AxisName}" Value="Pitch"/>
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter Property="Text" Value="Step 3 of 3 · Move the control to its full back limit."/>
-                                            </MultiDataTrigger>
-                                            <DataTrigger Binding="{Binding ShowDoneLabel}" Value="True">
+                                            <!-- Back at center: Done makes the controls move -->
+                                            <DataTrigger Binding="{Binding HandsOffLamp}" Value="Active">
                                                 <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
                                                 <Setter Property="FontWeight" Value="SemiBold"/>
-                                                <Setter Property="Text" Value="Center the control and click Done. The controls will move."/>
                                             </DataTrigger>
-                                            <!-- Send position to simulator: at Done the motor finds both stops, then parks at center -->
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding ShowDoneLabel}" Value="True"/>
-                                                    <Condition Binding="{Binding SendPositionToSimulator}" Value="True"/>
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter Property="Text" Value="Center the control, release it and click Done. The controls will move: the motor drives into both stops, then to center."/>
-                                            </MultiDataTrigger>
-                                            <DataTrigger Binding="{Binding IsCheckingRange}" Value="True">
-                                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+                                            <DataTrigger Binding="{Binding CalibrationStep}" Value="MotorMoving">
+                                                <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
                                                 <Setter Property="FontWeight" Value="SemiBold"/>
-                                                <Setter Property="Text" Value="Last step · Move the control by hand to both ends, as in flight, then click Accept Range: an end you do not reach is moved in to where you got."/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding CalibrationStep}" Value="CheckRange">
+                                                <Setter Property="FontWeight" Value="SemiBold"/>
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -385,7 +393,7 @@
 
                         <!-- Last step (send position to simulator): the range reached by hand, live -->
                         <TextBlock Text="{Binding RangeCheckText}" Margin="0,6,0,0" FontSize="11.5" TextWrapping="Wrap"
-                                   Foreground="{StaticResource WarningBrush}">
+                                   Foreground="{StaticResource TextSecondaryBrush}">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -677,7 +685,10 @@
                     HorizontalAlignment="Center" VerticalAlignment="Bottom">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="Finding center" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <TextBlock Text="Do not touch controls" FontSize="12"
+                    <Viewbox Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,6,0">
+                        <Canvas Width="24" Height="24"><Path Data="{StaticResource HandGeometry}" Fill="{StaticResource WarningBrush}"/></Canvas>
+                    </Viewbox>
+                    <TextBlock Text="Hands off: do not touch the control" FontSize="12"
                                Foreground="{StaticResource WarningBrush}" VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>

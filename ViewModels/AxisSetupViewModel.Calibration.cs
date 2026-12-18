@@ -52,8 +52,66 @@ public partial class AxisSetupViewModel
         OnPropertyChanged(nameof(ShowSetFullRightButton));
         OnPropertyChanged(nameof(ShowDoneLabel));
         OnPropertyChanged(nameof(ProSimPositionIsGood));
+        UpdateCenterReached();
+        NotifyGuide();
         CommandManager.InvalidateRequerySuggested();
     }
+
+    // ---- Guidance: the step, its lamps (left / center / right, hands off) and text (CalibrationGuide) ----
+
+    private bool _centerReached; // step 4: the control is back near the center set (Done is offered only then)
+
+    public CalibrationStep CalibrationStep => CalibrationGuide.StepFor(IsCentering, IsCheckingRange, IsCalibrationMode,
+        _calibration.IsCenterSet, _calibration.IsFullLeftSet, _calibration.IsFullRightSet);
+
+    public CalibrationLamp LeftLamp => CalibrationGuide.Left(CalibrationStep, _rangeCheck.LeftCounts(Settings));
+    public CalibrationLamp CenterLamp => CalibrationGuide.Center(CalibrationStep, _centerReached);
+    public CalibrationLamp RightLamp => CalibrationGuide.Right(CalibrationStep, _rangeCheck.RightCounts(Settings));
+    public CalibrationLamp HandsOffLamp => CalibrationGuide.HandsOff(CalibrationStep, _centerReached);
+
+    public string LeftLampLabel => AxisName == "Pitch" ? "FWD" : "LEFT";
+    public string RightLampLabel => AxisName == "Pitch" ? "AFT" : "RIGHT";
+
+    public string CalibrationGuidanceText
+        => CalibrationGuide.Text(CalibrationStep, AxisName == "Pitch", Settings.SendPositionToSimulator, _centerReached);
+
+    /// <summary>
+    /// Not calibrating, and Center Controls would skip this axis (<see cref="AxisSettings.CenteringBlockedReason"/>; the
+    /// log says why): the window just asks for a calibration.
+    /// </summary>
+    public bool NeedsCalibration => CalibrationStep == CalibrationStep.Idle && Settings.CenteringBlockedReason() != null;
+
+    /// <summary>"Full left" / "Full forward" (Pitch), for messages.</summary>
+    private string FullLeftName => AxisName == "Pitch" ? "Full forward" : "Full left";
+    private string FullRightName => AxisName == "Pitch" ? "Full back" : "Full right";
+
+    /// <summary>The step, a lamp or the text may have changed.</summary>
+    private void NotifyGuide()
+    {
+        OnPropertyChanged(nameof(CalibrationStep));
+        OnPropertyChanged(nameof(LeftLamp));
+        OnPropertyChanged(nameof(CenterLamp));
+        OnPropertyChanged(nameof(RightLamp));
+        OnPropertyChanged(nameof(HandsOffLamp));
+        OnPropertyChanged(nameof(CalibrationGuidanceText));
+        OnPropertyChanged(nameof(NeedsCalibration));
+    }
+
+    /// <summary>
+    /// Step 4 (both ends set): follows whether the control is back near the center set
+    /// (<see cref="AxisCalibration.IsNearCenter"/>); the center lamp lights and Done is offered only then.
+    /// </summary>
+    private void UpdateCenterReached()
+    {
+        var reached = ShowDoneLabel && _calibration.IsNearCenter(_axisVm.EncoderPosition);
+        if (reached == _centerReached) return;
+        _centerReached = reached;
+        NotifyGuide();
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    /// <summary>Calibrate, or Done: offered only with the control back near center.</summary>
+    private bool CanToggleCalibrate() => !ShowDoneLabel || _centerReached;
 
     // ---- Last step (an axis that sends its own position): the range reached by hand at the normal torque ----
 
@@ -63,7 +121,8 @@ public partial class AxisSetupViewModel
 
     /// <summary>
     /// After the motor found the stops: the control is moved by hand to both ends at the normal (flight) torque, and
-    /// an end not reached is moved in to where the hand got (<see cref="RangeCheck"/>, Accept Range).
+    /// an end not reached is moved in to where the hand got (<see cref="RangeCheck"/>, Accept Range). Calibrate is
+    /// hidden meanwhile: one button at a time.
     /// </summary>
     public bool IsCheckingRange
     {
@@ -72,6 +131,7 @@ public partial class AxisSetupViewModel
         {
             if (!SetProperty(ref _isCheckingRange, value)) return;
             OnPropertyChanged(nameof(RangeCheckText));
+            NotifyGuide();
             CommandManager.InvalidateRequerySuggested();
         }
     }
@@ -101,8 +161,10 @@ public partial class AxisSetupViewModel
     private void NoteRangeCheckPosition()
     {
         if (!IsCheckingRange) return;
-        if (_rangeCheck.Note(_axisVm.EncoderPosition - _axisVm.Underlying.EncoderCenterOffsetAtHome))
-            OnPropertyChanged(nameof(RangeCheckText));
+        if (!_rangeCheck.Note(_axisVm.EncoderPosition - _axisVm.Underlying.EncoderCenterOffsetAtHome)) return;
+        OnPropertyChanged(nameof(RangeCheckText));
+        OnPropertyChanged(nameof(LeftLamp));
+        OnPropertyChanged(nameof(RightLamp));
     }
 
     /// <summary>Accept Range: ends not reached are moved in to the range reached, saved at once.</summary>
@@ -124,7 +186,7 @@ public partial class AxisSetupViewModel
         _logger?.Log($"[{AxisName}] Range checked by hand: {changed}");
         OnPropertyChanged(nameof(Settings));
         NotifyAxisPositionChanged();
-        ShowToastNotification(bothChecked ? $"✓ Calibration complete – {changed}" : $"⚠ Range accepted – {changed}");
+        ShowToastNotification(bothChecked ? "✓ Calibration complete" : "✓ Calibration complete (an end you did not move to was kept)");
     }
 
     /// <summary>A calibration step changed the axis center or travel.</summary>
@@ -145,16 +207,16 @@ public partial class AxisSetupViewModel
 
     private void SetFullLeft()
     {
-        var relative = _calibration.SetFullLeft(_axisVm.EncoderPosition);
+        _calibration.SetFullLeft(_axisVm.EncoderPosition);
         NotifyCalibrationChanged();
-        ShowToastNotification($"✓ Full left position saved: {relative:F2}");
+        ShowToastNotification($"✓ {FullLeftName} set");
     }
 
     private void SetFullRight()
     {
-        var relative = _calibration.SetFullRight(_axisVm.EncoderPosition);
+        _calibration.SetFullRight(_axisVm.EncoderPosition);
         NotifyCalibrationChanged();
-        ShowToastNotification($"✓ Full right position saved: {relative:F2}");
+        ShowToastNotification($"✓ {FullRightName} set");
     }
 
     private void ToggleCalibrate()
@@ -167,7 +229,12 @@ public partial class AxisSetupViewModel
             return;
         }
 
-        // Done
+        // Done (the button is disabled until then; checked again here)
+        if (ShowDoneLabel && !_centerReached)
+        {
+            ShowToastNotification("⚠ Bring the control back to center first");
+            return;
+        }
         var centerSetNow = _calibration.IsCenterSet;
         if (_calibration.Finish())
         {
@@ -190,14 +257,14 @@ public partial class AxisSetupViewModel
 
         if (_axisManager == null)
         {
-            ShowToastNotification("⚠ Cannot center – axis not connected");
+            ShowToastNotification("⚠ Axis not connected");
             return;
         }
 
         // No centering before the axis is calibrated (both ends set at one Done): its travel would be a guess.
         if (!Settings.HasCalibratedTravel)
         {
-            ShowToastNotification("⚠ Not centered: calibrate first (Set Center, Full Left, Full Right, Done)");
+            ShowToastNotification("⚠ Calibration incomplete: set the center and both ends");
             return;
         }
 
@@ -209,25 +276,25 @@ public partial class AxisSetupViewModel
         {
             if (centerSetNow)
             {
-                ShowToastNotification("↻ Finding the stops with the motor…");
+                ShowToastNotification("↻ Hands off: the motor is finding the end stops…");
                 _ = MeasureStopsThenCheckRangeAsync(_axisManager);
                 return;
             }
             if (!Settings.MotorStopsMeasured)
             {
-                ShowToastNotification("⚠ Not centered: the stops are measured at Done after Set Center");
+                ShowToastNotification("⚠ Calibrate again, starting with Set Center");
                 return;
             }
-            ShowToastNotification("↻ Centering on the left hard stop…");
+            ShowToastNotification("↻ Hands off: centering…");
             _ = RunCalibrationCenteringAsync(log => _axisManager.CenterOnHardStopsAsync(log),
-                "✓ Calibration complete – axis centered", "⚠ Not centered (see the log)");
+                "✓ Calibration complete", "⚠ Centering failed (see the log)");
             return;
         }
 
         // Center Controls for this axis, so the center matches ProSim's
-        ShowToastNotification("↻ Centering axis…");
+        ShowToastNotification("↻ Hands off: centering…");
         _ = RunCalibrationCenteringAsync(log => _axisManager.CenterToSimPositionAsync(_getSimValue, log),
-            "✓ Calibration complete – axis centered", "⚠ Not centered (see the log)");
+            "✓ Calibration complete", "⚠ Centering failed (see the log)");
     }
 
     /// <summary>
@@ -253,7 +320,7 @@ public partial class AxisSetupViewModel
                     if (!simHeld)
                     {
                         // The simulator logged why (MSFS paused, a menu open).
-                        ShowToastNotification("⚠ Not centered: the simulator is paused (close its menu)");
+                        ShowToastNotification("⚠ The simulator is paused: close its menu and try again");
                         return false;
                     }
                 }
@@ -279,7 +346,7 @@ public partial class AxisSetupViewModel
         catch (Exception ex)
         {
             _logger?.Log($"[{AxisName}] Post-calibration centering failed: {ex.Message}");
-            ShowToastNotification($"⚠ Centering failed: {ex.Message}");
+            ShowToastNotification("⚠ Centering failed (see the log)");
         }
         finally
         {
@@ -307,13 +374,14 @@ public partial class AxisSetupViewModel
     private async Task MeasureStopsThenCheckRangeAsync(Services.AxisControl.AxisManager axisManager)
     {
         var ok = await RunCalibrationCenteringAsync(log => axisManager.MeasureMotorStopsAsync(log),
-            "✓ Stops measured – now move the control by hand to both ends", "⚠ Center set, but the stops were not measured (see the log)");
+            "✓ Now move the control to both ends", "⚠ Calibration failed: the end stops were not found (see the log)");
         if (!ok) return;
 
         // Saved to disk by the axis: closing the window keeps them (RestoreSavedSettingsSnapshot).
         _savedSettingsSnapshot.MotorStopLeftOffset = Settings.MotorStopLeftOffset;
         _savedSettingsSnapshot.MotorStopRightOffset = Settings.MotorStopRightOffset;
         _savedSettingsSnapshot.MotorStopsMeasured = Settings.MotorStopsMeasured;
+        OnPropertyChanged(nameof(NeedsCalibration));
         if (!_closed) BeginRangeCheck();
     }
 

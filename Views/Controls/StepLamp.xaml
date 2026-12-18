@@ -1,0 +1,84 @@
+<UserControl x:Class="ACL_SIM_2.Views.Controls.StepLamp"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:ACL_SIM_2.Views.Controls"
+             x:Name="Root">
+    <!-- A calibration lamp: icon + label. Off (dim), Active (light blue, pulsing: this step), Set (grey: recorded),
+         Lit (green: the control is there). Caution lamps (hands off) use amber for Active and red, pulsing, for Lit. -->
+    <Border CornerRadius="6" BorderThickness="1" Padding="8,4" MinWidth="72">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderBrush" Value="{StaticResource CardBorderBrush}"/>
+                <Setter Property="TextElement.Foreground" Value="{StaticResource TextMutedBrush}"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding State, RelativeSource={RelativeSource AncestorType=local:StepLamp}}" Value="Active">
+                        <!-- Light blue outline, not teal and not solid: those are the buttons -->
+                        <Setter Property="Background" Value="{StaticResource InfoSoftBrush}"/>
+                        <Setter Property="BorderBrush" Value="{StaticResource InfoBrush}"/>
+                        <Setter Property="TextElement.Foreground" Value="{StaticResource InfoBrush}"/>
+                        <DataTrigger.EnterActions>
+                            <BeginStoryboard x:Name="ActivePulse">
+                                <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                    <DoubleAnimation Storyboard.TargetProperty="Opacity" From="1" To="0.55" Duration="0:0:0.7"/>
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </DataTrigger.EnterActions>
+                        <DataTrigger.ExitActions>
+                            <StopStoryboard BeginStoryboardName="ActivePulse"/>
+                        </DataTrigger.ExitActions>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding State, RelativeSource={RelativeSource AncestorType=local:StepLamp}}" Value="Set">
+                        <Setter Property="BorderBrush" Value="{StaticResource InputBorderBrush}"/>
+                        <Setter Property="TextElement.Foreground" Value="{StaticResource TextSecondaryBrush}"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding State, RelativeSource={RelativeSource AncestorType=local:StepLamp}}" Value="Lit">
+                        <Setter Property="Background" Value="{StaticResource SuccessSoftBrush}"/>
+                        <Setter Property="BorderBrush" Value="{StaticResource SuccessBrush}"/>
+                        <Setter Property="TextElement.Foreground" Value="{StaticResource SuccessBrush}"/>
+                    </DataTrigger>
+
+                    <!-- Caution (hands off) -->
+                    <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding Caution, RelativeSource={RelativeSource AncestorType=local:StepLamp}}" Value="True"/>
+                            <Condition Binding="{Binding State, RelativeSource={RelativeSource AncestorType=local:StepLamp}}" Value="Active"/>
+                        </MultiDataTrigger.Conditions>
+                        <Setter Property="Background" Value="{StaticResource WarningSoftBrush}"/>
+                        <Setter Property="BorderBrush" Value="{StaticResource WarningBrush}"/>
+                        <Setter Property="TextElement.Foreground" Value="{StaticResource WarningBrush}"/>
+                    </MultiDataTrigger>
+                    <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding Caution, RelativeSource={RelativeSource AncestorType=local:StepLamp}}" Value="True"/>
+                            <Condition Binding="{Binding State, RelativeSource={RelativeSource AncestorType=local:StepLamp}}" Value="Lit"/>
+                        </MultiDataTrigger.Conditions>
+                        <Setter Property="Background" Value="{StaticResource DangerSoftBrush}"/>
+                        <Setter Property="BorderBrush" Value="{StaticResource DangerBrush}"/>
+                        <Setter Property="TextElement.Foreground" Value="{StaticResource DangerBrush}"/>
+                        <MultiDataTrigger.EnterActions>
+                            <BeginStoryboard x:Name="LitPulse">
+                                <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                    <DoubleAnimation Storyboard.TargetProperty="Opacity" From="1" To="0.6" Duration="0:0:0.45"/>
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </MultiDataTrigger.EnterActions>
+                        <MultiDataTrigger.ExitActions>
+                            <StopStoryboard BeginStoryboardName="LitPulse"/>
+                        </MultiDataTrigger.ExitActions>
+                    </MultiDataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+            <Viewbox Width="15" Height="15" VerticalAlignment="Center">
+                <Canvas Width="24" Height="24">
+                    <Path Data="{Binding Icon, ElementName=Root}"
+                          Fill="{Binding (TextElement.Foreground), RelativeSource={RelativeSource Self}}"/>
+                </Canvas>
+            </Viewbox>
+            <TextBlock Text="{Binding Label, ElementName=Root}" Margin="5,0,0,0" FontSize="10.5" FontWeight="SemiBold"
+                       VerticalAlignment="Center"/>
+        </StackPanel>
+    </Border>
+</UserControl>

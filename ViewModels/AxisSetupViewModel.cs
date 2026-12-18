@@ -72,6 +72,7 @@ public partial class AxisSetupViewModel : ViewModelBase
                 OnPropertyChanged(nameof(EncoderPosition));
                 OnPropertyChanged(nameof(TurnDampingNowPercent));
                 NoteRangeCheckPosition();
+                UpdateCenterReached();
             }
             else if (e.PropertyName == nameof(AxisViewModel.CurrentTorque))
             {
@@ -80,6 +81,7 @@ public partial class AxisSetupViewModel : ViewModelBase
             else if (e.PropertyName == nameof(AxisViewModel.IsCentering))
             {
                 OnPropertyChanged(nameof(IsCentering));
+                NotifyGuide(); // hands off while the motor moves the control
             }
         };
         _axisVm.PropertyChanged += _axisVmPropertyChangedHandler;
@@ -93,7 +95,7 @@ public partial class AxisSetupViewModel : ViewModelBase
         SaveCommand = new RelayCommand(_ => Save());
         TogglePositionTestCommand = new RelayCommand(_ => IsPositionTestEnabled = !IsPositionTestEnabled);
         ToggleHydraulicTestCommand = new RelayCommand(_ => IsHydraulicTestEnabled = !IsHydraulicTestEnabled);
-        ToggleCalibrateCommand = new RelayCommand(_ => ToggleCalibrate());
+        ToggleCalibrateCommand = new RelayCommand(_ => ToggleCalibrate(), _ => CanToggleCalibrate());
         AcceptRangeCommand = new RelayCommand(_ => AcceptRange(), _ => IsCheckingRange);
         CloseCommand = new RelayCommand(_ => CloseAction?.Invoke());
     }
@@ -274,6 +276,7 @@ public partial class AxisSetupViewModel : ViewModelBase
         Settings.CenteringGainSimulator = centeringGainSimulator;
 
         OnPropertyChanged(string.Empty);
+        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.SendsPositionToSimulator)); // an unsaved switch put back
 
         _axisVm.Underlying.RecalculateTorqueTarget();
         NotifyAxisPositionChanged();
