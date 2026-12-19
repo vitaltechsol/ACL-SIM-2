@@ -55,18 +55,24 @@ public sealed class MsfsPmdgManager : IAircraftManager
 
     /// <summary>
     /// The MSFS events that set the pilot's control inputs (<see cref="SendControlInput"/>), -16383..16383, and the
-    /// direction that makes MSFS read them back as sent (YOKE Y/X POSITION, RUDDER PEDAL POSITION, STEER INPUT
-    /// CONTROL: positive = back / right). Not yet checked in MSFS: <see cref="MsfsPmdgState"/> logs an input that
-    /// reads back the other way, and an unknown event name is logged as a SimConnect error on "map".
+    /// direction that makes MSFS move the control the way it was sent. All -1: the events count the other way from
+    /// the positions MSFS reads back (YOKE Y/X POSITION, RUDDER PEDAL POSITION, STEER INPUT CONTROL: positive =
+    /// back / right); sent as 1, every axis moved the other way in MSFS with the PMDG 737.
+    /// <see cref="MsfsPmdgState"/> logs an input that reads back the other way, and an unknown event name is logged
+    /// as a SimConnect error on "map".
     /// </summary>
     internal static readonly IReadOnlyDictionary<ControlInput, (string Event, int Direction)> ControlInputEvents =
         new Dictionary<ControlInput, (string, int)>
         {
-            [ControlInput.Elevator] = ("AXIS_ELEVATOR_SET", 1),
-            [ControlInput.Aileron] = ("AXIS_AILERONS_SET", 1),
-            [ControlInput.Rudder] = ("AXIS_RUDDER_SET", 1),
-            [ControlInput.Tiller] = ("STEERING_SET", 1),
+            [ControlInput.Elevator] = ("AXIS_ELEVATOR_SET", -1),
+            [ControlInput.Aileron] = ("AXIS_AILERONS_SET", -1),
+            [ControlInput.Rudder] = ("AXIS_RUDDER_SET", -1),
+            [ControlInput.Tiller] = ("STEERING_SET", -1),
         };
+
+    /// <summary>The value sent with <paramref name="input"/>'s event for a control position 0..1024 (512 = center).</summary>
+    internal static int ControlInputEventValue(ControlInput input, double simAxisValue)
+        => MsfsPmdgState.ToAxisEvent(simAxisValue) * ControlInputEvents[input].Direction;
 
     private static readonly MsfsVar[] Vars = Enum.GetValues<MsfsVar>();
 
@@ -224,20 +230,19 @@ public sealed class MsfsPmdgManager : IAircraftManager
     /// positions stopped updating (requested per sim frame and also per visual frame; the PMDG is paused too), and
     /// the centering reads them throughout. Frozen, MSFS and the PMDG keep running. If MSFS is paused,
     /// it is unpaused for the centering and paused again on release; if it stays paused (a menu or its settings
-    /// open keep it paused whatever the app sends), nothing is held and the centering must not run.
+    /// open keep it paused whatever the app sends), nothing is held and the centering must not run. Without
+    /// <paramref name="readsControls"/> (every control centered sends its own position: centered on its hard stop,
+    /// nothing read from MSFS) a paused MSFS stays paused and is never a reason to refuse.
     /// </summary>
-    public async Task<bool> HoldForCenteringAsync()
+    public async Task<bool> HoldForCenteringAsync(bool readsControls)
     {
         lock (_holdLock)
         {
-            if (_holds > 0)
-            {
-                _holds++;
-                return true;
-            }
-            Queue("hold for centering", Hold);
-            _holds = 1;
+            // Every call, not only the first: a nested one that reads the controls unpauses an MSFS the first left paused.
+            Queue("hold for centering", sc => Hold(sc, unpause: readsControls));
+            _holds++;
         }
+        if (!readsControls) return true;
 
         // MSFS confirms an unpause with Pause_EX1.
         var waited = Stopwatch.StartNew();
@@ -502,8 +507,7 @@ public sealed class MsfsPmdgManager : IAircraftManager
     {
         foreach (var (input, value) in _controlInputs.Take())
         {
-            var (_, direction) = ControlInputEvents[input];
-            var data = MsfsPmdgState.ToAxisEvent(value) * direction;
+            var data = ControlInputEventValue(input, value);
             Transmit(sc, ControlInputEventId(input), unchecked((uint)data)); // a failure is a lost connection (RunLoop)
             _state.NoteInputSent(input, value);
         }
@@ -536,17 +540,26 @@ public sealed class MsfsPmdgManager : IAircraftManager
         }
     }
 
-    /// <summary>Loop thread: freezes the aircraft, first unpausing MSFS if it is paused (<see cref="HoldForCenteringAsync"/>).</summary>
-    private void Hold(SimConnect sc)
+    /// <summary>
+    /// Loop thread: freezes the aircraft, with <paramref name="unpause"/> first unpausing MSFS if it is paused
+    /// (<see cref="HoldForCenteringAsync"/>).
+    /// </summary>
+    private void Hold(SimConnect sc, bool unpause)
     {
         var paused = _state.Paused;
-        if (paused) Transmit(sc, PauseSetEventId, 0);
+        if (paused && unpause)
+        {
+            Transmit(sc, PauseSetEventId, 0);
+            _unpausedForCentering = true;
+        }
         foreach (var id in FreezeEventIds) Transmit(sc, id, 1);
-        _unpausedForCentering = paused;
-        Log(paused
+        Log(paused && unpause
             ? "[MSFS] Paused: unpausing for centering (paused, MSFS stops updating the control positions), aircraft " +
               "frozen in place (position, altitude, attitude); paused again when done"
-            : "[MSFS] Aircraft frozen in place for centering (position, altitude, attitude)");
+            : paused
+                ? "[MSFS] Paused, and left paused for centering (the controls centered send their own position: " +
+                  "nothing is read from MSFS); aircraft frozen in place (position, altitude, attitude)"
+                : "[MSFS] Aircraft frozen in place for centering (position, altitude, attitude)");
     }
 
     private void Release(SimConnect sc)

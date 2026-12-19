@@ -104,15 +104,20 @@ public interface IAircraftManager : IDisposable
     /// <summary>
     /// Center Controls is starting: hold the aircraft so it does not react to the controls moving, while their
     /// positions keep updating (the centering reads them throughout). ProSim is paused; MSFS is not (paused, it stops
-    /// updating them) but the aircraft frozen in place, after unpausing it if it is paused. Calls nest: only the first
-    /// does anything, and an already paused simulator stays paused once released.
+    /// updating them) but the aircraft frozen in place, after unpausing it if it is paused. Calls nest: the hold lasts
+    /// until the last release, and an already paused simulator stays paused once released.
     /// </summary>
+    /// <param name="readsControls">
+    /// True when a control being centered is centered against the simulator's reading of it. False when every one
+    /// sends its own position (<see cref="Models.AxisSettings.SendPositionToSimulator"/>, centered on its hard stop):
+    /// nothing is read from the simulator, so a paused MSFS stays paused and the centering is never refused.
+    /// </param>
     /// <returns>
     /// False when the centering must not run: the control positions would not update (MSFS stays paused, e.g. with
     /// a menu or its settings open). The simulator has logged why, and nothing is held (no release needed). Throws
     /// when it cannot be held for another reason (not connected): the centering may still run, unheld.
     /// </returns>
-    Task<bool> HoldForCenteringAsync();
+    Task<bool> HoldForCenteringAsync(bool readsControls);
 
     /// <summary>Undo <see cref="HoldForCenteringAsync"/> (the last of nested calls does).</summary>
     void ReleaseAfterCentering();

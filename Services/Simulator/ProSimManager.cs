@@ -324,9 +324,10 @@ public class ProSimManager : IAircraftManager
 
     /// <summary>
     /// Pauses ProSim, unless it already is (it reads the controls' hardware itself, paused or not). Nested calls
-    /// are counted: only the first pauses. Never refuses: paused or not, ProSim keeps reading the controls.
+    /// are counted: only the first pauses. Never refuses: paused or not, ProSim keeps reading the controls
+    /// (so <paramref name="readsControls"/> changes nothing).
     /// </summary>
-    public Task<bool> HoldForCenteringAsync()
+    public Task<bool> HoldForCenteringAsync(bool readsControls)
     {
         lock (_holdLock)
         {

@@ -91,6 +91,20 @@ public class SimInputTests
     public void MsfsEveryInput_HasAnEvent()
         => Assert.All(Enum.GetValues<ControlInput>(), i => Assert.True(MsfsPmdgManager.ControlInputEvents.ContainsKey(i)));
 
+    // MSFS's axis events count the other way from the positions it reads back: Full Right / back is sent negative
+    // (sent positive, every axis moved the other way in MSFS).
+    [Theory]
+    [InlineData(ControlInput.Elevator)]
+    [InlineData(ControlInput.Aileron)]
+    [InlineData(ControlInput.Rudder)]
+    [InlineData(ControlInput.Tiller)]
+    public void MsfsEvent_FullRight_IsSentNegative(ControlInput input)
+    {
+        Assert.Equal(-16383, MsfsPmdgManager.ControlInputEventValue(input, 1024.0));
+        Assert.Equal(16383, MsfsPmdgManager.ControlInputEventValue(input, 0.0));
+        Assert.Equal(0, MsfsPmdgManager.ControlInputEventValue(input, 512.0));
+    }
+
     [Fact]
     public void MsfsInput_ReadBackTheOtherWay_IsLoggedOnce()
     {

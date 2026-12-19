@@ -58,7 +58,8 @@ public class MsfsPmdgManagerTests
         Assert.Equal(SimulatorKind.MsfsPmdg, manager.Kind);
         Assert.Equal(ConnectionState.Disconnected, manager.State);
         Assert.Throws<InvalidOperationException>(manager.DisengageAP);
-        await Assert.ThrowsAsync<InvalidOperationException>(manager.HoldForCenteringAsync);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.HoldForCenteringAsync(readsControls: true));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.HoldForCenteringAsync(readsControls: false));
         // The failed hold is not counted: nothing to release.
         manager.ReleaseAfterCentering();
     }

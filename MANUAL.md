@@ -119,7 +119,7 @@ ACL-SIM can work with MSFS 2020/2024 and the PMDG 737 directly, on the same PC o
 
 - **No aileron / rudder trim.** The PMDG doesn't publish its trim, so the controls don't move with it (the trim still works in the sim). Set aileron trim to 0 before centering Roll.
 - **Autopilot disconnect** presses the yoke AP disconnect button; if the AP stays on, it uses the MCP disengage bar. Raise the bar before engaging the AP again (the log says so).
-- **Centering freezes the aircraft** instead of pausing. If MSFS stays paused (a menu is open), nothing is centered: close the menu and try again.
+- **Centering freezes the aircraft** instead of pausing. If MSFS stays paused (a menu is open), nothing is centered: close the menu and try again. Axes with *Send position to simulator* on don't need this: with only those, MSFS can stay paused.
 
 ---
 

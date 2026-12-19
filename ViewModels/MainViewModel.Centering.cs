@@ -186,12 +186,15 @@ public partial class MainViewModel
                 // ProSim writes go through the SDK connection; keep them off the UI thread so they can never
                 // wait on a ProSim callback that is itself waiting for the UI thread.
                 var simulator = _simulator;
+                // An axis that sends its own position is centered on its hard stop: with only those, nothing is read
+                // from the simulator, which may then stay paused.
+                var readsControls = ready.Any(a => !_axisSettings[a.Name].SendPositionToSimulator);
                 var (apError, held, holdError) = await System.Threading.Tasks.Task.Run(async () =>
                 {
                     string? apErr = null, holdErr = null;
                     var isHeld = false;
                     try { simulator.DisengageAP(); } catch (System.Exception ex) { apErr = ex.Message; }
-                    try { isHeld = await simulator.HoldForCenteringAsync(); }
+                    try { isHeld = await simulator.HoldForCenteringAsync(readsControls); }
                     catch (System.Exception ex) { holdErr = ex.Message; }
                     return (apErr, isHeld, holdErr);
                 });

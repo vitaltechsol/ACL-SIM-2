@@ -384,7 +384,8 @@ public partial class AxisSetupViewModel
             {
                 try
                 {
-                    simHeld = await _simulator.HoldForCenteringAsync();
+                    // An axis that sends its own position reads nothing from the simulator: it may stay paused.
+                    simHeld = await _simulator.HoldForCenteringAsync(readsControls: !Settings.SendPositionToSimulator);
                     if (!simHeld)
                     {
                         // The simulator logged why (MSFS paused, a menu open).
