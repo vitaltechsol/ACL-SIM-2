@@ -39,7 +39,7 @@ No installer. Settings live in `%APPDATA%\ACL-SIM-2` and survive updates.
 ## 2. Quick Start
 
 1. Calibrate your controls in Windows and in ProSim (MSFS: in MSFS's controls, see §4).
-2. Click **Settings**, choose the simulator, enter its IP, click **Save** (restart if you changed the simulator).
+2. Click **Settings**, choose the simulator, enter its IP, click **Save** (ACL-SIM restarts if you changed the simulator).
 3. Click **Connect**.
 4. Tick **Enabled** on an axis, click **Setup**, enter its **RS485 IP** and **Driver ID**.
 5. Click **Calibrate** and follow the steps on screen (§7).
@@ -62,7 +62,7 @@ One card per axis: **Pitch**, **Roll**, **Rudder**, **Tiller**.
 | **Enabled** | Turns an axis on or off. Off stops its motor and closes its connection. Saved at once. |
 | **Setup** | Opens that axis's setup window. |
 | **SIM** marker | The axis sends its own position to the simulator (§7). |
-| **NOT CENTERED** | Amber tag and card border: click **Center All**. Until an axis is centered, trim, the position sent to the simulator and the return to trim after the autopilot don't work. **NOT CALIBRATED**: Center All skips the axis; calibrate it in Setup (§7). |
+| **NOT CENTERED** | Amber tag by the axis name: click **Center All**. Until an axis is centered, trim, the position sent to the simulator and the return to trim after the autopilot don't work. **NOT CALIBRATED**: Center All skips the axis; calibrate it in Setup (§7). |
 | **Encoder / bar** | Position from center (0 = center). |
 | **Torque** | Torque sent to the motor (0–100), and % from center. |
 | **Dots** | **RS485** green = drive connected. **Hydraulics** green = this control has hydraulic power (§11). **Autopilot** green = engaged on this axis. **Moving** orange = the motor is moving the control. |
@@ -74,7 +74,7 @@ One card per axis: **Pitch**, **Roll**, **Rudder**, **Tiller**.
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Simulator** | ProSim-AR 737 | **ProSim-AR 737** or **MSFS + PMDG 737** (see below). Applies after a restart. |
+| **Simulator** | ProSim-AR 737 | **ProSim-AR 737** or **MSFS + PMDG 737** (see below). **Save** with another simulator restarts ACL-SIM: center the axes again after it. |
 | **ProSim IP** | `127.0.0.1` | PC running ProSim (`127.0.0.1` = this PC). |
 | **MSFS PC IP / port** | `127.0.0.1` / `500` | PC running MSFS; the port only matters for another PC. |
 | **Auto connect** | Off | Connects to the simulator at startup. |
@@ -113,7 +113,7 @@ ACL-SIM can work with MSFS 2020/2024 and the PMDG 737 directly, on the same PC o
    `netsh advfirewall firewall add rule name="SimConnect 500" dir=in action=allow protocol=TCP localport=500`
 3. Assign your yoke, pedals and tiller in MSFS as usual.
 
-**In ACL-SIM:** Settings → **MSFS + PMDG 737**, enter the MSFS PC IP, Save, restart, Connect.
+**In ACL-SIM:** Settings → **MSFS + PMDG 737**, enter the MSFS PC IP, Save (ACL-SIM restarts), Connect.
 
 **Differences from ProSim:**
 

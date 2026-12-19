@@ -2,7 +2,7 @@ namespace ACL_SIM_2.Models;
 
 public class GlobalSettings
 {
-    /// <summary>Which simulator the app connects to. A change applies at the next start.</summary>
+    /// <summary>Which simulator the app connects to. Read at startup: saving another one in Settings restarts the app.</summary>
     public SimulatorKind Simulator { get; set; } = SimulatorKind.ProSim;
 
     public string ProsimIp { get; set; } = "127.0.0.1";

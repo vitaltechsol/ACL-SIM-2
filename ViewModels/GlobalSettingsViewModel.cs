@@ -8,10 +8,13 @@ namespace ACL_SIM_2.ViewModels;
 public class GlobalSettingsViewModel : ViewModelBase
 {
     private readonly ISettingsService _settingsService;
+    /// <summary>The simulator this run connects to: saving another one needs a restart.</summary>
+    private readonly SimulatorKind _runningSimulator;
 
-    public GlobalSettingsViewModel(ISettingsService settingsService)
+    public GlobalSettingsViewModel(ISettingsService settingsService, SimulatorKind runningSimulator)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
+        _runningSimulator = runningSimulator;
 
         // load existing or default
         var loaded = _settingsService.LoadGlobalSettings();
@@ -87,6 +90,16 @@ public class GlobalSettingsViewModel : ViewModelBase
 
     public Action? CloseAction { get; set; }
 
+    /// <summary>
+    /// Save stored another simulator than the one running: the window has closed and the app must restart
+    /// (the simulator is chosen once, at startup).
+    /// </summary>
+    public bool RestartRequested { get; private set; }
+
+    /// <summary>Shows a message to the user (a message box; replaced in tests).</summary>
+    internal Action<string, MessageBoxImage> ShowMessage { get; set; } =
+        (text, image) => MessageBox.Show(text, "Save", MessageBoxButton.OK, image);
+
     private void Save()
     {
         try
@@ -95,9 +108,20 @@ public class GlobalSettingsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Global settings could not be saved: {ex.Message}", "Save", MessageBoxButton.OK, MessageBoxImage.Error);
+            ShowMessage($"Global settings could not be saved: {ex.Message}", MessageBoxImage.Error);
             return;
         }
-        MessageBox.Show("Global settings saved.", "Save", MessageBoxButton.OK, MessageBoxImage.Information);
+
+        if (Settings.Simulator == _runningSimulator)
+        {
+            ShowMessage("Global settings saved.", MessageBoxImage.Information);
+            return;
+        }
+
+        var simulatorName = SimulatorChoices.First(c => c.Key == Settings.Simulator).Value;
+        ShowMessage($"Global settings saved. ACL-SIM restarts now to use {simulatorName}. Center the axes again after it.",
+            MessageBoxImage.Information);
+        RestartRequested = true;
+        CloseAction?.Invoke();
     }
 }

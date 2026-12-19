@@ -21,7 +21,7 @@
                 <ComboBox ItemsSource="{Binding SimulatorChoices}" SelectedValuePath="Key" DisplayMemberPath="Value"
                           SelectedValue="{Binding Simulator}" Width="140" />
             </StackPanel>
-            <TextBlock Text="A simulator change applies when ACL-SIM restarts." FontSize="11" Foreground="#9a9a9a" Margin="0,0,0,4" />
+            <TextBlock Text="Saving another simulator restarts ACL-SIM." FontSize="11" Foreground="#9a9a9a" Margin="0,0,0,4" />
 
             <StackPanel Orientation="Horizontal" Margin="0,4" Visibility="{Binding IsProSim, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <TextBlock Text="ProSim IP:" Width="160" VerticalAlignment="Center" />

@@ -18,12 +18,6 @@
         <Style x:Key="AxisCard" TargetType="Border" BasedOn="{StaticResource CardBorder}">
             <Setter Property="Margin" Value="4"/>
             <Setter Property="Padding" Value="12,9"/>
-            <Style.Triggers>
-                <!-- Tag = the axis needs centering -->
-                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
-                    <Setter Property="BorderBrush" Value="{StaticResource WarningBrush}"/>
-                </DataTrigger>
-            </Style.Triggers>
         </Style>
 
         <Style x:Key="AxisTitle" TargetType="TextBlock">
@@ -110,7 +104,7 @@
             <Setter Property="ToolTip" Value="Sends its position to the simulator (read by the motor encoder). Center Controls centers it on its left hard stop."/>
         </Style>
         <!-- The axis needs centering (or calibrating): trim, the position sent to the simulator and the return to trim
-             do not run before. An amber chip by the name and an amber card border. -->
+             do not run before. An amber chip by the name. -->
         <Style x:Key="AttentionChip" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource WarningSoftBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource WarningBrush}"/>
@@ -214,7 +208,7 @@
         <UniformGrid Grid.Row="1" Columns="2" Rows="2">
 
             <!-- Pitch -->
-            <Border Style="{StaticResource AxisCard}" Tag="{Binding Pitch.NeedsCentering}">
+            <Border Style="{StaticResource AxisCard}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -311,7 +305,7 @@
             </Border>
 
             <!-- Roll -->
-            <Border Style="{StaticResource AxisCard}" Tag="{Binding Roll.NeedsCentering}">
+            <Border Style="{StaticResource AxisCard}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -405,7 +399,7 @@
             </Border>
 
             <!-- Rudder -->
-            <Border Style="{StaticResource AxisCard}" Tag="{Binding Rudder.NeedsCentering}">
+            <Border Style="{StaticResource AxisCard}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -496,7 +490,7 @@
             </Border>
 
             <!-- Tiller -->
-            <Border Style="{StaticResource AxisCard}" Tag="{Binding Tiller.NeedsCentering}">
+            <Border Style="{StaticResource AxisCard}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>

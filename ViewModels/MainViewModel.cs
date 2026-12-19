@@ -254,12 +254,25 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         win.ShowDialog();
     }
 
+    /// <summary>
+    /// Closes the app and starts it again (set by <c>App</c>): the simulator is chosen once, at startup, so saving
+    /// another one in Settings restarts.
+    /// </summary>
+    public Action? RestartApp { get; set; }
+
     private void OnGlobalSettings()
     {
-        var vm = new GlobalSettingsViewModel(_settingsService);
+        var vm = new GlobalSettingsViewModel(_settingsService, RunningSimulator);
         var win = new Views.GlobalSettingsWindow(vm);
         win.Owner = Application.Current?.MainWindow;
         win.ShowDialog();
+
+        if (vm.RestartRequested)
+        {
+            LogError($"Simulator set to {vm.Settings.Simulator}: restarting ACL-SIM (was using {SimulatorName})");
+            RestartApp?.Invoke();
+            return;
+        }
 
         // Reload the simulator address after the settings window closes
         var globalSettings = _settingsService.LoadGlobalSettings();

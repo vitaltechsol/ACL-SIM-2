@@ -49,7 +49,7 @@ public partial class MainViewModel
         }
     }
 
-    /// <summary>The simulator this run connects to (chosen in Settings; a change applies at the next start).</summary>
+    /// <summary>The simulator this run connects to (chosen in Settings; saving another one restarts the app).</summary>
     private SimulatorKind RunningSimulator => _simulator.Kind;
 
     public string SimulatorName => _simulator.SimulatorName;

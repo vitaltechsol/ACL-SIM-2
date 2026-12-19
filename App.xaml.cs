@@ -1,4 +1,5 @@
-﻿using System.Windows;
+﻿using System.Diagnostics;
+using System.Windows;
 using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.Infrastructure;
 using ACL_SIM_2.Services.Simulator;
@@ -13,6 +14,8 @@ namespace ACL_SIM_2;
 public partial class App : Application
 {
     private ServiceProvider? _serviceProvider;
+    /// <summary>Start the app again once this run has shut down (<see cref="Restart"/>).</summary>
+    private bool _restartOnExit;
 
     public App()
     {
@@ -26,7 +29,7 @@ public partial class App : Application
         // Register services as singletons
         services.AddSingleton<IAppLogger, AppLogger>();
         services.AddSingleton<ISettingsService>(sp => new JsonSettingsService(sp.GetRequiredService<IAppLogger>()));
-        // The simulator chosen in Settings (a change applies at the next start).
+        // The simulator chosen in Settings (saving another one there restarts the app: Restart).
         services.AddSingleton<IAircraftManager>(sp =>
         {
             var logger = sp.GetRequiredService<IAppLogger>();
@@ -44,13 +47,39 @@ public partial class App : Application
         base.OnStartup(e);
 
         var mainWindow = new MainWindow();
-        mainWindow.DataContext = _serviceProvider?.GetService<MainViewModel>();
+        var mainViewModel = _serviceProvider?.GetService<MainViewModel>();
+        if (mainViewModel != null) mainViewModel.RestartApp = Restart;
+        mainWindow.DataContext = mainViewModel;
         mainWindow.Show();
+    }
+
+    /// <summary>Closes the app as usual, then starts it again (Settings: another simulator was saved).</summary>
+    private void Restart()
+    {
+        _restartOnExit = true;
+        Shutdown();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         _serviceProvider?.Dispose();
+        // Only now: the new run connects to the same drives, which this one has just stopped and disconnected from.
+        if (_restartOnExit) StartNewInstance();
         base.OnExit(e);
+    }
+
+    private static void StartNewInstance()
+    {
+        try
+        {
+            var exe = Environment.ProcessPath ?? throw new InvalidOperationException("the path of ACL-SIM is not known");
+            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false })?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            // The log window and the log file are closed by now: a message box is all that is left to say it.
+            MessageBox.Show($"ACL-SIM could not restart: {ex.Message}\nStart it again by hand.", "ACL-SIM",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 }
