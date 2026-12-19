@@ -144,7 +144,31 @@ public partial class AxisViewModel : INotifyPropertyChanged
             if (_isCentering == value) return;
             _isCentering = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsCentering)));
+            NotifyCenteringStatus();
         }
+    }
+
+    /// <summary>
+    /// The main window flags the axis (enabled, not centering now) until a centering has found its center: trim, the
+    /// position sent to the simulator and the return to trim do not run before.
+    /// </summary>
+    public bool NeedsCentering => Enabled && !IsCentering && !_axis.Centered;
+
+    /// <summary>Not calibrated (Center All skips it): the flag says so instead of "not centered".</summary>
+    private bool NeedsCalibration => _axis.Settings.CenteringBlockedReason() != null;
+
+    public string CenteringStatusText => NeedsCalibration ? "NOT CALIBRATED" : "NOT CENTERED";
+
+    public string CenteringStatusTip => NeedsCalibration
+        ? "Center All skips this axis until it is calibrated: open Setup and click Calibrate."
+        : "Click Center All. Until the axis is centered, trim, the position sent to the simulator and the return to trim after the autopilot do not work.";
+
+    /// <summary>The centered or calibrated state may have changed (centering, calibration, settings).</summary>
+    public void NotifyCenteringStatus()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NeedsCentering)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CenteringStatusText)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CenteringStatusTip)));
     }
 
     // Normalized values for UI (0..1)

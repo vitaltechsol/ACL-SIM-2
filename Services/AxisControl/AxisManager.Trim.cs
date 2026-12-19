@@ -34,7 +34,7 @@ public partial class AxisManager
     internal void SetCenteredForTests(double center)
     {
         _trimBaseCenterOffset = center;
-        _centeringPerformed = true;
+        SetCentered(true);
         ApplyRuntimeCenterOffset(center);
     }
 

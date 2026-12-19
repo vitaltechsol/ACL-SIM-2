@@ -110,6 +110,7 @@ public partial class AxisSetupViewModel
         OnPropertyChanged(nameof(HandsOffLamp));
         OnPropertyChanged(nameof(CalibrationGuidanceText));
         OnPropertyChanged(nameof(NeedsCalibration));
+        _axisVm.NotifyCenteringStatus(); // the main window's NOT CENTERED / NOT CALIBRATED flag
     }
 
     /// <summary>
@@ -451,6 +452,7 @@ public partial class AxisSetupViewModel
         _savedSettingsSnapshot.MotorStopRightOffset = Settings.MotorStopRightOffset;
         _savedSettingsSnapshot.MotorStopsMeasured = Settings.MotorStopsMeasured;
         OnPropertyChanged(nameof(NeedsCalibration));
+        _axisVm.NotifyCenteringStatus();
         if (!_closed) BeginRangeCheck();
     }
 

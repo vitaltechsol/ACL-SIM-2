@@ -16,6 +16,7 @@ public partial class AxisViewModel
             _enabled = value;
             _axis.Settings.Enabled = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Enabled)));
+            NotifyCenteringStatus();
         }
     }
 }

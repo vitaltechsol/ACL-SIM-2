@@ -52,6 +52,9 @@ public partial class AxisViewModel : IAxisObserver
             case AxisStateChange.Hydraulics:
                 NotifyPropertyChanged(nameof(HydraulicsOn));
                 break;
+            case AxisStateChange.Centered:
+                NotifyCenteringStatus();
+                break;
         }
     });
 

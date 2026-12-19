@@ -16,6 +16,12 @@ public class Axis
     public double AutopilotTarget { get; set; }
     public bool CalibrationMode { get; set; }
 
+    /// <summary>
+    /// A centering has found this axis's center since its drive connected (set by the AxisManager; a new one, at each
+    /// connection, starts without). Until then trim, the position sent to the simulator and the return to trim do not run.
+    /// </summary>
+    public bool Centered { get; set; }
+
     // Hydraulic power reaching this control, 0 (none) .. 1 (full) (HydraulicsMath). It ramps
     // (HydraulicsMath.Ramp) at the speed of the lower display's pressure gauge, so the torque follows the
     // indicated pressure and never steps between the normal feel and Hydraulic Off Torque.

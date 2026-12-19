@@ -18,6 +18,12 @@
         <Style x:Key="AxisCard" TargetType="Border" BasedOn="{StaticResource CardBorder}">
             <Setter Property="Margin" Value="4"/>
             <Setter Property="Padding" Value="12,9"/>
+            <Style.Triggers>
+                <!-- Tag = the axis needs centering -->
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource WarningBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="AxisTitle" TargetType="TextBlock">
@@ -102,6 +108,17 @@
             <Setter Property="Margin" Value="8,0,0,0"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="ToolTip" Value="Sends its position to the simulator (read by the motor encoder). Center Controls centers it on its left hard stop."/>
+        </Style>
+        <!-- The axis needs centering (or calibrating): trim, the position sent to the simulator and the return to trim
+             do not run before. An amber chip by the name and an amber card border. -->
+        <Style x:Key="AttentionChip" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource WarningSoftBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource WarningBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Padding" Value="5,1"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
         <Style x:Key="DangerCompactButton" TargetType="Button" BasedOn="{StaticResource CompactButton}">
             <Setter Property="Background" Value="{StaticResource DangerBrush}"/>
@@ -197,7 +214,7 @@
         <UniformGrid Grid.Row="1" Columns="2" Rows="2">
 
             <!-- Pitch -->
-            <Border Style="{StaticResource AxisCard}">
+            <Border Style="{StaticResource AxisCard}" Tag="{Binding Pitch.NeedsCentering}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -212,6 +229,10 @@
                             <TextBlock Text="Pitch" Style="{StaticResource AxisTitle}"/>
                             <Border Style="{StaticResource SimMarker}" Visibility="{Binding Pitch.SendsPositionToSimulator, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <TextBlock Text="SIM" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource InfoBrush}"/>
+                            </Border>
+                            <Border Style="{StaticResource AttentionChip}" ToolTip="{Binding Pitch.CenteringStatusTip}"
+                                    Visibility="{Binding Pitch.NeedsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="{Binding Pitch.CenteringStatusText}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource WarningBrush}"/>
                             </Border>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
@@ -290,7 +311,7 @@
             </Border>
 
             <!-- Roll -->
-            <Border Style="{StaticResource AxisCard}">
+            <Border Style="{StaticResource AxisCard}" Tag="{Binding Roll.NeedsCentering}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -305,6 +326,10 @@
                             <TextBlock Text="Roll" Style="{StaticResource AxisTitle}"/>
                             <Border Style="{StaticResource SimMarker}" Visibility="{Binding Roll.SendsPositionToSimulator, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <TextBlock Text="SIM" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource InfoBrush}"/>
+                            </Border>
+                            <Border Style="{StaticResource AttentionChip}" ToolTip="{Binding Roll.CenteringStatusTip}"
+                                    Visibility="{Binding Roll.NeedsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="{Binding Roll.CenteringStatusText}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource WarningBrush}"/>
                             </Border>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
@@ -380,7 +405,7 @@
             </Border>
 
             <!-- Rudder -->
-            <Border Style="{StaticResource AxisCard}">
+            <Border Style="{StaticResource AxisCard}" Tag="{Binding Rudder.NeedsCentering}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -395,6 +420,10 @@
                             <TextBlock Text="Rudder" Style="{StaticResource AxisTitle}"/>
                             <Border Style="{StaticResource SimMarker}" Visibility="{Binding Rudder.SendsPositionToSimulator, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <TextBlock Text="SIM" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource InfoBrush}"/>
+                            </Border>
+                            <Border Style="{StaticResource AttentionChip}" ToolTip="{Binding Rudder.CenteringStatusTip}"
+                                    Visibility="{Binding Rudder.NeedsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="{Binding Rudder.CenteringStatusText}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource WarningBrush}"/>
                             </Border>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
@@ -467,7 +496,7 @@
             </Border>
 
             <!-- Tiller -->
-            <Border Style="{StaticResource AxisCard}">
+            <Border Style="{StaticResource AxisCard}" Tag="{Binding Tiller.NeedsCentering}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -482,6 +511,10 @@
                             <TextBlock Text="Tiller" Style="{StaticResource AxisTitle}"/>
                             <Border Style="{StaticResource SimMarker}" Visibility="{Binding Tiller.SendsPositionToSimulator, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <TextBlock Text="SIM" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource InfoBrush}"/>
+                            </Border>
+                            <Border Style="{StaticResource AttentionChip}" ToolTip="{Binding Tiller.CenteringStatusTip}"
+                                    Visibility="{Binding Tiller.NeedsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="{Binding Tiller.CenteringStatusText}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource WarningBrush}"/>
                             </Border>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal">

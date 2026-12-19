@@ -90,6 +90,43 @@ public class AxisManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task Centered_IsInTheModelForTheUi_AndANewConnectionStartsWithout()
+    {
+        // The main window flags an axis NOT CENTERED until a centering finds its center.
+        _axis.Settings.SendPositionToSimulator = true;
+        _axis.EncoderCenterOffset = 1234;
+        _manager.CenteringTorqueRampMs = 0;
+        Assert.False(_axis.Centered);
+
+        await _manager.MeasureMotorStopsAsync(_ => { }); // applies the center set at calibration
+
+        Assert.True(_axis.Centered);
+        using var reconnected = new AxisManager("Pitch", _axis, observer: null, modbusClient: null, modbusLock: null,
+            simulator: null, logger: null);
+        Assert.False(_axis.Centered);
+    }
+
+    [Fact]
+    public void NeedsCentering_FlagsAnEnabledAxisUntilCentered_SaysNotCalibratedWhenCenterAllWouldSkipIt()
+    {
+        var vm = new ACL_SIM_2.ViewModels.AxisViewModel(_axis) { Enabled = true };
+        Assert.True(vm.NeedsCentering);
+        Assert.Equal("NOT CENTERED", vm.CenteringStatusText);
+
+        _axis.Settings.Calibrated = false;
+        Assert.Equal("NOT CALIBRATED", vm.CenteringStatusText);
+
+        vm.IsCentering = true;
+        Assert.False(vm.NeedsCentering); // the centering banner shows instead
+        vm.IsCentering = false;
+        _axis.Centered = true;
+        Assert.False(vm.NeedsCentering);
+        _axis.Centered = false;
+        vm.Enabled = false;
+        Assert.False(vm.NeedsCentering);
+    }
+
+    [Fact]
     public async Task FindMovingTorque_NotFound_KeepsTheMovingTorqueSetBefore()
     {
         // No drive here, so no torque moves the control: the Moving Torque set before stays, and centering ends.

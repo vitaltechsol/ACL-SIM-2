@@ -282,6 +282,7 @@ public partial class AxisSetupViewModel : ViewModelBase
 
         OnPropertyChanged(string.Empty);
         _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.SendsPositionToSimulator)); // an unsaved switch put back
+        _axisVm.NotifyCenteringStatus();
 
         _axisVm.Underlying.RecalculateTorqueTarget();
         NotifyAxisPositionChanged();

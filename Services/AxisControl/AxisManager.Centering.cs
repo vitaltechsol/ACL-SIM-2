@@ -15,6 +15,14 @@ public partial class AxisManager
     /// <summary>True once a centering (or, for an axis that sends its own position, calibration) has found this axis's center.</summary>
     internal bool IsCentered => _centeringPerformed;
 
+    /// <summary>Whether a centering has found this axis's center; also in the model (<see cref="Axis.Centered"/>) for the UI.</summary>
+    private void SetCentered(bool centered)
+    {
+        _centeringPerformed = centered;
+        _axis.Centered = centered;
+        _observer?.StateChanged(AxisStateChange.Centered);
+    }
+
     /// <summary>A centering is prepared or running (tests).</summary>
     internal bool IsCenteringActive => _isCenteringActive;
 
@@ -314,7 +322,7 @@ public partial class AxisManager
         _sentRange.Reset();
         _axis.ResetTrimAssist();
         var first = !_centeringPerformed;
-        _centeringPerformed = true;
+        SetCentered(true);
         _axis.EncoderCenterOffsetAtHome = center;
         ApplyRuntimeCenterOffset(center);
 

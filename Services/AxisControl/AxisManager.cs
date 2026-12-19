@@ -25,7 +25,7 @@ public partial class AxisManager : IDisposable
     private readonly ISettingsService? _settingsService;
     private readonly string _name;
     private bool _isDisposed;
-    private volatile bool _centeringPerformed;
+    private volatile bool _centeringPerformed; // also in the model (Axis.Centered) for the UI: SetCentered
     private volatile bool _isCenteringActive;
     private volatile bool _isSimPaused;
     private volatile bool _isReturningToCenter;
@@ -57,6 +57,7 @@ public partial class AxisManager : IDisposable
         _settingsService = settingsService;
         _controlInput = ControlInputFor(name);
         _trimBaseCenterOffset = _axis.EncoderCenterOffset;
+        SetCentered(false); // each connection gets a new manager: center again
         _torqueLock = modbusLock ?? new object();
 
         // Create torque control if ModbusClient is provided

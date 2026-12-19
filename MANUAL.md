@@ -62,6 +62,7 @@ One card per axis: **Pitch**, **Roll**, **Rudder**, **Tiller**.
 | **Enabled** | Turns an axis on or off. Off stops its motor and closes its connection. Saved at once. |
 | **Setup** | Opens that axis's setup window. |
 | **SIM** marker | The axis sends its own position to the simulator (§7). |
+| **NOT CENTERED** | Amber tag and card border: click **Center All**. Until an axis is centered, trim, the position sent to the simulator and the return to trim after the autopilot don't work. **NOT CALIBRATED**: Center All skips the axis; calibrate it in Setup (§7). |
 | **Encoder / bar** | Position from center (0 = center). |
 | **Torque** | Torque sent to the motor (0–100), and % from center. |
 | **Dots** | **RS485** green = drive connected. **Hydraulics** green = this control has hydraulic power (§11). **Autopilot** green = engaged on this axis. **Moving** orange = the motor is moving the control. |
