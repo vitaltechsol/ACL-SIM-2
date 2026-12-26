@@ -200,7 +200,7 @@ How heavy the control feels. 0–100 scale; changes apply right away.
 | Setting | Default | What it does |
 |---|---|---|
 | **Min Torque** | 5 | Resistance at center. |
-| **Max Torque** | 30 | Resistance at full deflection. In between it rises evenly; on Pitch and Roll it follows the 737's measured force curves (Pitch: steep just off center, then gentler; Roll: close to even). |
+| **Max Torque** | 30 | Resistance at full deflection. In between it rises evenly; on Pitch, Roll and Rudder it follows the 737's measured force curves (Pitch and Rudder: steep just off center, then gentler; Roll: close to even). |
 
 > **Tip:** Min 5–15 and Max 25–50 feel realistic. The gap between them sets how much the feel changes across the travel. On Pitch, a Min of about 12 % of Max matches the aircraft (4 and 30, for example).
 

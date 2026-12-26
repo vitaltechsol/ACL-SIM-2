@@ -34,5 +34,13 @@ public sealed record FeelCurveConfig
     public static FeelCurveConfig AileronManualReversion737 { get; } = Symmetric(
         new(0, 33.1), new(2, 33.1), new(20, 37.4), new(40, 42.9), new(75, 51.2), new(90, 54.8), new(105, 58.3));
 
+    /// <summary>
+    /// 737 rudder pedals, hydraulic systems A and B normal (ACL Docs/Rudder_Pedal_Force.pdf: the maximum pedal force; the
+    /// maintenance manual, 27-21-00, allows up to 18 pounds at breakout and 60 to 82 at 3.6 inches of pedal). It ends at
+    /// 13 degrees, where the force stops rising: the graph hatches 13 to 15.
+    /// </summary>
+    public static FeelCurveConfig Rudder737 { get; } = Symmetric(
+        new(0, 18), new(0.5, 23), new(1, 33), new(2, 46), new(4, 60), new(6, 70), new(8, 77), new(10, 82), new(12, 85), new(13, 86));
+
     private static FeelCurveConfig Symmetric(params FeelPoint[] side) => new() { Left = side, Right = side };
 }

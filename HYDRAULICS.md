@@ -97,7 +97,7 @@ ProSim has no standby pressure value, so the standby system is read from its two
 
 ## 3. Sources
 
-Mostly training notes, forums and one maintenance note, not Boeing documents. Boeing AMM task 27-21-00 (rudder pedal forces) would settle the rudder.
+Mostly training notes, forums and one maintenance note, not Boeing documents. The rudder pedal forces with hydraulics come from Boeing (AMM 27-21-00 and a pedal force graph, `FeelCurveConfig.Rudder737`); that test does not cover unpowered pedals.
 
 - [B737 NG flight controls (SlideShare)](https://www.slideshare.net/slideshow/b737-ng-flight-controls/26849036)
 - [737NG flight controls notes (Scribd)](https://www.scribd.com/document/408999545/ASDF)

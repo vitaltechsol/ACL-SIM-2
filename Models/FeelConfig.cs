@@ -11,11 +11,12 @@ public sealed record FeelConfig
     public AxisFeelConfig? Rudder { get; init; }
     public AxisFeelConfig? Tiller { get; init; }
 
-    /// <summary>The 737NG. No data for the rudder and the tiller.</summary>
+    /// <summary>The 737NG. No data for the tiller, nor for the rudder without hydraulic power.</summary>
     public static FeelConfig Boeing737 { get; } = new()
     {
         Pitch = new() { Normal = FeelCurveConfig.Elevator737 },
         Roll = new() { Normal = FeelCurveConfig.Aileron737, HydraulicsOff = FeelCurveConfig.AileronManualReversion737 },
+        Rudder = new() { Normal = FeelCurveConfig.Rudder737 },
     };
 
     /// <summary>The curves of the axis called <paramref name="axisName"/>, or null when there are none.</summary>

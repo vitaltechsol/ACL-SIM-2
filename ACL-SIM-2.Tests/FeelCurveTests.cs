@@ -42,11 +42,9 @@ public class FeelCurveTests
         Assert.InRange(new Axis("Pitch", s).ComputeTorque(position, 0).DisplayPercent, pounds - 0.25, pounds + 0.25);
     }
 
-    [Theory]
-    [InlineData("Rudder")]
-    [InlineData("Tiller")]
-    public void OtherAxes_RiseEvenly(string name)
-        => Assert.Equal((5.0 + 44.68) / 2, new Axis(name, AftInPounds()).ComputeTorque(750, 0).DisplayPercent, 9);
+    [Fact]
+    public void Tiller_RisesEvenly()
+        => Assert.Equal((5.0 + 44.68) / 2, new Axis("Tiller", AftInPounds()).ComputeTorque(750, 0).DisplayPercent, 9);
 
     [Theory]
     [InlineData(true)]
@@ -89,6 +87,21 @@ public class FeelCurveTests
             axis.SetHydraulicPower(0.0, 0);
             Assert.Equal(reversion, axis.ComputeTorque(side, 2 * HydraulicsMath.FadeMsPerFullSwing).DisplayPercent, 0.01);
         }
+    }
+
+    [Theory] // labeled values of the graph; travel in tenths of a degree, torque in pounds
+    [InlineData(0, 18)]
+    [InlineData(5, 23)]
+    [InlineData(10, 33)]
+    [InlineData(20, 46)]
+    [InlineData(40, 60)]
+    [InlineData(80, 77)]
+    [InlineData(130, 86)]
+    public void Rudder_BothWays_FollowsTheAircraft(double position, double pounds)
+    {
+        var s = new AxisSettings { FullLeftPosition = -130, FullRightPosition = 130, MinTorquePercent = 18, MaxTorquePercent = 86 };
+        Assert.Equal(pounds, new Axis("Rudder", s).ComputeTorque(position, 0).DisplayPercent, 9);
+        Assert.Equal(pounds, new Axis("Rudder", s).ComputeTorque(-position, 0).DisplayPercent, 9);
     }
 
     [Fact]
