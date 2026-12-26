@@ -135,6 +135,9 @@ public partial class AxisViewModel : INotifyPropertyChanged
 
     public double AirspeedAdditionalTorqueAppliedPercent => _axis.AirspeedAdditionalTorqueAppliedPercent;
 
+    /// <summary>Airspeed received from the simulator (knots; 0 until it sends one), shown next to the torque it adds.</summary>
+    public double AirspeedIas => _axis.AirspeedIas;
+
     private bool _isCentering;
     public bool IsCentering
     {

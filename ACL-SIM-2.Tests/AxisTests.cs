@@ -304,20 +304,36 @@ public class AxisTests
     }
 
     [Fact]
-    public void AirspeedTorque_Pitch_ScalesLinearlyTo500Kts()
+    public void AirspeedTorque_Pitch_GrowsWithTheSquareOfTheSpeed_FullAt340Kts()
     {
         var a = Make("Pitch", s => s.AirspeedAdditionalTorquePercent = 20);
         a.AirspeedIas = 0;   Assert.Equal(0.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
-        a.AirspeedIas = 250; Assert.Equal(10.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
-        a.AirspeedIas = 500; Assert.Equal(20.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
+        a.AirspeedIas = 170; Assert.Equal(5.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
+        a.AirspeedIas = 340; Assert.Equal(20.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
     }
 
     [Fact]
-    public void AirspeedTorque_Pitch_ClampsSpeedAbove500AndBelowZero()
+    public void AirspeedTorque_Pitch_ClampsSpeedAbove340AndBelowZero()
     {
         var a = Make("Pitch", s => s.AirspeedAdditionalTorquePercent = 20);
         a.AirspeedIas = 900; Assert.Equal(20.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
         a.AirspeedIas = -50; Assert.Equal(0.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
+        a.AirspeedIas = double.NaN; Assert.Equal(0.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
+    }
+
+    [Theory]
+    [InlineData(0, 0.0)]        // center: the breakout force does not change with the speed
+    [InlineData(2000, 20.0)]    // full aft
+    [InlineData(-1000, 20.0)]   // full forward
+    [InlineData(1000, 10.0)]    // half aft: half, whatever the feel curve
+    public void AirspeedTorque_Pitch_RisesEvenlyFromCenter(double position, double expected)
+    {
+        var a = Make("Pitch", s => s.AirspeedAdditionalTorquePercent = 20);
+        var still = a.ComputeTorque(position, 0).DisplayPercent;
+        a.AirspeedIas = 340;
+        var fast = a.ComputeTorque(position, 0);
+        Assert.Equal(expected, fast.DisplayPercent - still, 0.01);
+        Assert.Equal(expected, fast.AirspeedAdditionalPercent, 0.01); // what the main window shows
     }
 
     [Fact]
@@ -332,8 +348,8 @@ public class AxisTests
     {
         var a = Make("Pitch", s => { s.MinTorquePercent = 90; s.MaxTorquePercent = 100; s.AirspeedAdditionalTorquePercent = 50; });
         a.AirspeedIas = 500;
+        a.UpdateFromEncoder(2000);
         Assert.Equal(100.0, a.CalculateTotalEncoderTorqueDisplayPercent());
-        a.UpdateFromEncoder(0);
         Assert.Equal(AxisSettings.TorqueActualMax, a.TorqueTarget, 6);
     }
 

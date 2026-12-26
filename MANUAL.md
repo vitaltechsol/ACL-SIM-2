@@ -64,7 +64,7 @@ One card per axis: **Pitch**, **Roll**, **Rudder**, **Tiller**.
 | **SIM** marker | The axis sends its own position to the simulator (§7). |
 | **NOT CENTERED** | Amber tag by the axis name: click **Center All**. Until an axis is centered, trim, the position sent to the simulator and the return to trim after the autopilot don't work. **NOT CALIBRATED**: Center All skips the axis; calibrate it in Setup (§7). |
 | **Encoder / bar** | Position from center (0 = center). |
-| **Torque** | Torque sent to the motor (0–100), and % from center. |
+| **Torque** | Torque sent to the motor (0–100), and % from center. Pitch also shows the torque added by the airspeed at this position, and the airspeed received. |
 | **Dots** | **RS485** green = drive connected. **Hydraulics** green = this control has hydraulic power (§11). **Autopilot** green = engaged on this axis. **Moving** orange = the motor is moving the control. |
 | **Log** | Connections, centering, warnings and errors. Each run is also written to `%APPDATA%\ACL-SIM-2\logs\` (last 20 runs kept). |
 
@@ -278,7 +278,7 @@ Click **Test**, then drag the slider (−100 % … +100 %) to move the control a
 
 | Setting | Default | What it does | Tip |
 |---|---|---|---|
-| **Airspeed Additional Torque** | 10 % | Extra resistance growing with airspeed (full value at 500 kt). | 10–20 % feels like a 737. |
+| **Airspeed Additional Torque** | 10 % | Makes the column stiffer as airspeed rises: nothing at center, rising evenly to the full value at full deflection. It grows with the square of the speed: about a fifth at 150 kt, half at 250 kt, all of it from 340 kt. | Up to 100 %. Raise it until the column feels right at cruise speed. The main window shows the torque being added and the airspeed received ("+4.0% at 250 kt"). |
 | **Stall Additional Torque** | 200 % | Extra force against pulling the column back while the simulator's stick shaker runs, as the 737's stall feel does. None at center, rising to this share of the full-aft force at full aft. None pushing forward. It comes in over half a second and fades over one second after the shaker stops. | 300 % gives the 737's four times the normal feel. Lower it if the column gets too heavy. |
 
 Both only add to the normal feel: not while the motor moves the column, and not without hydraulic power.

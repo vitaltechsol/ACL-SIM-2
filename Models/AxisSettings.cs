@@ -169,7 +169,10 @@ public class AxisSettings
     public int DriverId { get; set; } = 1;
 
     // Pitch-specific tuning
-    public double AirspeedAdditionalTorquePercent { get; set; } = 10.0; // 1..50
+    /// <summary>Highest Airspeed Additional Torque: at 50, a small pull at approach speed gained too little to feel.</summary>
+    public const double AirspeedAdditionalTorqueMax = 100.0;
+
+    public double AirspeedAdditionalTorquePercent { get; set; } = 10.0; // 1..100 (at full travel and TorqueMath.FullAirspeedKnots)
     public double StallAdditionalTorquePercent { get; set; } = 200.0; // 30..300 (300 = four times the feel, the 737 stall feel)
 
     /// <summary>

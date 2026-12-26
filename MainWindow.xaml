@@ -259,7 +259,7 @@
                                 <Run Text="from center" Foreground="{StaticResource TextSecondaryBrush}"/>
                                 <Run Text="·" Foreground="{StaticResource TextMutedBrush}"/>
                                 <Run Text="{Binding Pitch.AirspeedAdditionalTorqueAppliedPercent, StringFormat=+{0:F1}%, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource WarningBrush}"/>
-                                <Run Text="airspeed" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <Run Text="{Binding Pitch.AirspeedIas, StringFormat=at {0:F0} kt, Mode=OneWay}" Foreground="{StaticResource TextSecondaryBrush}"/>
                             </TextBlock>
                         </Grid>
                         <ProgressBar Style="{StaticResource ModernProgressBar}" Margin="0,3,0,0" Minimum="0" Maximum="100"

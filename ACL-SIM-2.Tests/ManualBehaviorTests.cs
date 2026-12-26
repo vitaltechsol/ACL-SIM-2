@@ -148,6 +148,15 @@ public class ManualBehaviorTests
         Assert.Equal("10.0.0.7", back.RS485Ip);
     }
 
+    // ---- Manual §13 Airspeed Additional Torque ----
+    [Theory]
+    [InlineData(150, 0.19)] // about a fifth
+    [InlineData(250, 0.54)] // half
+    [InlineData(340, 1.0)]
+    [InlineData(400, 1.0)]
+    public void Airspeed_GrowsWithTheSquareOfTheSpeed(double knots, double share)
+        => Assert.Equal(share, TorqueMath.AirspeedShare(knots), 0.01);
+
     // ---- Manual §13 Stall Additional Torque ----
     [Fact]
     public void Stall_AgainstPullingBack_WhileTheShakerRuns_UpTo300Percent()
@@ -225,5 +234,12 @@ public class ManualBehaviorTests
         var back = JsonSerializer.Deserialize<AxisSettings>("{\"DriverId\":4}")!;
         Assert.Equal(4, back.DriverId);
         Assert.Equal(new AxisSettings().MaxTorquePercent, back.MaxTorquePercent);
+    }
+
+    [Fact]
+    public void AirspeedAdditionalTorque_GoesUpTo100Percent()
+    {
+        var axis = new Axis("Pitch", new AxisSettings { AirspeedAdditionalTorquePercent = 100 }) { AirspeedIas = 340 };
+        Assert.Equal(100, axis.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
     }
 }

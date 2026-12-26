@@ -253,6 +253,7 @@ public class Axis
         EncoderCenterOffset = Settings.CenterPosition;
     }
 
+    /// <summary>Airspeed share of the torque at full travel (Pitch only); at the control's position it is scaled by <see cref="TorqueMath.NormalizedDistance"/>.</summary>
     public double CalculateAirspeedAdditionalTorqueDisplayPercent()
     {
         if (!_isPitch)
@@ -260,9 +261,8 @@ public class Axis
             return 0.0;
         }
 
-        var clampedSpeed = Math.Max(0.0, Math.Min(500.0, AirspeedIas));
-        var configuredAdditionalPercent = Math.Max(1.0, Math.Min(50.0, Settings.AirspeedAdditionalTorquePercent));
-        return (clampedSpeed / 500.0) * configuredAdditionalPercent;
+        var configuredAdditionalPercent = Math.Clamp(Settings.AirspeedAdditionalTorquePercent, 1.0, AxisSettings.AirspeedAdditionalTorqueMax);
+        return TorqueMath.AirspeedShare(AirspeedIas) * configuredAdditionalPercent;
     }
 
     /// <summary>Positional torque (display scale 0..100) at the current encoder position, including trim assist, airspeed and stall.</summary>
@@ -398,18 +398,20 @@ public class Axis
                 return new TorqueResult(mode, Settings.HydraulicOffTorquePercent, 0.0);
             default:
                 var airspeed = CalculateAirspeedAdditionalTorqueDisplayPercent();
+                var relative = encoderPosition - EncoderCenterOffset;
                 var display = TorqueMath.PositionalDisplayPercent(
-                    encoderPosition - EncoderCenterOffset, Settings, EffectiveTrimAssist(nowTick),
+                    relative, Settings, EffectiveTrimAssist(nowTick),
                     airspeed, StallFeelLevel(nowTick), _feelCurve);
+                var airspeedHere = airspeed * TorqueMath.NormalizedDistance(relative, Settings);
                 var turnDamping = TurnDampingDisplayPercent;
                 if (hydraulicLevel >= 1.0)
-                    return new TorqueResult(mode, TorqueMath.ClampDisplay(display + turnDamping), airspeed);
+                    return new TorqueResult(mode, TorqueMath.ClampDisplay(display + turnDamping), airspeedHere);
                 // Part-way between powered and unpowered (pressure falling or rising, or the ramp still running):
                 // turn damping fades with the power, like the airspeed share.
                 return new TorqueResult(mode,
                     TorqueMath.ClampDisplay(
                         HydraulicsMath.Blend(display, Settings.HydraulicOffTorquePercent, hydraulicLevel) + turnDamping * hydraulicLevel),
-                    airspeed * hydraulicLevel);
+                    airspeedHere * hydraulicLevel);
         }
     }
 

@@ -79,8 +79,8 @@ public class TorqueMathTests
     public void Positional_AddsAirspeedAndStall()
     {
         var s = Settings(x => x.StallAdditionalTorquePercent = 100);
-        // half aft: base 30 + airspeed 5 + stall 100% × half × (Max 50 + airspeed 5)
-        Assert.Equal(62.5, TorqueMath.PositionalDisplayPercent(1000, s, 0.0, 5, 1.0), 9);
+        // half aft: base 30 + half of airspeed 5 + stall 100% × half × (Max 50 + airspeed 5)
+        Assert.Equal(60.0, TorqueMath.PositionalDisplayPercent(1000, s, 0.0, 5, 1.0), 9);
     }
 
     [Fact]
@@ -88,8 +88,8 @@ public class TorqueMathTests
     {
         // The 737's stall feel raises the force against pulling back: nothing pushing forward, nothing at center.
         var s = Settings(x => x.StallAdditionalTorquePercent = 100);
-        Assert.Equal(35.0, TorqueMath.PositionalDisplayPercent(-500, s, 0.0, 5, 1.0), 9); // half forward: base 30 + airspeed 5
-        Assert.Equal(15.0, TorqueMath.PositionalDisplayPercent(0, s, 0.0, 5, 1.0), 9);    // center: Min 10 + airspeed 5
+        Assert.Equal(32.5, TorqueMath.PositionalDisplayPercent(-500, s, 0.0, 5, 1.0), 9); // half forward: base 30 + half of airspeed 5
+        Assert.Equal(10.0, TorqueMath.PositionalDisplayPercent(0, s, 0.0, 5, 1.0), 9);    // center: Min 10, no airspeed share
         Assert.Equal(0.0, TorqueMath.StallDisplayPercent(0, s, 5, 1.0), 9);
         Assert.Equal(0.0, TorqueMath.StallDisplayPercent(-2000, s, 5, 1.0), 9);
         Assert.True(TorqueMath.StallDisplayPercent(2, s, 5, 1.0) < 0.1); // just aft: barely any

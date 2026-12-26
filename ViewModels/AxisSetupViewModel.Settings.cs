@@ -157,7 +157,7 @@ public partial class AxisSetupViewModel
         get => Settings.AirspeedAdditionalTorquePercent;
         set
         {
-            var clamped = Math.Clamp(value, 1.0, 50.0);
+            var clamped = Math.Clamp(value, 1.0, AxisSettings.AirspeedAdditionalTorqueMax);
             if (Math.Abs(Settings.AirspeedAdditionalTorquePercent - clamped) < 0.0001) return;
 
             Settings.AirspeedAdditionalTorquePercent = clamped;

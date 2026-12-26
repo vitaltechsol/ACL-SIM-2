@@ -80,12 +80,28 @@ public static class TorqueMath
         return Math.Min(1.0, stallLevel) * (settings.StallAdditionalTorquePercent / 100.0) * aft * fullAftFeel;
     }
 
+    /// <summary>Airspeed (knots) at which the airspeed share is full: the 737's maximum operating speed.</summary>
+    public const double FullAirspeedKnots = 340.0;
+
+    /// <summary>
+    /// Share 0..1 of Airspeed Additional Torque at <paramref name="ias"/> knots: the square of the speed, as the pressure
+    /// of the air on the elevator, which the aircraft's feel computer imitates. An estimate: no measured curve for it yet.
+    /// </summary>
+    public static double AirspeedShare(double ias)
+    {
+        if (!(ias > 0.0)) return 0.0; // also maps NaN to 0
+        var x = Math.Min(1.0, ias / FullAirspeedKnots);
+        return x * x;
+    }
+
     /// <summary>
     /// Position-based torque (display scale, clamped 0..100): Min Torque at center rising to Max Torque at full travel
     /// (along <paramref name="curve"/>, else evenly), plus the trim assist, the airspeed share and the stall feel (<see cref="StallDisplayPercent"/>).
     /// </summary>
     /// <param name="trimAssistLevel">0..1: raises Min Torque toward Trim Torque (the curve then still rises to Max Torque with
     /// distance), so the trim move can fade the assist in and out instead of stepping the torque.</param>
+    /// <param name="airspeedAdditionalPercent">Airspeed share at full travel: 0 at center, growing evenly with the distance. Not along <paramref name="curve"/>:
+    /// its steep start took a third of the share within 2 degrees of center, felt as a jump when leaving center at speed.</param>
     /// <param name="stallLevel">0..1: stall feel strength (0 = none).</param>
     /// <param name="curve">Shape of the rise from Min to Max Torque (Pitch: <see cref="FeelCurve.Elevator"/>); null = a straight line.</param>
     public static double PositionalDisplayPercent(
@@ -96,8 +112,8 @@ public static class TorqueMath
         double stallLevel,
         FeelCurve? curve = null)
     {
-        var share = NormalizedDistance(relativePosition, settings);
-        if (curve != null) share = curve.Share(left: relativePosition < 0, share);
+        var distance = NormalizedDistance(relativePosition, settings);
+        var share = curve == null ? distance : curve.Share(left: relativePosition < 0, distance);
         var minTorque = settings.MinTorquePercent;
         var maxTorque = settings.MaxTorquePercent;
 
@@ -111,7 +127,7 @@ public static class TorqueMath
         var baseTorque = minTorque + share * (maxTorque - minTorque);
         var stallTorque = StallDisplayPercent(relativePosition, settings, airspeedAdditionalPercent, stallLevel);
 
-        return ClampDisplay(baseTorque + airspeedAdditionalPercent + stallTorque);
+        return ClampDisplay(baseTorque + distance * airspeedAdditionalPercent + stallTorque);
     }
 
     /// <summary>

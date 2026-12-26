@@ -26,6 +26,7 @@ public partial class AxisViewModel : IAxisObserver
         _axis.RecalculateTorqueTarget();
         if (!double.IsNaN(appliedTorque)) CurrentTorque = appliedTorque;
         NotifyPropertyChanged(nameof(AirspeedAdditionalTorqueAppliedPercent));
+        NotifyPropertyChanged(nameof(AirspeedIas));
         NotifyPropertyChanged(nameof(Torque));
         NotifyPropertyChanged(nameof(TorqueNormalized));
         NotifyPropertyChanged(nameof(IsActive));
