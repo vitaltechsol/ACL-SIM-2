@@ -173,7 +173,7 @@ public class AxisSettings
     public const double AirspeedAdditionalTorqueMax = 100.0;
 
     public double AirspeedAdditionalTorquePercent { get; set; } = 10.0; // 1..100 (at full travel and TorqueMath.FullAirspeedKnots)
-    public double StallAdditionalTorquePercent { get; set; } = 200.0; // 30..300 (300 = four times the feel, the 737 stall feel)
+    public double StallAdditionalTorquePercent { get; set; } = 200.0; // 30..300 (the 737: about 150..250, see the developer notes)
 
     /// <summary>
     /// Learned by Center Controls: encoder units per ProSim axis unit (signed). 0 = not learned yet.

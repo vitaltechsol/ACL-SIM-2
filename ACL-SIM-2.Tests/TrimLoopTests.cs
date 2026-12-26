@@ -83,7 +83,7 @@ public class TrimLoopTests : IDisposable
                 {
                     stoppedAt = Now;
                     center = Axis.EncoderCenterOffset;
-                    // Trim Torque (10 %) for a wheel lagging behind the moving trim center, plus a little for the distance.
+                    // Trim Torque (10 %) for a wheel lagging behind the moving trim center, the assist at 0.99 or more.
                     torqueBehind = TorqueAt(center - 100);
                 }
                 else if (Now >= nextTrim && Now < 3000)
@@ -105,7 +105,7 @@ public class TrimLoopTests : IDisposable
         await TrimAsync(trim);
 
         Assert.True(stoppedAt >= 0, "trim assist did not reach Trim Torque while trimming");
-        Assert.InRange(torqueBehind, 10.0, 10.0 + 0.02 * (44 - 10));
+        Assert.InRange(torqueBehind, 9.9, 10.0 + 0.02 * (44 - 10));
         Assert.False(Axis.IsTrimming);
         Assert.Equal(0.0, Assist, 9);
         Assert.True(Now - stoppedAt <= 3000, $"torque settled {Now - stoppedAt} ms after the trim stopped");
@@ -119,6 +119,7 @@ public class TrimLoopTests : IDisposable
         // The pilot holds the wheel where trim 2.0 will put it (encoder 1111) and trims toward it. While the trim center
         // approaches, the torque is plain position torque and falls; when the trim center reaches the held wheel it must
         // be Min Torque — it used to jump to Trim Torque 10 % there (the assist zone around the trim center).
+        var rollCurve = new FeelCurve(FeelCurveConfig.Aileron737);
         var held = TrimMath.TrimmedCenter(0, "Roll", 2.0, Axis.Settings);
         _manager.UpdateEncoderPosition(held);
 
@@ -136,7 +137,7 @@ public class TrimLoopTests : IDisposable
             if (Now != next || trim > 4.0 + 1e-9) return;
             var torque = TorqueAt(held);
             // Plain position torque for the distance to the trim center, all the way (no assist for a held control).
-            var positional = TorqueMath.PositionalDisplayPercent(held - Axis.EncoderCenterOffset, Axis.Settings, 0.0, 0, 0.0);
+            var positional = TorqueMath.PositionalDisplayPercent(held - Axis.EncoderCenterOffset, Axis.Settings, 0.0, 0, 0.0, rollCurve);
             if (Math.Abs(torque - positional) >= 1e-6)
                 notPositional.Add($"torque {torque:F2} % instead of position torque {positional:F2} % at trim {trim:F1}");
             torques.Add((Math.Round(trim, 1), torque));

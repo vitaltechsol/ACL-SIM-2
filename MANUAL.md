@@ -200,7 +200,7 @@ How heavy the control feels. 0–100 scale; changes apply right away.
 | Setting | Default | What it does |
 |---|---|---|
 | **Min Torque** | 5 | Resistance at center. |
-| **Max Torque** | 30 | Resistance at full deflection. In between it rises evenly; on Pitch it follows the 737's column force curve: steep just off center, then gentler. |
+| **Max Torque** | 30 | Resistance at full deflection. In between it rises evenly; on Pitch and Roll it follows the 737's measured force curves (Pitch: steep just off center, then gentler; Roll: close to even). |
 
 > **Tip:** Min 5–15 and Max 25–50 feel realistic. The gap between them sets how much the feel changes across the travel. On Pitch, a Min of about 12 % of Max matches the aircraft (4 and 30, for example).
 
@@ -262,7 +262,7 @@ Losing one system changes nothing. The feel follows the pressure on the lower di
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Hydraulic Off Torque** | 80 % | Resistance with no hydraulic power. Too low feels unrealistic; 100 % may be impossible to move. |
+| **Hydraulic Off Torque** | 80 % | Resistance with no hydraulic power. On Roll this is the value at full deflection; it falls to 57 % of it at center, as measured on the 737 in manual reversion. The 737's wheel is then about 2.5 times heavier at full deflection than with hydraulics (7 times at center), so set it well above Max Torque. Raise it in small steps: a high motor torque held for some seconds can trip the drive's overload alarm. Too low feels unrealistic; 100 % may be impossible to move. |
 
 **Test Hydraulics Off** makes the axis act as unpowered without touching the simulator. Click **Done** to end it.
 
@@ -279,7 +279,7 @@ Click **Test**, then drag the slider (−100 % … +100 %) to move the control a
 | Setting | Default | What it does | Tip |
 |---|---|---|---|
 | **Airspeed Additional Torque** | 10 % | Makes the column stiffer as airspeed rises: nothing at center, rising evenly to the full value at full deflection. It grows with the square of the speed: about a fifth at 150 kt, half at 250 kt, all of it from 340 kt. | Up to 100 %. Raise it until the column feels right at cruise speed. The main window shows the torque being added and the airspeed received ("+4.0% at 250 kt"). |
-| **Stall Additional Torque** | 200 % | Extra force against pulling the column back while the simulator's stick shaker runs, as the 737's stall feel does. None at center, rising to this share of the full-aft force at full aft. None pushing forward. It comes in over half a second and fades over one second after the shaker stops. | 300 % gives the 737's four times the normal feel. Lower it if the column gets too heavy. |
+| **Stall Additional Torque** | 200 % | Extra force against pulling the column back while the simulator's stick shaker runs, as the 737's stall feel does. None at center, rising to this share of the full-aft force at full aft. None pushing forward. It comes in over half a second and fades over one second after the shaker stops. | The 737 raises the feel pressure four times, which makes the column about 2.5 to 3.5 times as heavy (part of the force is springs): 150–250 %. Lower it if the column gets too heavy. |
 
 Both only add to the normal feel: not while the motor moves the column, and not without hydraulic power.
 

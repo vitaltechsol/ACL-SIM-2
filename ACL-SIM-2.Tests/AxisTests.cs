@@ -11,7 +11,7 @@ public class AxisTests
     {
         var s = new AxisSettings { FullLeftPosition = -1000, FullRightPosition = 2000, MinTorquePercent = 10, MaxTorquePercent = 50 };
         cfg?.Invoke(s);
-        return new Axis(name, s);
+        return new Axis(name, s, new FeelConfig { Pitch = FeelConfig.Boeing737.Pitch }); // Roll: even rise (its curves: FeelCurveTests)
     }
 
     [Fact]

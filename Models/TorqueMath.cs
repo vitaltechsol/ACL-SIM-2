@@ -66,7 +66,7 @@ public static class TorqueMath
 
     /// <summary>
     /// Stall feel (display scale, not clamped), Pitch: the 737's Elevator Feel Shift raises the forward column force,
-    /// about four times the normal feel, while the stick shaker runs. Only aft of center (positive
+    /// by raising the feel pressure about four times, while the stick shaker runs. Only aft of center (positive
     /// <paramref name="relativePosition"/>, Full Right = aft), so pushing forward to recover gets no extra force: it grows
     /// from 0 at center (no step crossing it) to Stall Additional Torque × (Max Torque + airspeed share) at full aft.
     /// </summary>
@@ -103,7 +103,7 @@ public static class TorqueMath
     /// <param name="airspeedAdditionalPercent">Airspeed share at full travel: 0 at center, growing evenly with the distance. Not along <paramref name="curve"/>:
     /// its steep start took a third of the share within 2 degrees of center, felt as a jump when leaving center at speed.</param>
     /// <param name="stallLevel">0..1: stall feel strength (0 = none).</param>
-    /// <param name="curve">Shape of the rise from Min to Max Torque (Pitch: <see cref="FeelCurve.Elevator"/>); null = a straight line.</param>
+    /// <param name="curve">Shape of the rise from Min to Max Torque (<see cref="AxisFeelConfig.Normal"/>); null = a straight line.</param>
     public static double PositionalDisplayPercent(
         double relativePosition,
         AxisSettings settings,
@@ -129,6 +129,15 @@ public static class TorqueMath
 
         return ClampDisplay(baseTorque + distance * airspeedAdditionalPercent + stallTorque);
     }
+
+    /// <summary>
+    /// Torque without hydraulic power (display scale): Hydraulic Off Torque at full travel, falling toward center along
+    /// <paramref name="curve"/> (<see cref="AxisFeelConfig.HydraulicsOff"/>); null = the same torque everywhere.
+    /// </summary>
+    public static double HydraulicOffDisplayPercent(double relativePosition, AxisSettings settings, FeelCurve? curve)
+        => curve == null
+            ? settings.HydraulicOffTorquePercent
+            : settings.HydraulicOffTorquePercent * curve.Fraction(left: relativePosition < 0, NormalizedDistance(relativePosition, settings));
 
     /// <summary>
     /// Turn damping torque (display scale, not clamped): <see cref="AxisSettings.TurnDampingPercent"/> ×

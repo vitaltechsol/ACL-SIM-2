@@ -98,7 +98,7 @@ public class HydraulicsTests
     // ---- Axis: ramp and torque blend ----
 
     private static Axis Make(string name = "Roll")
-        => new(name, new AxisSettings { FullLeftPosition = -1000, FullRightPosition = 1000, MinTorquePercent = 10, MaxTorquePercent = 50, HydraulicOffTorquePercent = 80 });
+        => new(name, new AxisSettings { FullLeftPosition = -1000, FullRightPosition = 1000, MinTorquePercent = 10, MaxTorquePercent = 50, HydraulicOffTorquePercent = 80 }, new FeelConfig()); // no curves: the same torque without power everywhere
 
     [Fact]
     public void LosingPower_RampsTheTorque_InsteadOfSteppingIt()

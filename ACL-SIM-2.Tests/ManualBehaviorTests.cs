@@ -162,7 +162,7 @@ public class ManualBehaviorTests
     public void Stall_AgainstPullingBack_WhileTheShakerRuns_UpTo300Percent()
     {
         // Manual: none at center, rising to the setting's share of the full-aft force at full aft, none pushing forward;
-        // in over half a second, held while the shaker runs, out over one second. 300 % = four times the feel.
+        // in over half a second, held while the shaker runs, out over one second. 300 % = four times the force.
         var a = new Axis("Pitch", new AxisSettings
         {
             FullLeftPosition = -1000, FullRightPosition = 1000, MinTorquePercent = 5, MaxTorquePercent = 20,

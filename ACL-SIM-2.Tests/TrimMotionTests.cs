@@ -44,7 +44,7 @@ public class TrimMotionTests
     [Fact]
     public void Axis_TrimAssist_RampsFromWhereItIs_AndHoldsItsLevel()
     {
-        var a = new Axis("Roll");
+        var a = new Axis("Roll", feel: new FeelConfig());
         Assert.Equal(0.0, a.TrimAssistLevel(0), 9);
 
         a.SetTrimAssist(1.0, 10_000);                 // trim starts: fade in
@@ -122,7 +122,7 @@ public class TrimMotionTests
     public void Axis_TrimAssist_RepeatingTheSameTarget_DoesNotRestartTheFade()
     {
         // The trim loop sets the target on every pass (~100 ms); the fade must still finish in one fade time.
-        var a = new Axis("Roll");
+        var a = new Axis("Roll", feel: new FeelConfig());
         a.SetTrimAssist(1.0, 0);
         for (var t = 100; t < Fade; t += 100) a.SetTrimAssist(1.0, t);
         Assert.Equal(1.0, a.TrimAssistLevel(Fade), 9);
@@ -137,7 +137,7 @@ public class TrimMotionTests
 
     private static Axis TrimmingRoll()
     {
-        var a = new Axis("Roll", new AxisSettings { FullLeftPosition = -10000, FullRightPosition = 10000, MinTorquePercent = 1, MaxTorquePercent = 44, TrimTorquePercent = 10 });
+        var a = new Axis("Roll", new AxisSettings { FullLeftPosition = -10000, FullRightPosition = 10000, MinTorquePercent = 1, MaxTorquePercent = 44, TrimTorquePercent = 10 }, new FeelConfig());
         a.IsTrimming = true;
         a.TrimDirection = +1;
         a.SetTrimAssist(1.0, 0);
@@ -240,7 +240,7 @@ public class TrimMotionTests
     [Fact]
     public void ControlFollowingBehindTheTrim_GetsTrimTorque()
     {
-        var a = new Axis("Roll", new AxisSettings { FullLeftPosition = -10000, FullRightPosition = 10000, MinTorquePercent = 1, MaxTorquePercent = 44, TrimTorquePercent = 10 });
+        var a = new Axis("Roll", new AxisSettings { FullLeftPosition = -10000, FullRightPosition = 10000, MinTorquePercent = 1, MaxTorquePercent = 44, TrimTorquePercent = 10 }, new FeelConfig());
         a.IsTrimming = true;
         a.TrimDirection = +1;
         a.SetTrimAssist(1.0, 0);
@@ -253,7 +253,7 @@ public class TrimMotionTests
     [Fact]
     public void Axis_TrimAssist_AppliesToTheTorqueNearTheTrimCenter()
     {
-        var a = new Axis("Roll", new AxisSettings { FullLeftPosition = -2000, FullRightPosition = 2000, MinTorquePercent = 10, MaxTorquePercent = 50 });
+        var a = new Axis("Roll", new AxisSettings { FullLeftPosition = -2000, FullRightPosition = 2000, MinTorquePercent = 10, MaxTorquePercent = 50 }, new FeelConfig());
         a.SetTrimAssist(1.0, 0);
         a.UpdateFromEncoder(0);
         Assert.Equal(AxisSettings.TorqueActualMax * 0.40, a.TorqueTarget, 6);

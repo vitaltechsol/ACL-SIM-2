@@ -233,6 +233,7 @@ public class Axis
 
     private readonly bool _isPitch;
     private readonly FeelCurve? _feelCurve; // shape of the position torque; null = a straight line
+    private readonly FeelCurve? _hydraulicOffCurve; // shape of Hydraulic Off Torque; null = the same everywhere
 
     // Stall feel: strength 0..1, heading to 1 while the stick shaker runs and to 0 once it stops. It ramps
     // (TorqueMath.StallFeelRamp) so the torque never steps.
@@ -241,11 +242,17 @@ public class Axis
     private double _stallTo;
     private long _stallStartTick;
 
-    public Axis(string name, AxisSettings? settings = null)
+    /// <param name="name">Pitch, Roll, Rudder or Tiller.</param>
+    /// <param name="settings">The axis settings (null = defaults).</param>
+    /// <param name="feel">The aircraft's feel curves (null = <see cref="FeelConfig.Boeing737"/>).</param>
+    /// <exception cref="ArgumentException">A feel curve is not usable (<see cref="FeelCurve"/>).</exception>
+    public Axis(string name, AxisSettings? settings = null, FeelConfig? feel = null)
     {
         Name = name;
         _isPitch = string.Equals(name, "Pitch", StringComparison.OrdinalIgnoreCase);
-        _feelCurve = _isPitch ? FeelCurve.Elevator : null;
+        var curves = (feel ?? FeelConfig.Boeing737).ForAxis(name);
+        _feelCurve = curves?.Normal is { } normal ? new FeelCurve(normal) : null;
+        _hydraulicOffCurve = curves?.HydraulicsOff is { } hydraulicsOff ? new FeelCurve(hydraulicsOff) : null;
         Settings = settings ?? new AxisSettings();
 
         // Offset starts at 0; physical centering at startup will update it
@@ -386,6 +393,7 @@ public class Axis
     /// </summary>
     public TorqueResult ComputeTorque(double encoderPosition, long nowTick)
     {
+        var relative = encoderPosition - EncoderCenterOffset;
         var hydraulicLevel = HydraulicPowerLevel(nowTick);
         var mode = TorqueMath.SelectMode(CalibrationMode, MotorIsMoving, IsTrimming, hydraulicLevel > 0.0);
         switch (mode)
@@ -395,10 +403,9 @@ public class Axis
             case TorqueMode.Moving:
                 return new TorqueResult(mode, Settings.MovingTorquePercentage, 0.0);
             case TorqueMode.HydraulicsOff:
-                return new TorqueResult(mode, Settings.HydraulicOffTorquePercent, 0.0);
+                return new TorqueResult(mode, TorqueMath.HydraulicOffDisplayPercent(relative, Settings, _hydraulicOffCurve), 0.0);
             default:
                 var airspeed = CalculateAirspeedAdditionalTorqueDisplayPercent();
-                var relative = encoderPosition - EncoderCenterOffset;
                 var display = TorqueMath.PositionalDisplayPercent(
                     relative, Settings, EffectiveTrimAssist(nowTick),
                     airspeed, StallFeelLevel(nowTick), _feelCurve);
@@ -410,7 +417,7 @@ public class Axis
                 // turn damping fades with the power, like the airspeed share.
                 return new TorqueResult(mode,
                     TorqueMath.ClampDisplay(
-                        HydraulicsMath.Blend(display, Settings.HydraulicOffTorquePercent, hydraulicLevel) + turnDamping * hydraulicLevel),
+                        HydraulicsMath.Blend(display, TorqueMath.HydraulicOffDisplayPercent(relative, Settings, _hydraulicOffCurve), hydraulicLevel) + turnDamping * hydraulicLevel),
                     airspeedHere * hydraulicLevel);
         }
     }
