@@ -52,17 +52,47 @@ public static class TorqueMath
     }
 
     /// <summary>
+    /// Time (ms) the stall feel takes to come in fully once the stick shaker starts. It ramps like the trim assist
+    /// (<see cref="TrimAssistFadeMs"/>): a torque step releases the effort the drive holds (wrong-way creep, then a lunge).
+    /// </summary>
+    public const int StallFeelRiseMs = 500;
+
+    /// <summary>Time (ms) the stall feel takes to fade out fully once the stick shaker stops.</summary>
+    public const int StallFeelFallMs = 1000;
+
+    /// <summary>Stall feel level at <paramref name="nowTick"/> while it moves from <paramref name="from"/> (at <paramref name="startTick"/>) to <paramref name="to"/>, at <see cref="StallFeelRiseMs"/> / <see cref="StallFeelFallMs"/> per full swing.</summary>
+    public static double StallFeelRamp(double from, double to, long startTick, long nowTick)
+        => LinearRamp(from, to, startTick, nowTick, Math.Abs(to - from) * (to > from ? StallFeelRiseMs : StallFeelFallMs));
+
+    /// <summary>
+    /// Stall feel (display scale, not clamped), Pitch: the 737's Elevator Feel Shift raises the forward column force,
+    /// about four times the normal feel, while the stick shaker runs. Only aft of center (positive
+    /// <paramref name="relativePosition"/>, Full Right = aft), so pushing forward to recover gets no extra force: it grows
+    /// from 0 at center (no step crossing it) to Stall Additional Torque × (Max Torque + airspeed share) at full aft.
+    /// </summary>
+    /// <param name="stallLevel">0..1, ramped (<see cref="StallFeelRamp"/>).</param>
+    public static double StallDisplayPercent(double relativePosition, AxisSettings settings, double airspeedAdditionalPercent,
+        double stallLevel)
+    {
+        if (!(stallLevel > 0.0) || !(relativePosition > 0.0)) return 0.0; // also maps NaN to 0
+        var aft = NormalizedDistance(relativePosition, settings);
+        var fullAftFeel = settings.MaxTorquePercent + airspeedAdditionalPercent;
+        return Math.Min(1.0, stallLevel) * (settings.StallAdditionalTorquePercent / 100.0) * aft * fullAftFeel;
+    }
+
+    /// <summary>
     /// Position-based torque (display scale, clamped 0..100): Min Torque at center rising linearly to Max Torque
-    /// at full travel, plus the trim assist, the airspeed share and the stall boost.
+    /// at full travel, plus the trim assist, the airspeed share and the stall feel (<see cref="StallDisplayPercent"/>).
     /// </summary>
     /// <param name="trimAssistLevel">0..1: raises Min Torque toward Trim Torque (the curve then still rises to Max Torque with
     /// distance), so the trim move can fade the assist in and out instead of stepping the torque.</param>
+    /// <param name="stallLevel">0..1: stall feel strength (0 = none).</param>
     public static double PositionalDisplayPercent(
         double relativePosition,
         AxisSettings settings,
         double trimAssistLevel,
         double airspeedAdditionalPercent,
-        bool stallActive)
+        double stallLevel)
     {
         var normalizedDistance = NormalizedDistance(relativePosition, settings);
         var minTorque = settings.MinTorquePercent;
@@ -76,7 +106,7 @@ public static class TorqueMath
         }
 
         var baseTorque = minTorque + normalizedDistance * (maxTorque - minTorque);
-        var stallTorque = stallActive ? baseTorque * (settings.StallAdditionalTorquePercent / 100.0) : 0.0;
+        var stallTorque = StallDisplayPercent(relativePosition, settings, airspeedAdditionalPercent, stallLevel);
 
         return ClampDisplay(baseTorque + airspeedAdditionalPercent + stallTorque);
     }

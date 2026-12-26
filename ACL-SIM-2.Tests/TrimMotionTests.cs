@@ -36,9 +36,9 @@ public class TrimMotionTests
     public void PartialAssist_BlendsMinTorque()
     {
         var s = new AxisSettings { FullLeftPosition = -2000, FullRightPosition = 2000, MinTorquePercent = 10, MaxTorquePercent = 50 };
-        Assert.Equal(10.0, TorqueMath.PositionalDisplayPercent(0, s, 0.0, 0, false), 9);
-        Assert.Equal(25.0, TorqueMath.PositionalDisplayPercent(0, s, 0.5, 0, false), 9); // halfway from 10 to 40
-        Assert.Equal(40.0, TorqueMath.PositionalDisplayPercent(0, s, 1.0, 0, false), 9);
+        Assert.Equal(10.0, TorqueMath.PositionalDisplayPercent(0, s, 0.0, 0, 0.0), 9);
+        Assert.Equal(25.0, TorqueMath.PositionalDisplayPercent(0, s, 0.5, 0, 0.0), 9); // halfway from 10 to 40
+        Assert.Equal(40.0, TorqueMath.PositionalDisplayPercent(0, s, 1.0, 0, 0.0), 9);
     }
 
     [Fact]
@@ -76,13 +76,13 @@ public class TrimMotionTests
     {
         // The field case: Min Torque 1 % gave only 4 % while trimming and the wheel stalled; Trim Torque sets it directly.
         var s = new AxisSettings { FullLeftPosition = -2000, FullRightPosition = 2000, MinTorquePercent = 1, MaxTorquePercent = 44, TrimTorquePercent = 7 };
-        Assert.Equal(1.0, TorqueMath.PositionalDisplayPercent(0, s, 0.0, 0, false), 9);
-        Assert.Equal(7.0, TorqueMath.PositionalDisplayPercent(0, s, 1.0, 0, false), 9);
-        Assert.Equal(4.0, TorqueMath.PositionalDisplayPercent(0, s, 0.5, 0, false), 9);
+        Assert.Equal(1.0, TorqueMath.PositionalDisplayPercent(0, s, 0.0, 0, 0.0), 9);
+        Assert.Equal(7.0, TorqueMath.PositionalDisplayPercent(0, s, 1.0, 0, 0.0), 9);
+        Assert.Equal(4.0, TorqueMath.PositionalDisplayPercent(0, s, 0.5, 0, 0.0), 9);
 
         // Never below Min Torque.
         s.TrimTorquePercent = 0.5;
-        Assert.Equal(1.0, TorqueMath.PositionalDisplayPercent(0, s, 1.0, 0, false), 9);
+        Assert.Equal(1.0, TorqueMath.PositionalDisplayPercent(0, s, 1.0, 0, 0.0), 9);
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public class TrimMotionTests
             a.EncoderCenterOffset = center;
             a.NoteTrimControlPosition(held); // what the trim loop does on every poll
             var torque = a.ComputeTorque(held, 10_000).DisplayPercent;
-            var positional = TorqueMath.PositionalDisplayPercent(held - center, a.Settings, 0.0, 0, false);
+            var positional = TorqueMath.PositionalDisplayPercent(held - center, a.Settings, 0.0, 0, 0.0);
             Assert.Equal(positional, torque, 6);
             torques.Add((center, torque));
         }

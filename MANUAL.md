@@ -279,7 +279,7 @@ Click **Test**, then drag the slider (−100 % … +100 %) to move the control a
 | Setting | Default | What it does | Tip |
 |---|---|---|---|
 | **Airspeed Additional Torque** | 10 % | Extra resistance growing with airspeed (full value at 500 kt). | 10–20 % feels like a 737. |
-| **Stall Additional Torque** | 30 % | Extra stick force for 2 seconds when the simulator signals a stall. | 30–50 % is a clear warning. |
+| **Stall Additional Torque** | 200 % | Extra force against pulling the column back while the simulator's stick shaker runs, as the 737's stall feel does. None at center, rising to this share of the full-aft force at full aft. None pushing forward. It comes in over half a second and fades over one second after the shaker stops. | 300 % gives the 737's four times the normal feel. Lower it if the column gets too heavy. |
 
 Both only add to the normal feel: not while the motor moves the column, and not without hydraulic power.
 

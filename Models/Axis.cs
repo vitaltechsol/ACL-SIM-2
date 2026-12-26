@@ -232,7 +232,13 @@ public class Axis
     public double EncoderCenterOffsetAtHome { get; set; } = 0.0;
 
     private readonly bool _isPitch;
-    private long _stallTorqueActiveUntilTick;
+
+    // Stall feel: strength 0..1, heading to 1 while the stick shaker runs and to 0 once it stops. It ramps
+    // (TorqueMath.StallFeelRamp) so the torque never steps.
+    private readonly object _stallLock = new object();
+    private double _stallFrom;
+    private double _stallTo;
+    private long _stallStartTick;
 
     public Axis(string name, AxisSettings? settings = null)
     {
@@ -268,7 +274,7 @@ public class Axis
     public double CalculateTotalEncoderTorqueDisplayPercent()
         => TorqueMath.PositionalDisplayPercent(
             EncoderPosition - EncoderCenterOffset, Settings, EffectiveTrimAssist(Environment.TickCount64),
-            CalculateAirspeedAdditionalTorqueDisplayPercent(), IsStallTorqueActive(Environment.TickCount64));
+            CalculateAirspeedAdditionalTorqueDisplayPercent(), StallFeelLevel(Environment.TickCount64));
 
     // Control speed for turn damping: low-pass filtered from encoder readings (Stopwatch time: TickCount64's ~16 ms steps are
     // too coarse for a speed). Written by the encoder thread, read by any thread.
@@ -352,10 +358,31 @@ public class Axis
         }
     }
 
-    /// <summary>Applies the stall torque boost (positional mode only) until <paramref name="untilTick"/> (Environment.TickCount64).</summary>
-    public void ActivateStallTorque(long untilTick) => Interlocked.Exchange(ref _stallTorqueActiveUntilTick, untilTick);
+    /// <summary>
+    /// The simulator's stick shaker started (<paramref name="on"/>) or stopped: the stall feel (Pitch, positional mode
+    /// only, <see cref="TorqueMath.StallDisplayPercent"/>) ramps in over <see cref="TorqueMath.StallFeelRiseMs"/> and
+    /// stays while the shaker runs, then fades out over <see cref="TorqueMath.StallFeelFallMs"/>. Returns the time (ms)
+    /// the ramp takes (0 when it was already heading there).
+    /// </summary>
+    public int SetStallWarning(bool on, long nowTick)
+    {
+        var level = on ? 1.0 : 0.0;
+        lock (_stallLock)
+        {
+            if (level == _stallTo) return 0;
+            _stallFrom = TorqueMath.StallFeelRamp(_stallFrom, _stallTo, _stallStartTick, nowTick);
+            _stallTo = level;
+            _stallStartTick = nowTick;
+            return (int)Math.Ceiling(Math.Abs(_stallTo - _stallFrom) * (on ? TorqueMath.StallFeelRiseMs : TorqueMath.StallFeelFallMs));
+        }
+    }
 
-    public bool IsStallTorqueActive(long nowTick) => Interlocked.Read(ref _stallTorqueActiveUntilTick) > nowTick;
+    /// <summary>Stall feel strength 0..1 applied to the positional torque at <paramref name="nowTick"/>.</summary>
+    public double StallFeelLevel(long nowTick)
+    {
+        lock (_stallLock)
+            return TorqueMath.StallFeelRamp(_stallFrom, _stallTo, _stallStartTick, nowTick);
+    }
 
     /// <summary>
     /// Decides the torque for <paramref name="encoderPosition"/> using the current axis state. This is the one place
@@ -378,7 +405,7 @@ public class Axis
                 var airspeed = CalculateAirspeedAdditionalTorqueDisplayPercent();
                 var display = TorqueMath.PositionalDisplayPercent(
                     encoderPosition - EncoderCenterOffset, Settings, EffectiveTrimAssist(nowTick),
-                    airspeed, IsStallTorqueActive(nowTick));
+                    airspeed, StallFeelLevel(nowTick));
                 var turnDamping = TurnDampingDisplayPercent;
                 if (hydraulicLevel >= 1.0)
                     return new TorqueResult(mode, TorqueMath.ClampDisplay(display + turnDamping), airspeed);

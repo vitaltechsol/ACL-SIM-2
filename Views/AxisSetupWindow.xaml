@@ -563,7 +563,7 @@
                                                 Minimum="1" Maximum="50"
                                                 Value="{Binding AirspeedAdditionalTorquePercent}"/>
                         <controls:SettingSlider Label="Stall additional torque" Unit="%"
-                                                Minimum="30" Maximum="120"
+                                                Minimum="30" Maximum="300"
                                                 Value="{Binding Settings.StallAdditionalTorquePercent}"/>
                     </StackPanel>
                 </Border>

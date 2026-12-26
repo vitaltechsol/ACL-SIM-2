@@ -38,7 +38,7 @@ public class ManualBehaviorTests
         Assert.Equal(1000, s.MotorAccelParam1Ms);
         Assert.Equal(300, s.MotorAccelParam2Ms);
         Assert.Equal(10, s.AirspeedAdditionalTorquePercent);
-        Assert.Equal(30, s.StallAdditionalTorquePercent);
+        Assert.Equal(200, s.StallAdditionalTorquePercent);
         Assert.False(s.ReversedMotor);
         Assert.False(s.SendPositionToSimulator); // Manual §7: off unless set up new (below)
     }
@@ -146,6 +146,27 @@ public class ManualBehaviorTests
         var back = JsonSerializer.Deserialize<AxisSettings>(JsonSerializer.Serialize(s))!;
         Assert.Equal(JsonSerializer.Serialize(s), JsonSerializer.Serialize(back));
         Assert.Equal("10.0.0.7", back.RS485Ip);
+    }
+
+    // ---- Manual §13 Stall Additional Torque ----
+    [Fact]
+    public void Stall_AgainstPullingBack_WhileTheShakerRuns_UpTo300Percent()
+    {
+        // Manual: none at center, rising to the setting's share of the full-aft force at full aft, none pushing forward;
+        // in over half a second, held while the shaker runs, out over one second. 300 % = four times the feel.
+        var a = new Axis("Pitch", new AxisSettings
+        {
+            FullLeftPosition = -1000, FullRightPosition = 1000, MinTorquePercent = 5, MaxTorquePercent = 20,
+            StallAdditionalTorquePercent = 300
+        });
+        const long t0 = 1_000_000;
+        a.SetStallWarning(true, t0);
+        Assert.Equal(80.0, a.ComputeTorque(1000, t0 + 500).DisplayPercent, 6);  // full aft: 4 × 20
+        Assert.Equal(80.0, a.ComputeTorque(1000, t0 + 30_000).DisplayPercent, 6);
+        Assert.Equal(5.0, a.ComputeTorque(0, t0 + 30_000).DisplayPercent, 6);    // center
+        Assert.Equal(20.0, a.ComputeTorque(-1000, t0 + 30_000).DisplayPercent, 6); // full forward
+        a.SetStallWarning(false, t0 + 30_000);
+        Assert.Equal(20.0, a.ComputeTorque(1000, t0 + 31_000).DisplayPercent, 6);
     }
 
     // ---- Manual §14 Tiller Turn Damping ----

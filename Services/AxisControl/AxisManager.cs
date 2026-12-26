@@ -131,6 +131,7 @@ public partial class AxisManager : IDisposable
                 _simulator.OnSpeedIasChanged += Simulator_OnSpeedIasChanged;
                 _simulator.OnIsStallingChanged += Simulator_OnIsStallingChanged;
                 _axis.AirspeedIas = _simulator.SpeedIas;
+                _axis.SetStallWarning(_simulator.IsStalling, Environment.TickCount64); // a stick shaker already running
             }
             else if (string.Equals(_name, "Roll", StringComparison.OrdinalIgnoreCase))
             {

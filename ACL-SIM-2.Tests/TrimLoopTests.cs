@@ -136,7 +136,7 @@ public class TrimLoopTests : IDisposable
             if (Now != next || trim > 4.0 + 1e-9) return;
             var torque = TorqueAt(held);
             // Plain position torque for the distance to the trim center, all the way (no assist for a held control).
-            var positional = TorqueMath.PositionalDisplayPercent(held - Axis.EncoderCenterOffset, Axis.Settings, 0.0, 0, false);
+            var positional = TorqueMath.PositionalDisplayPercent(held - Axis.EncoderCenterOffset, Axis.Settings, 0.0, 0, 0.0);
             if (Math.Abs(torque - positional) >= 1e-6)
                 notPositional.Add($"torque {torque:F2} % instead of position torque {positional:F2} % at trim {trim:F1}");
             torques.Add((Math.Round(trim, 1), torque));

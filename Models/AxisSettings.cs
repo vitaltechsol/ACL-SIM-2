@@ -170,7 +170,7 @@ public class AxisSettings
 
     // Pitch-specific tuning
     public double AirspeedAdditionalTorquePercent { get; set; } = 10.0; // 1..50
-    public double StallAdditionalTorquePercent { get; set; } = 30.0; // 30..120
+    public double StallAdditionalTorquePercent { get; set; } = 200.0; // 30..300 (300 = four times the feel, the 737 stall feel)
 
     /// <summary>
     /// Learned by Center Controls: encoder units per ProSim axis unit (signed). 0 = not learned yet.

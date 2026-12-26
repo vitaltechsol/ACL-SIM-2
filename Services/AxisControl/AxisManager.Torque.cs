@@ -11,7 +11,6 @@ public partial class AxisManager
     private readonly object _airspeedUpdateLock = new object();
     private long _lastAirspeedTorqueUpdateTick;
     private bool _airspeedUpdateScheduled;
-    private const int STALL_TORQUE_DURATION_MS = 2000;
 
     // Torque pipeline. _torqueLock is the axis Modbus lock when there is one, so computing and writing torque is one
     // step relative to every other torque update (an older value can never be written after a newer one), and the
@@ -48,12 +47,13 @@ public partial class AxisManager
     {
         if (_isDisposed) return;
 
-        var isStalling = e.Value != 0;
-        if (!isStalling) return;
-
-        _axis.ActivateStallTorque(Environment.TickCount64 + STALL_TORQUE_DURATION_MS);
+        // Held while the stick shaker runs (the 737's Elevator Feel Shift stays on until the angle of attack is back
+        // below the shaker's), ramped in and out. The encoder thread applies the ramp; the updates here also refresh
+        // the torque shown.
+        var rampMs = _axis.SetStallWarning(e.Value != 0, Environment.TickCount64);
+        if (rampMs == 0) return;
         _ = UpdateTorqueAsync();
-        _ = Task.Delay(STALL_TORQUE_DURATION_MS).ContinueWith(_ => UpdateTorqueAsync());
+        _ = Task.Delay(rampMs).ContinueWith(_ => UpdateTorqueAsync());
     }
 
     private void RequestAirspeedTorqueUpdate()

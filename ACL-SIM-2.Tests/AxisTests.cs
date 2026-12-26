@@ -135,17 +135,35 @@ public class AxisTests
     }
 
     [Fact]
-    public void StallTorque_AddsShareOfPositionTorque_UntilExpiry()
+    public void StallFeel_RampsIn_HeldWhileTheShakerRuns_FadesOut()
     {
-        var a = Make("Pitch", s => { s.StallAdditionalTorquePercent = 50; s.AirspeedAdditionalTorquePercent = 1; });
-        var now = Environment.TickCount64;
-        a.ActivateStallTorque(now + 2000);
+        // Airspeed 0: full aft is Max 50, the stall share 50% of it.
+        var a = Make("Pitch", s => s.StallAdditionalTorquePercent = 50);
+        const long t0 = 1_000_000;
 
-        var active = a.ComputeTorque(0, now);
-        Assert.Equal(15.0, active.DisplayPercent, 6); // 10% min + 50% of it
+        Assert.Equal(500, a.SetStallWarning(true, t0));
+        Assert.Equal(0, a.SetStallWarning(true, t0 + 100)); // already heading there: the ramp does not restart
+        Assert.Equal(50.0, a.ComputeTorque(2000, t0).DisplayPercent, 6);         // never steps
+        Assert.Equal(62.5, a.ComputeTorque(2000, t0 + 250).DisplayPercent, 6);
+        Assert.Equal(75.0, a.ComputeTorque(2000, t0 + 500).DisplayPercent, 6);
+        Assert.Equal(75.0, a.ComputeTorque(2000, t0 + 60_000).DisplayPercent, 6); // held, however long
+        Assert.Equal(30.0, a.ComputeTorque(-500, t0 + 60_000).DisplayPercent, 6); // forward: normal feel
 
-        var expired = a.ComputeTorque(0, now + 2000);
-        Assert.Equal(10.0, expired.DisplayPercent, 6);
+        Assert.Equal(1000, a.SetStallWarning(false, t0 + 60_000));
+        Assert.Equal(62.5, a.ComputeTorque(2000, t0 + 60_500).DisplayPercent, 6);
+        Assert.Equal(50.0, a.ComputeTorque(2000, t0 + 61_000).DisplayPercent, 6);
+    }
+
+    [Fact]
+    public void StallFeel_ShakerStoppingMidRise_FadesFromWhereItGot()
+    {
+        var a = Make("Pitch", s => s.StallAdditionalTorquePercent = 50);
+        const long t0 = 1_000_000;
+        a.SetStallWarning(true, t0);
+        Assert.Equal(500, a.SetStallWarning(false, t0 + 250)); // at 0.5: half the fall time
+        Assert.Equal(0.5, a.StallFeelLevel(t0 + 250), 6);
+        Assert.Equal(0.25, a.StallFeelLevel(t0 + 500), 6);
+        Assert.Equal(0.0, a.StallFeelLevel(t0 + 750), 6);
     }
 
     // ---- Turn damping (control speed from encoder readings) ----
