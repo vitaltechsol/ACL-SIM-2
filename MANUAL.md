@@ -200,9 +200,9 @@ How heavy the control feels. 0–100 scale; changes apply right away.
 | Setting | Default | What it does |
 |---|---|---|
 | **Min Torque** | 5 | Resistance at center. |
-| **Max Torque** | 30 | Resistance at full deflection. In between it rises evenly. |
+| **Max Torque** | 30 | Resistance at full deflection. In between it rises evenly; on Pitch it follows the 737's column force curve: steep just off center, then gentler. |
 
-> **Tip:** Min 5–15 and Max 25–50 feel realistic. The gap between them sets how much the feel changes across the travel.
+> **Tip:** Min 5–15 and Max 25–50 feel realistic. The gap between them sets how much the feel changes across the travel. On Pitch, a Min of about 12 % of Max matches the aircraft (4 and 30, for example).
 
 **While trimming** (Roll, Rudder), the feel is centered on the trimmed position, and the torque rises briefly so the motor can move the control there. It fades back half a second after the trim stops, so you can take the control right away.
 

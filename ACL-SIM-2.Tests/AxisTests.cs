@@ -147,7 +147,7 @@ public class AxisTests
         Assert.Equal(62.5, a.ComputeTorque(2000, t0 + 250).DisplayPercent, 6);
         Assert.Equal(75.0, a.ComputeTorque(2000, t0 + 500).DisplayPercent, 6);
         Assert.Equal(75.0, a.ComputeTorque(2000, t0 + 60_000).DisplayPercent, 6); // held, however long
-        Assert.Equal(30.0, a.ComputeTorque(-500, t0 + 60_000).DisplayPercent, 6); // forward: normal feel
+        Assert.Equal(50.0, a.ComputeTorque(-1000, t0 + 60_000).DisplayPercent, 6); // forward: normal feel
 
         Assert.Equal(1000, a.SetStallWarning(false, t0 + 60_000));
         Assert.Equal(62.5, a.ComputeTorque(2000, t0 + 60_500).DisplayPercent, 6);

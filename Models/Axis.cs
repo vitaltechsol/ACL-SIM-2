@@ -232,6 +232,7 @@ public class Axis
     public double EncoderCenterOffsetAtHome { get; set; } = 0.0;
 
     private readonly bool _isPitch;
+    private readonly FeelCurve? _feelCurve; // shape of the position torque; null = a straight line
 
     // Stall feel: strength 0..1, heading to 1 while the stick shaker runs and to 0 once it stops. It ramps
     // (TorqueMath.StallFeelRamp) so the torque never steps.
@@ -244,18 +245,12 @@ public class Axis
     {
         Name = name;
         _isPitch = string.Equals(name, "Pitch", StringComparison.OrdinalIgnoreCase);
+        _feelCurve = _isPitch ? FeelCurve.Elevator : null;
         Settings = settings ?? new AxisSettings();
 
         // Offset starts at 0; physical centering at startup will update it
         // to the actual raw encoder value at center.
         EncoderCenterOffset = Settings.CenterPosition;
-    }
-
-    public double CalculateEncoderBaseTorqueDisplayPercent()
-    {
-        // Min Torque at center rising linearly to Max Torque at full travel (no trim assist, airspeed or stall).
-        var normalizedDistance = TorqueMath.NormalizedDistance(EncoderPosition - EncoderCenterOffset, Settings);
-        return Settings.MinTorquePercent + (Settings.MaxTorquePercent - Settings.MinTorquePercent) * normalizedDistance;
     }
 
     public double CalculateAirspeedAdditionalTorqueDisplayPercent()
@@ -274,7 +269,7 @@ public class Axis
     public double CalculateTotalEncoderTorqueDisplayPercent()
         => TorqueMath.PositionalDisplayPercent(
             EncoderPosition - EncoderCenterOffset, Settings, EffectiveTrimAssist(Environment.TickCount64),
-            CalculateAirspeedAdditionalTorqueDisplayPercent(), StallFeelLevel(Environment.TickCount64));
+            CalculateAirspeedAdditionalTorqueDisplayPercent(), StallFeelLevel(Environment.TickCount64), _feelCurve);
 
     // Control speed for turn damping: low-pass filtered from encoder readings (Stopwatch time: TickCount64's ~16 ms steps are
     // too coarse for a speed). Written by the encoder thread, read by any thread.
@@ -405,7 +400,7 @@ public class Axis
                 var airspeed = CalculateAirspeedAdditionalTorqueDisplayPercent();
                 var display = TorqueMath.PositionalDisplayPercent(
                     encoderPosition - EncoderCenterOffset, Settings, EffectiveTrimAssist(nowTick),
-                    airspeed, StallFeelLevel(nowTick));
+                    airspeed, StallFeelLevel(nowTick), _feelCurve);
                 var turnDamping = TurnDampingDisplayPercent;
                 if (hydraulicLevel >= 1.0)
                     return new TorqueResult(mode, TorqueMath.ClampDisplay(display + turnDamping), airspeed);

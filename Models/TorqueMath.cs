@@ -81,20 +81,23 @@ public static class TorqueMath
     }
 
     /// <summary>
-    /// Position-based torque (display scale, clamped 0..100): Min Torque at center rising linearly to Max Torque
-    /// at full travel, plus the trim assist, the airspeed share and the stall feel (<see cref="StallDisplayPercent"/>).
+    /// Position-based torque (display scale, clamped 0..100): Min Torque at center rising to Max Torque at full travel
+    /// (along <paramref name="curve"/>, else evenly), plus the trim assist, the airspeed share and the stall feel (<see cref="StallDisplayPercent"/>).
     /// </summary>
     /// <param name="trimAssistLevel">0..1: raises Min Torque toward Trim Torque (the curve then still rises to Max Torque with
     /// distance), so the trim move can fade the assist in and out instead of stepping the torque.</param>
     /// <param name="stallLevel">0..1: stall feel strength (0 = none).</param>
+    /// <param name="curve">Shape of the rise from Min to Max Torque (Pitch: <see cref="FeelCurve.Elevator"/>); null = a straight line.</param>
     public static double PositionalDisplayPercent(
         double relativePosition,
         AxisSettings settings,
         double trimAssistLevel,
         double airspeedAdditionalPercent,
-        double stallLevel)
+        double stallLevel,
+        FeelCurve? curve = null)
     {
-        var normalizedDistance = NormalizedDistance(relativePosition, settings);
+        var share = NormalizedDistance(relativePosition, settings);
+        if (curve != null) share = curve.Share(left: relativePosition < 0, share);
         var minTorque = settings.MinTorquePercent;
         var maxTorque = settings.MaxTorquePercent;
 
@@ -105,7 +108,7 @@ public static class TorqueMath
             minTorque += level * (assisted - minTorque);
         }
 
-        var baseTorque = minTorque + normalizedDistance * (maxTorque - minTorque);
+        var baseTorque = minTorque + share * (maxTorque - minTorque);
         var stallTorque = StallDisplayPercent(relativePosition, settings, airspeedAdditionalPercent, stallLevel);
 
         return ClampDisplay(baseTorque + airspeedAdditionalPercent + stallTorque);
