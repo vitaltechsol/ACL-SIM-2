@@ -131,7 +131,8 @@ public partial class AxisManager : IDisposable
                 _simulator.OnSpeedIasChanged += Simulator_OnSpeedIasChanged;
                 _simulator.OnIsStallingChanged += Simulator_OnIsStallingChanged;
                 _axis.AirspeedIas = _simulator.SpeedIas;
-                _axis.SetStallWarning(_simulator.IsStalling, Environment.TickCount64); // a stick shaker already running
+                _simulator.OnConnectionStateChanged += Simulator_OnConnectionStateChanged;
+                RefreshStallFeel(connected: true); // a stick shaker may already be running
             }
             else if (string.Equals(_name, "Roll", StringComparison.OrdinalIgnoreCase))
             {
@@ -317,6 +318,7 @@ public partial class AxisManager : IDisposable
                     _simulator.OnElevatorChanged -= Simulator_OnFlightControlChanged;
                     _simulator.OnSpeedIasChanged -= Simulator_OnSpeedIasChanged;
                     _simulator.OnIsStallingChanged -= Simulator_OnIsStallingChanged;
+                    _simulator.OnConnectionStateChanged -= Simulator_OnConnectionStateChanged;
                 }
                 else if (string.Equals(_name, "Roll", StringComparison.OrdinalIgnoreCase))
                 {

@@ -279,7 +279,7 @@ Click **Test**, then drag the slider (−100 % … +100 %) to move the control a
 | Setting | Default | What it does | Tip |
 |---|---|---|---|
 | **Airspeed Additional Torque** | 10 % | Makes the column stiffer as airspeed rises: nothing at center, rising evenly to the full value at full deflection. It grows with the square of the speed: about a fifth at 150 kt, half at 250 kt, all of it from 340 kt. | Up to 100 %. Raise it until the column feels right at cruise speed. The main window shows the torque being added and the airspeed received ("+4.0% at 250 kt"). |
-| **Stall Additional Torque** | 200 % | Extra force against pulling the column back while the simulator's stick shaker runs, as the 737's stall feel does. None at center, rising to this share of the full-aft force at full aft. None pushing forward. It comes in over half a second and fades over one second after the shaker stops. | The 737 raises the feel pressure four times, which makes the column about 2.5 to 3.5 times as heavy (part of the force is springs): 150–250 %. Lower it if the column gets too heavy. |
+| **Stall Additional Torque** | 200 % | Extra force against pulling the column back while the simulator's stick shaker runs, as the 737's stall feel does. None at center, rising to this share of the full-aft force at full aft. None pushing forward. It comes in over half a second and fades over one second after the shaker stops or the simulator connection is lost. | The 737 raises the feel pressure four times, which makes the column about 2.5 to 3.5 times as heavy (part of the force is springs): 150–250 %. Lower it if the column gets too heavy. |
 
 Both only add to the normal feel: not while the motor moves the column, and not without hydraulic power.
 

@@ -43,14 +43,27 @@ public partial class AxisManager
         RequestAirspeedTorqueUpdate();
     }
 
-    private void Simulator_OnIsStallingChanged(object? sender, DataRefValueChangedEventArgs e)
-    {
-        if (_isDisposed) return;
+    private void Simulator_OnIsStallingChanged(object? sender, DataRefValueChangedEventArgs e) => RefreshStallFeel(connected: true);
 
-        // Held while the stick shaker runs (the 737's Elevator Feel Shift stays on until the angle of attack is back
-        // below the shaker's), ramped in and out. The encoder thread applies the ramp; the updates here also refresh
-        // the torque shown.
-        var rampMs = _axis.SetStallWarning(e.Value != 0, Environment.TickCount64);
+    // A lost simulator sends no "shaker stopped", so the stall feel would stay on. It reports the lost connection before
+    // it clears its values: IsStalling may still read true then.
+    private void Simulator_OnConnectionStateChanged(object? sender, ConnectionStateEventArgs e)
+        => RefreshStallFeel(connected: e.State == ConnectionState.Connected);
+
+    private readonly object _stallRefreshLock = new object();
+
+    /// <summary>
+    /// The stall feel is held while the stick shaker runs (the 737's Elevator Feel Shift stays on until the angle of attack
+    /// is back below the shaker's), ramped in and out. The encoder thread applies the ramp; the updates here also refresh
+    /// the torque shown. The simulator's value is read and applied under one lock, so an older value never replaces a newer one.
+    /// </summary>
+    private void RefreshStallFeel(bool connected)
+    {
+        if (_isDisposed || _simulator == null) return;
+
+        int rampMs;
+        lock (_stallRefreshLock)
+            rampMs = _axis.SetStallWarning(connected && _simulator.IsStalling, Environment.TickCount64);
         if (rampMs == 0) return;
         _ = UpdateTorqueAsync();
         _ = Task.Delay(rampMs).ContinueWith(_ => UpdateTorqueAsync());
