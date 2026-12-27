@@ -155,14 +155,7 @@ public partial class AxisSetupViewModel
     public double AirspeedAdditionalTorquePercent
     {
         get => Settings.AirspeedAdditionalTorquePercent;
-        set
-        {
-            var clamped = Math.Clamp(value, 1.0, AxisSettings.AirspeedAdditionalTorqueMax);
-            if (Math.Abs(Settings.AirspeedAdditionalTorquePercent - clamped) < 0.0001) return;
-
-            Settings.AirspeedAdditionalTorquePercent = clamped;
-            OnPropertyChanged();
-        }
+        set => SetProperty(Settings.AirspeedAdditionalTorquePercent, value, v => Settings.AirspeedAdditionalTorquePercent = v);
     }
 
     // Communication / driver settings: saved at once (a new connection is made by the main window)

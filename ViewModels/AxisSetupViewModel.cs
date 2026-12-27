@@ -213,7 +213,6 @@ public partial class AxisSetupViewModel : ViewModelBase
             // copy loaded values into existing settings instance (the axis uses it), then bring old values into range
             Settings.CopyFrom(loaded);
             Settings.TurnDampingPercent = Math.Clamp(loaded.TurnDampingPercent, 0.0, 100.0);
-            Settings.AirspeedAdditionalTorquePercent = Math.Clamp(loaded.AirspeedAdditionalTorquePercent, 1.0, AxisSettings.AirspeedAdditionalTorqueMax);
 
             OnPropertyChanged(string.Empty);
         }
@@ -223,7 +222,6 @@ public partial class AxisSetupViewModel : ViewModelBase
 
     private void Save()
     {
-        Settings.AirspeedAdditionalTorquePercent = Math.Clamp(Settings.AirspeedAdditionalTorquePercent, 1.0, AxisSettings.AirspeedAdditionalTorqueMax);
         try
         {
             _settingsService.SaveAxisSettings(AxisName, Settings);

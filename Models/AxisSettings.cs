@@ -169,11 +169,20 @@ public class AxisSettings
     public int DriverId { get; set; } = 1;
 
     // Pitch-specific tuning
-    /// <summary>Highest Airspeed Additional Torque: at 50, a small pull at approach speed gained too little to feel.</summary>
-    public const double AirspeedAdditionalTorqueMax = 100.0;
+    /// <summary>Range of Airspeed Additional Torque (the slider's too). With a maximum of 50, a small pull at approach speed gained too little to feel.</summary>
+    public const double AirspeedAdditionalTorqueMin = 1.0, AirspeedAdditionalTorqueMax = 100.0;
 
-    public double AirspeedAdditionalTorquePercent { get; set; } = 10.0; // 1..100 (at full travel and TorqueMath.FullAirspeedKnots)
-    public double StallAdditionalTorquePercent { get; set; } = 200.0; // 30..300 (the 737: about 150..250, see the developer notes)
+    /// <summary>At full travel and <see cref="TorqueMath.FullAirspeedKnots"/>. Kept within its range, whatever a settings file says.</summary>
+    public double AirspeedAdditionalTorquePercent
+    {
+        get;
+        set => field = Math.Clamp(value, AirspeedAdditionalTorqueMin, AirspeedAdditionalTorqueMax);
+    } = 10.0;
+
+    /// <summary>Range of the Stall Additional Torque slider.</summary>
+    public const double StallAdditionalTorqueMin = 30.0, StallAdditionalTorqueMax = 300.0;
+
+    public double StallAdditionalTorquePercent { get; set; } = 200.0; // the 737: about 150..250, see the developer notes
 
     /// <summary>
     /// Learned by Center Controls: encoder units per ProSim axis unit (signed). 0 = not learned yet.

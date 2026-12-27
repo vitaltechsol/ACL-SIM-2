@@ -18,18 +18,14 @@ public class TrimMotionTests
         => Assert.Equal(expected, TrimMoveController.RpmFor(units, intervalMs, maxRpm));
 
     [Fact]
-    public void Ramp_MovesAtOneFullFadePerFadeTime_AndStopsAtTheTarget()
+    public void SmallTrimAssistChange_TakesTheFullFadeTimeToo()
     {
-        Assert.Equal(0.0, TorqueMath.TrimAssistRamp(0, 1, 1000, 1000), 9);
-        Assert.Equal(0.5, TorqueMath.TrimAssistRamp(0, 1, 1000, 1000 + Fade / 2), 9);
-        Assert.Equal(1.0, TorqueMath.TrimAssistRamp(0, 1, 1000, 1000 + 10 * Fade), 9);
-
-        Assert.Equal(0.5, TorqueMath.TrimAssistRamp(1, 0, 1000, 1000 + Fade / 2), 9);
-        Assert.Equal(0.0, TorqueMath.TrimAssistRamp(1, 0, 1000, 1000 + 10 * Fade), 9);
-
-        // A small change takes the full fade time too (a quick rise releases the drive's built-up effort).
-        Assert.Equal(0.8, TorqueMath.TrimAssistRamp(0.6, 1.0, 1000, 1000 + Fade / 2), 9);
-        Assert.Equal(1.0, TorqueMath.TrimAssistRamp(0.6, 1.0, 1000, 1000 + Fade), 9);
+        // A quick rise releases the drive's built-up effort.
+        var a = new Axis("Roll");
+        a.SetTrimAssist(0.6, 0);
+        a.SetTrimAssist(1.0, 10_000);
+        Assert.Equal(0.8, a.TrimAssistLevel(10_000 + Fade / 2), 9);
+        Assert.Equal(1.0, a.TrimAssistLevel(10_000 + Fade), 9);
     }
 
     [Fact]

@@ -5,6 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:sys="clr-namespace:System;assembly=mscorlib"
         xmlns:controls="clr-namespace:ACL_SIM_2.Views.Controls"
+        xmlns:models="clr-namespace:ACL_SIM_2.Models"
         mc:Ignorable="d"
         Title="Axis Setup" Height="720" Width="640" MinWidth="540" MinHeight="480"
         FontFamily="Segoe UI"
@@ -560,10 +561,12 @@
                     <StackPanel>
                         <TextBlock Text="Pitch Extras" Style="{StaticResource CardTitle}"/>
                         <controls:SettingSlider Label="Airspeed additional torque" Unit="%"
-                                                Minimum="1" Maximum="100"
+                                                Minimum="{x:Static models:AxisSettings.AirspeedAdditionalTorqueMin}"
+                                                Maximum="{x:Static models:AxisSettings.AirspeedAdditionalTorqueMax}"
                                                 Value="{Binding AirspeedAdditionalTorquePercent}"/>
                         <controls:SettingSlider Label="Stall additional torque" Unit="%"
-                                                Minimum="30" Maximum="300"
+                                                Minimum="{x:Static models:AxisSettings.StallAdditionalTorqueMin}"
+                                                Maximum="{x:Static models:AxisSettings.StallAdditionalTorqueMax}"
                                                 Value="{Binding Settings.StallAdditionalTorquePercent}"/>
                     </StackPanel>
                 </Border>

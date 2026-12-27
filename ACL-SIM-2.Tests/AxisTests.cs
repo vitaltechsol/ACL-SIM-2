@@ -349,7 +349,6 @@ public class AxisTests
         var a = Make("Pitch", s => { s.MinTorquePercent = 90; s.MaxTorquePercent = 100; s.AirspeedAdditionalTorquePercent = 50; });
         a.AirspeedIas = 500;
         a.UpdateFromEncoder(2000);
-        Assert.Equal(100.0, a.CalculateTotalEncoderTorqueDisplayPercent());
         Assert.Equal(AxisSettings.TorqueActualMax, a.TorqueTarget, 6);
     }
 

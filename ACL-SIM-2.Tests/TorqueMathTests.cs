@@ -111,14 +111,11 @@ public class TorqueMathTests
     }
 
     [Fact]
-    public void StallFeelRamp_RisesInHalfASecond_FallsInOne()
+    public void StallFeel_RisesInHalfASecond_FallsInOne()
     {
-        Assert.Equal(0.5, TorqueMath.StallFeelRamp(0, 1, 0, TorqueMath.StallFeelRiseMs / 2), 9);
-        Assert.Equal(1.0, TorqueMath.StallFeelRamp(0, 1, 0, TorqueMath.StallFeelRiseMs), 9);
-        Assert.Equal(0.5, TorqueMath.StallFeelRamp(1, 0, 0, TorqueMath.StallFeelFallMs / 2), 9);
-        Assert.Equal(0.0, TorqueMath.StallFeelRamp(1, 0, 0, TorqueMath.StallFeelFallMs), 9);
-        Assert.Equal(500, TorqueMath.StallFeelRiseMs);
-        Assert.Equal(1000, TorqueMath.StallFeelFallMs);
+        Assert.Equal(500, TorqueMath.StallFeelRampMs(0, 1), 9);
+        Assert.Equal(1000, TorqueMath.StallFeelRampMs(1, 0), 9);
+        Assert.Equal(250, TorqueMath.StallFeelRampMs(0.5, 1), 9);
     }
 
     [Fact]

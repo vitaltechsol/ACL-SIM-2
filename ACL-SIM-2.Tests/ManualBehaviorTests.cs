@@ -242,4 +242,12 @@ public class ManualBehaviorTests
         var axis = new Axis("Pitch", new AxisSettings { AirspeedAdditionalTorquePercent = 100 }) { AirspeedIas = 340 };
         Assert.Equal(100, axis.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
     }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(29, 29)]
+    [InlineData(500, 100)]
+    public void AirspeedAdditionalTorque_InASettingsFile_IsKeptInRange(double saved, double expected)
+        => Assert.Equal(expected,
+            System.Text.Json.JsonSerializer.Deserialize<AxisSettings>($"{{\"AirspeedAdditionalTorquePercent\":{saved}}}")!.AirspeedAdditionalTorquePercent);
 }

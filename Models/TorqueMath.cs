@@ -16,10 +16,6 @@ public static class TorqueMath
     /// </summary>
     public const int TrimAssistFadeMs = 500;
 
-    /// <summary>Trim assist level at <paramref name="nowTick"/> while it moves from <paramref name="from"/> (at <paramref name="startTick"/>) to <paramref name="to"/> over <see cref="TrimAssistFadeMs"/>.</summary>
-    public static double TrimAssistRamp(double from, double to, long startTick, long nowTick)
-        => LinearRamp(from, to, startTick, nowTick, TrimAssistFadeMs);
-
     /// <summary>Value at <paramref name="nowTick"/> moving linearly from <paramref name="from"/> (at <paramref name="startTick"/>) to <paramref name="to"/> over <paramref name="durationMs"/>.</summary>
     public static double LinearRamp(double from, double to, long startTick, long nowTick, double durationMs)
         => durationMs <= 0 ? to : from + (to - from) * Math.Clamp((nowTick - startTick) / durationMs, 0.0, 1.0);
@@ -60,9 +56,9 @@ public static class TorqueMath
     /// <summary>Time (ms) the stall feel takes to fade out fully once the stick shaker stops.</summary>
     public const int StallFeelFallMs = 1000;
 
-    /// <summary>Stall feel level at <paramref name="nowTick"/> while it moves from <paramref name="from"/> (at <paramref name="startTick"/>) to <paramref name="to"/>, at <see cref="StallFeelRiseMs"/> / <see cref="StallFeelFallMs"/> per full swing.</summary>
-    public static double StallFeelRamp(double from, double to, long startTick, long nowTick)
-        => LinearRamp(from, to, startTick, nowTick, Math.Abs(to - from) * (to > from ? StallFeelRiseMs : StallFeelFallMs));
+    /// <summary>Time (ms) the stall feel takes from <paramref name="from"/> to <paramref name="to"/>, at <see cref="StallFeelRiseMs"/> / <see cref="StallFeelFallMs"/> per full swing.</summary>
+    public static double StallFeelRampMs(double from, double to)
+        => Math.Abs(to - from) * (to > from ? StallFeelRiseMs : StallFeelFallMs);
 
     /// <summary>
     /// Stall feel (display scale, not clamped), Pitch: the 737's Elevator Feel Shift raises the forward column force,
@@ -70,7 +66,7 @@ public static class TorqueMath
     /// <paramref name="relativePosition"/>, Full Right = aft), so pushing forward to recover gets no extra force: it grows
     /// from 0 at center (no step crossing it) to Stall Additional Torque × (Max Torque + airspeed share) at full aft.
     /// </summary>
-    /// <param name="stallLevel">0..1, ramped (<see cref="StallFeelRamp"/>).</param>
+    /// <param name="stallLevel">0..1, ramped (<see cref="StallFeelRampMs"/>).</param>
     public static double StallDisplayPercent(double relativePosition, AxisSettings settings, double airspeedAdditionalPercent,
         double stallLevel)
     {
@@ -95,13 +91,20 @@ public static class TorqueMath
     }
 
     /// <summary>
+    /// Airspeed torque at the control's position (display scale), from its value at full travel: 0 at center, growing evenly
+    /// with the distance. Not along the feel curve: its steep start took a third of the share within 2 degrees of center,
+    /// felt as a jump when leaving center at speed.
+    /// </summary>
+    public static double AirspeedDisplayPercent(double relativePosition, AxisSettings settings, double airspeedAdditionalPercent)
+        => NormalizedDistance(relativePosition, settings) * airspeedAdditionalPercent;
+
+    /// <summary>
     /// Position-based torque (display scale, clamped 0..100): Min Torque at center rising to Max Torque at full travel
     /// (along <paramref name="curve"/>, else evenly), plus the trim assist, the airspeed share and the stall feel (<see cref="StallDisplayPercent"/>).
     /// </summary>
     /// <param name="trimAssistLevel">0..1: raises Min Torque toward Trim Torque (the curve then still rises to Max Torque with
     /// distance), so the trim move can fade the assist in and out instead of stepping the torque.</param>
-    /// <param name="airspeedAdditionalPercent">Airspeed share at full travel: 0 at center, growing evenly with the distance. Not along <paramref name="curve"/>:
-    /// its steep start took a third of the share within 2 degrees of center, felt as a jump when leaving center at speed.</param>
+    /// <param name="airspeedAdditionalPercent">Airspeed share at full travel (<see cref="AirspeedDisplayPercent"/>).</param>
     /// <param name="stallLevel">0..1: stall feel strength (0 = none).</param>
     /// <param name="curve">Shape of the rise from Min to Max Torque (<see cref="AxisFeelConfig.Normal"/>); null = a straight line.</param>
     public static double PositionalDisplayPercent(
@@ -127,7 +130,7 @@ public static class TorqueMath
         var baseTorque = minTorque + share * (maxTorque - minTorque);
         var stallTorque = StallDisplayPercent(relativePosition, settings, airspeedAdditionalPercent, stallLevel);
 
-        return ClampDisplay(baseTorque + distance * airspeedAdditionalPercent + stallTorque);
+        return ClampDisplay(baseTorque + AirspeedDisplayPercent(relativePosition, settings, airspeedAdditionalPercent) + stallTorque);
     }
 
     /// <summary>
