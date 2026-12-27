@@ -376,9 +376,12 @@ public partial class AxisManager
 
             if (!_isDisposed && !autopilotOn)
             {
-                _axis.MotorIsMoving = false;
-                _observer?.StateChanged(AxisStateChange.MotorIsMoving);
-                _ = UpdateTorqueAsync();
+                // Ramped: with the control held off center the normal torque can be far from Moving Torque (20 to 50 % with
+                // the stall feel on), and a step releases the effort the drive holds. After an override: already released.
+                if (_axis.MotorIsMoving)
+                    ReleaseMovingTorque(RETURN_TORQUE_RELEASE_MS);
+                else
+                    _ = UpdateTorqueAsync();
                 RequestSpeedLoopUpdate(); // back to P only
 
                 if (_centeringPerformed && _lastRawTrimValue != usedRawTrim)

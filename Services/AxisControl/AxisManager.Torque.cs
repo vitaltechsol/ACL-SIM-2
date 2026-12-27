@@ -31,6 +31,7 @@ public partial class AxisManager
     // Release ramp (StartTorqueReleaseRamp): leaving Moving Torque, the torque falls from the torque applied until then
     // to the normal torque over a set time instead of in one step. Guarded by _torqueLock; start 0 = none.
     private const int OVERRIDE_TORQUE_RELEASE_MS = 300; // after a manual autopilot override
+    private const int RETURN_TORQUE_RELEASE_MS = 500;   // when a return to trim ends (autopilot off without override)
     private long _releaseRampStartTick;
     private double _releaseRampFrom;
     private int _releaseRampMs;
