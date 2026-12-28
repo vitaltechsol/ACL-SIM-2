@@ -37,6 +37,9 @@ public partial class App : Application
             return simulator == SimulatorKind.MsfsPmdg ? new MsfsPmdgManager(logger) : new ProSimManager(logger);
         });
 
+        // Limit max angle: a SimConnect connection of its own, with either simulator.
+        services.AddSingleton<NoseWheelLimiter>();
+
         // Register ViewModels. Singleton: disposed with the container at exit (MainViewModel.Dispose stops the
         // axes, encoders and Modbus connections), before the ProSim connection it depends on.
         services.AddSingleton<MainViewModel>();

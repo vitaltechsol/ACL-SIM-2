@@ -50,6 +50,33 @@ public class JsonSettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void UpdateGlobalSettings_KeepsTheOtherSettings()
+    {
+        _service.SaveGlobalSettings(new GlobalSettings { ProsimIp = "10.0.0.5" });
+        _service.UpdateGlobalSettings(g => g.RudderSteeringLimit.Enabled = true);
+        var loaded = _service.LoadGlobalSettings()!;
+        Assert.Equal("10.0.0.5", loaded.ProsimIp);
+        Assert.True(loaded.RudderSteeringLimit.Enabled);
+    }
+
+    [Fact]
+    public void UpdateGlobalSettings_WithoutAFile_CreatesIt()
+    {
+        _service.UpdateGlobalSettings(g => g.RudderSteeringLimit.Enabled = true);
+        Assert.True(_service.LoadGlobalSettings()!.RudderSteeringLimit.Enabled);
+    }
+
+    [Fact]
+    public void UpdateGlobalSettings_NeverReplacesAFileItCannotRead()
+    {
+        Directory.CreateDirectory(_folder);
+        var path = Path.Combine(_folder, "global-settings.json");
+        File.WriteAllText(path, "{ \"ProsimIp\": \"10.0.0.5\", damaged");
+        Assert.Throws<IOException>(() => _service.UpdateGlobalSettings(g => g.RudderSteeringLimit.Enabled = true));
+        Assert.Contains("10.0.0.5", File.ReadAllText(path));
+    }
+
+    [Fact]
     public void GlobalSettings_Simulator_SavedByName_AndRoundTrips()
     {
         _service.SaveGlobalSettings(new GlobalSettings { Simulator = SimulatorKind.MsfsPmdg, MsfsHost = "192.168.1.142", MsfsPort = 501 });

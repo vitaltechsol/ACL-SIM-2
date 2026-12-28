@@ -3,32 +3,16 @@ using ACL_SIM_2.Services.Simulator;
 
 namespace ACL_SIM_2.Tests;
 
-/// <summary>The parts of MsfsPmdgManager that need no simulator: addresses and the PMDG layout.</summary>
+/// <summary>The parts of MsfsPmdgManager that need no simulator, and the PMDG layout.</summary>
 public class MsfsPmdgManagerTests
 {
-    [Theory]
-    [InlineData("192.168.1.142:500", "192.168.1.142", 500)]
-    [InlineData("192.168.1.142:4500", "192.168.1.142", 4500)]
-    [InlineData("192.168.1.142", "192.168.1.142", 500)]
-    [InlineData(" simpc ", "simpc", 500)]
-    [InlineData("", "127.0.0.1", 500)]
-    [InlineData("simpc:0", "simpc:0", 500)] // not a port
-    public void ParseAddress(string address, string host, int port)
-        => Assert.Equal((host, port), MsfsPmdgManager.ParseAddress(address));
-
-    [Theory]
-    [InlineData("127.0.0.1", true)]
-    [InlineData("localhost", true)]
-    [InlineData("192.168.1.142", false)]
-    public void IsLocal(string host, bool local) => Assert.Equal(local, MsfsPmdgManager.IsLocal(host));
-
     [Fact]
     public void GlobalSettings_AddressForEachSimulator()
     {
         var g = new GlobalSettings { ProsimIp = "10.0.0.5", MsfsHost = "192.168.1.142", MsfsPort = 501 };
         Assert.Equal("10.0.0.5", g.AddressFor(SimulatorKind.ProSim));
         Assert.Equal("192.168.1.142:501", g.AddressFor(SimulatorKind.MsfsPmdg));
-        Assert.Equal(("192.168.1.142", 501), MsfsPmdgManager.ParseAddress(g.AddressFor(SimulatorKind.MsfsPmdg)));
+        Assert.Equal(new SimConnectAddress("192.168.1.142", 501), SimConnectAddress.Parse(g.AddressFor(SimulatorKind.MsfsPmdg)));
     }
 
     [Fact]

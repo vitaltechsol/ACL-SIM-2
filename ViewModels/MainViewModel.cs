@@ -79,11 +79,12 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
             dispatcher.BeginInvoke(new Action(CommandManager.InvalidateRequerySuggested));
     }
 
-    public MainViewModel(IAircraftManager aircraftManager, IAppLogger appLogger, ISettingsService settingsService)
+    public MainViewModel(IAircraftManager aircraftManager, IAppLogger appLogger, ISettingsService settingsService, NoseWheelLimiter noseWheelLimiter)
     {
         _simulator = aircraftManager ?? throw new ArgumentNullException(nameof(aircraftManager));
         _appLogger = appLogger ?? throw new ArgumentNullException(nameof(appLogger));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
+        _noseWheelLimiter = noseWheelLimiter ?? throw new ArgumentNullException(nameof(noseWheelLimiter));
 
         // Configure logger to write to the error log
         if (_appLogger is AppLogger logger)
@@ -101,6 +102,16 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
             _recordTraces = globalSettings.RecordTraces;
             if (_recordTraces) LogError("Diagnostic traces on (Settings): trims and hydraulic power changes are recorded, at some cost to the torque update rate");
         }
+
+        // Limit max angle: independent of the axes and of the simulator connection
+        var steeringSettings = globalSettings ?? new GlobalSettings();
+        _simConnectAddress = steeringSettings.SimConnectAddressFor(RunningSimulator);
+        _rudderLimitSettings = steeringSettings.RudderSteeringLimit;
+        _tillerLimitSettings = steeringSettings.TillerSteeringLimit;
+        RudderLimit = new SteeringLimitViewModel(_rudderLimitSettings, OnSteeringLimitChanged);
+        TillerLimit = new SteeringLimitViewModel(_tillerLimitSettings, OnSteeringLimitChanged);
+        _noseWheelLimiter.StateChanged += ShowNoseWheelState;
+        ApplySteeringLimits();
 
         // Initialize ProSim Manager
         try
@@ -284,6 +295,8 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
                 SimulatorAddress = newAddress;
                 LogError($"[{SimulatorName}] Address updated to {newAddress}");
             }
+            _simConnectAddress = globalSettings.SimConnectAddressFor(RunningSimulator);
+            ApplySteeringLimits();
             if (globalSettings.Simulator != RunningSimulator)
                 LogError($"Simulator set to {globalSettings.Simulator}: restart ACL-SIM to switch (still using {SimulatorName})");
         }
@@ -325,6 +338,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         if (_isDisposed) return;
         _isDisposed = true;
+        _noseWheelLimiter.StateChanged -= ShowNoseWheelState;
 
         foreach (var manager in _axisManagers.Values)
         {

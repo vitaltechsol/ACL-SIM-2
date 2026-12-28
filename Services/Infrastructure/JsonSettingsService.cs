@@ -34,6 +34,16 @@ public sealed class JsonSettingsService : ISettingsService
 
     public void SaveGlobalSettings(GlobalSettings settings) => Save(GlobalFile, settings);
 
+    public void UpdateGlobalSettings(Action<GlobalSettings> change)
+    {
+        var settings = LoadGlobalSettings();
+        if (settings == null && File.Exists(GlobalFile))
+            throw new IOException($"{GlobalFile} cannot be read, so it was left as it is (Save in Settings replaces it)");
+        settings ??= new GlobalSettings();
+        change(settings);
+        SaveGlobalSettings(settings);
+    }
+
     private string AxisFile(string axisName) => Path.Combine(_folder, $"axis-{axisName}-settings.json");
 
     private string GlobalFile => Path.Combine(_folder, "global-settings.json");

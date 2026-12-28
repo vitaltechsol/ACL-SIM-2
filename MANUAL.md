@@ -63,10 +63,32 @@ One card per axis: **Pitch**, **Roll**, **Rudder**, **Tiller**.
 | **Setup** | Opens that axis's setup window. |
 | **SIM** marker | The axis sends its own position to the simulator (§7). |
 | **NOT CENTERED** | Amber tag by the axis name: click **Center All**. Until an axis is centered, trim, the position sent to the simulator and the return to trim after the autopilot don't work. **NOT CALIBRATED**: Center All skips the axis; calibrate it in Setup (§7). |
+| **Limit max angle** | Rudder and Tiller: how far the control turns the nose wheel (see below). |
 | **Encoder / bar** | Position from center (0 = center). |
 | **Torque** | Torque sent to the motor (0–100), and % from center. Pitch also shows the torque added by the airspeed at this position, and the airspeed received. |
 | **Dots** | **RS485** green = drive connected. **Hydraulics** green = this control has hydraulic power (§11). **Autopilot** green = engaged on this axis. **Moving** orange = the motor is moving the control. |
 | **Log** | Connections, centering, warnings and errors. Each run is also written to `%APPDATA%\ACL-SIM-2\logs\` (last 20 runs kept). |
+
+### Limit Max Angle *(Rudder and Tiller)*
+
+Sets the nose wheel angle at full pedal or tiller travel. The whole travel is scaled to it: with 7.5°, full pedal gives 7.5° and half pedal 3.75°.
+
+| | Default | Range |
+|---|---|---|
+| **Rudder** | Off, 7.5° | 5–90° |
+| **Tiller** | Off, 78° | 5–90° |
+
+- Works with the axis **disabled**, and with ProSim or MSFS selected. Changes are saved and applied at once (press Enter in the box).
+- Only the nose wheel in MSFS is limited. The controls still send their full range, so the lower display and the rudder are not affected.
+- **Wheel** is the nose wheel's real angle in MSFS. Pedals and tiller add up, to at most the higher of the two limits.
+- An angle above what the aircraft can do changes nothing (the ProSim 737 turns its wheel 78°).
+- Pedals pushed one way and the tiller turned the other can give less than the scaled angle.
+
+It talks to MSFS directly (SimConnect), at the **ProSim IP** when ProSim is selected. **MSFS not connected** on the card: is MSFS running there? On another PC it also needs the `SimConnect.xml` entry and the open port in §4 (step 2).
+
+> **Use one steering limit only.** If another program limits the steering too, the two work against each other; the log warns about it.
+>
+> Turning the limit off, or closing ACL-SIM, gives the nose wheel its full angle back. If the connection to MSFS is lost just then, ACL-SIM keeps trying while it runs (the log says so). If ACL-SIM is ended by force, or closed without a connection, the wheel can stay limited: start it again with the limit on, wait until **Wheel** shows, and turn the limit off.
 
 ---
 
@@ -76,7 +98,7 @@ One card per axis: **Pitch**, **Roll**, **Rudder**, **Tiller**.
 |---|---|---|
 | **Simulator** | ProSim-AR 737 | **ProSim-AR 737** or **MSFS + PMDG 737** (see below). **Save** with another simulator restarts ACL-SIM: center the axes again after it. |
 | **ProSim IP** | `127.0.0.1` | PC running ProSim (`127.0.0.1` = this PC). |
-| **MSFS PC IP / port** | `127.0.0.1` / `500` | PC running MSFS; the port only matters for another PC. |
+| **MSFS PC IP / port** | `127.0.0.1` / `500` | PC running MSFS; the port only matters for another PC. *Limit max angle* (§3) uses this port with ProSim too. |
 | **Auto connect** | Off | Connects to the simulator at startup. |
 | **Auto center on startup** | Off | Runs Center All once the simulator and every drive answer (waits up to 30 s). |
 | **Record diagnostic traces** | Off | Saves detailed traces for troubleshooting (§10). Leave off for flying. Applies after a restart. |
@@ -308,6 +330,7 @@ Both only add to the normal feel: not while the motor moves the column, and not 
 | Hydraulic systems | A, B | A, B | A, B, Standby | A (B on ALT) |
 | Airspeed and stall torque | ✅ | ❌ | ❌ | ❌ |
 | Turn Damping | ❌ | ❌ | ❌ | ✅ |
+| Limit max angle (nose wheel) | ❌ | ❌ | ✅ | ✅ |
 
 Trim range: Roll 0–9 and Rudder 0–15 in the simulator move the control up to 50 % of its travel.
 
@@ -326,6 +349,6 @@ If saving fails (e.g. a read-only folder), the window says so; fix the cause and
 | File | Contents |
 |---|---|
 | `axis-<Axis>-settings.json` | One per axis |
-| `global-settings.json` | Simulator, IPs, auto connect / center, traces |
+| `global-settings.json` | Simulator, IPs, auto connect / center, traces, limit max angle |
 
 They are plain text: back them up or copy them to another PC. A file that can't be read is logged and replaced by defaults at the next Save. Settings from older versions carry over.

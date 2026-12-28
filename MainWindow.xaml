@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:ACL_SIM_2"
+        xmlns:controls="clr-namespace:ACL_SIM_2.Views.Controls"
         mc:Ignorable="d"
         Title="ACL-SIM 2.0" Height="703" Width="900" MinWidth="900" MaxHeight="703" MinHeight="703" ResizeMode="CanResizeWithGrip"
         FontFamily="Segoe UI"
@@ -457,18 +458,23 @@
 
                     <!-- Simulator values + status lights -->
                     <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="0,10,0,0">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Sim axis" Style="{StaticResource MetricLabel}"/>
-                            <TextBlock Text="{Binding RudderSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
-                            <TextBlock Text="Trim" Style="{StaticResource MetricLabel}"/>
-                            <TextBlock Text="{Binding RudderTrim, StringFormat={}{0:F2}}" Style="{StaticResource MetricValue}" Foreground="{StaticResource WarningBrush}"/>
-                        </StackPanel>
+                        <Grid>
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Height="22">
+                                    <TextBlock Text="Sim axis" Style="{StaticResource MetricLabel}"/>
+                                    <TextBlock Text="{Binding RudderSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
+                                    <TextBlock Text="Trim" Style="{StaticResource MetricLabel}"/>
+                                    <TextBlock Text="{Binding RudderTrim, StringFormat={}{0:F2}}" Style="{StaticResource MetricValue}" Foreground="{StaticResource WarningBrush}"/>
+                                </StackPanel>
 
-                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0" DataContext="{Binding Rudder}">
-                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource Rs485Dot}"/><TextBlock Text="RS485" Style="{StaticResource StatusText}"/></StackPanel>
-                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource HydraulicsDot}"/><TextBlock Text="Hydraulics" Style="{StaticResource StatusText}"/></StackPanel>
-                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource MovingDot}"/><TextBlock Text="Moving" Style="{StaticResource StatusText}"/></StackPanel>
-                        </StackPanel>
+                                <StackPanel Margin="0,6,0,0" Orientation="Horizontal" DataContext="{Binding Rudder}">
+                                    <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource Rs485Dot}"/><TextBlock Text="RS485" Style="{StaticResource StatusText}"/></StackPanel>
+                                    <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource HydraulicsDot}"/><TextBlock Text="Hydraulics" Style="{StaticResource StatusText}"/></StackPanel>
+                                    <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource MovingDot}"/><TextBlock Text="Moving" Style="{StaticResource StatusText}"/></StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+                            <controls:SteeringLimitBox DataContext="{Binding RudderLimit}" HorizontalAlignment="Right"/>
+                        </Grid>
                     </StackPanel>
                     </Grid>
 
@@ -548,16 +554,21 @@
 
                     <!-- Simulator values + status lights -->
                     <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="0,10,0,0">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Sim axis" Style="{StaticResource MetricLabel}"/>
-                            <TextBlock Text="{Binding TillerSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
-                        </StackPanel>
+                        <Grid>
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Height="22">
+                                    <TextBlock Text="Sim axis" Style="{StaticResource MetricLabel}"/>
+                                    <TextBlock Text="{Binding TillerSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
+                                </StackPanel>
 
-                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0" DataContext="{Binding Tiller}">
-                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource Rs485Dot}"/><TextBlock Text="RS485" Style="{StaticResource StatusText}"/></StackPanel>
-                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource HydraulicsDot}"/><TextBlock Text="Hydraulics" Style="{StaticResource StatusText}"/></StackPanel>
-                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource MovingDot}"/><TextBlock Text="Moving" Style="{StaticResource StatusText}"/></StackPanel>
-                        </StackPanel>
+                                <StackPanel Margin="0,6,0,0" Orientation="Horizontal" DataContext="{Binding Tiller}">
+                                    <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource Rs485Dot}"/><TextBlock Text="RS485" Style="{StaticResource StatusText}"/></StackPanel>
+                                    <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource HydraulicsDot}"/><TextBlock Text="Hydraulics" Style="{StaticResource StatusText}"/></StackPanel>
+                                    <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource MovingDot}"/><TextBlock Text="Moving" Style="{StaticResource StatusText}"/></StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+                            <controls:SteeringLimitBox DataContext="{Binding TillerLimit}" HorizontalAlignment="Right"/>
+                        </Grid>
                     </StackPanel>
                     </Grid>
 

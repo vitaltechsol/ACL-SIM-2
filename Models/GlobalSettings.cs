@@ -24,6 +24,17 @@ public class GlobalSettings
     /// </summary>
     public bool RecordTraces { get; set; } = false;
 
+    /// <summary>Limit max angle of the rudder pedals and of the tiller (<c>NoseWheelLimiter</c>). Set in the main window.</summary>
+    public SteeringLimitSettings RudderSteeringLimit { get; set; } = new() { MaxDegrees = SteeringLimitSettings.DefaultRudderDegrees };
+    public SteeringLimitSettings TillerSteeringLimit { get; set; } = new() { MaxDegrees = SteeringLimitSettings.DefaultTillerDegrees };
+
+    /// <summary>
+    /// Where MSFS is reached over SimConnect while <paramref name="simulator"/> runs: with ProSim, MSFS runs on the
+    /// ProSim PC (at <see cref="MsfsPort"/>).
+    /// </summary>
+    public string SimConnectAddressFor(SimulatorKind simulator)
+        => $"{(simulator == SimulatorKind.MsfsPmdg ? MsfsHost : ProsimIp)}:{MsfsPort}";
+
     /// <summary>
     /// The address <see cref="Services.Simulator.IAircraftManager.ConnectAsync"/> takes for <paramref name="simulator"/>
     /// (the one running, which differs from <see cref="Simulator"/> until the app restarts after a change).

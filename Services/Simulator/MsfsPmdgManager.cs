@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.IO;
 using System.Runtime.InteropServices;
 using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.Infrastructure;
@@ -21,7 +20,6 @@ namespace ACL_SIM_2.Services.Simulator;
 public sealed class MsfsPmdgManager : IAircraftManager
 {
     public const string Name = "MSFS (PMDG)";
-    public const int DefaultPort = 500;
 
     /// <summary>A remote connect attempt to an unreachable PC blocks about 20 s inside SimConnect.</summary>
     private const int OpenTimeoutMs = 30_000;
@@ -31,7 +29,6 @@ public sealed class MsfsPmdgManager : IAircraftManager
     private const int NoPmdgDataWarnMs = 15_000;
     /// <summary>After the yoke AP disconnect, how long the autopilot may stay engaged before the MCP disengage bar is used.</summary>
     private const int ApDisconnectCheckMs = 1_000;
-    private const string ConfigMarker = "; Written by ACL-SIM-2 (MsfsPmdgManager)";
 
     /// <summary>How long the hold for centering waits for a paused MSFS to report it unpaused (a menu or its settings open keep it paused).</summary>
     private const int UnpauseWaitMs = 2_000;
@@ -170,7 +167,7 @@ public sealed class MsfsPmdgManager : IAircraftManager
     public event EventHandler<DataRefValueChangedEventArgs>? OnSpeedGroundChanged;
 
     /// <summary>
-    /// Connects to MSFS at <paramref name="address"/>: "host" or "host:port" (port <see cref="DefaultPort"/> if
+    /// Connects to MSFS at <paramref name="address"/>: "host" or "host:port" (port <see cref="SimConnectAddress.DefaultPort"/> if
     /// omitted). A local address uses MSFS's local connection; any other is reached through the network listener
     /// set up in the MSFS PC's SimConnect.xml.
     /// </summary>
@@ -179,7 +176,7 @@ public sealed class MsfsPmdgManager : IAircraftManager
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         StopLoop();
 
-        var (host, port) = ParseAddress(address);
+        var (host, port) = SimConnectAddress.Parse(address);
         SetStatus(ConnectionState.Connecting, $"Connecting to MSFS at {host}:{port}...");
 
         var opened = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -285,19 +282,6 @@ public sealed class MsfsPmdgManager : IAircraftManager
         _callQueued.Dispose();
     }
 
-    /// <summary>"host" or "host:port"; an empty host is this PC.</summary>
-    internal static (string Host, int Port) ParseAddress(string? address)
-    {
-        var text = (address ?? "").Trim();
-        var colon = text.LastIndexOf(':');
-        if (colon > 0 && int.TryParse(text[(colon + 1)..], out var port) && port is > 0 and < 65536)
-            return (text[..colon].Trim(), port);
-        return (text.Length == 0 ? "127.0.0.1" : text, DefaultPort);
-    }
-
-    internal static bool IsLocal(string host)
-        => host is "127.0.0.1" or "localhost" or "::1" || string.Equals(host, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
-
     private void Queue(string what, Action<SimConnect> call)
     {
         if (_isDisposed) throw new ObjectDisposedException(nameof(MsfsPmdgManager));
@@ -342,7 +326,7 @@ public sealed class MsfsPmdgManager : IAircraftManager
                 if (!token.IsCancellationRequested)
                 {
                     SetStatus(ConnectionState.Failed, $"MSFS not reachable at {host}:{port}");
-                    Log(IsLocal(host)
+                    Log(new SimConnectAddress(host, port).IsLocal
                         ? "[MSFS] Not reachable: is MSFS running on this PC?"
                         : $"[MSFS] Not reachable at {host}:{port}: is MSFS running there, with the SimConnect.xml network " +
                           "listener on that port and the port open in its firewall (MANUAL.md, MSFS + PMDG 737)?");
@@ -416,33 +400,12 @@ public sealed class MsfsPmdgManager : IAircraftManager
         }
     }
 
-    /// <summary>
-    /// SimConnect reads its network address from SimConnect.cfg in the folder the app runs from: written next to
-    /// the exe for a remote MSFS (and the app runs from there), removed again for a local one (if this app wrote it).
-    /// </summary>
     private bool PrepareConfig(string host, int port)
     {
-        var folder = AppContext.BaseDirectory;
-        var path = Path.Combine(folder, "SimConnect.cfg");
-        try
-        {
-            if (IsLocal(host))
-            {
-                if (File.Exists(path) && File.ReadLines(path).FirstOrDefault() == ConfigMarker)
-                    File.Delete(path);
-                return true;
-            }
-            File.WriteAllText(path,
-                $"{ConfigMarker}\n[SimConnect]\nProtocol=IPv4\nAddress={host}\nPort={port}\nMaxReceiveSize=41088\nDisableNagle=1\n");
-            Directory.SetCurrentDirectory(folder);
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            SetStatus(ConnectionState.Failed, "Cannot write SimConnect.cfg");
-            Log($"[MSFS] Cannot write {path} ({ex.Message}): the app folder must be writable to reach MSFS on another PC.");
-            return false;
-        }
+        if (SimConnectConfig.Prepare(new SimConnectAddress(host, port)) is not { } error) return true;
+        SetStatus(ConnectionState.Failed, "Cannot write SimConnect.cfg");
+        Log($"[MSFS] {error}");
+        return false;
     }
 
     private void Setup(SimConnect sc)

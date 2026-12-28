@@ -14,4 +14,10 @@ public interface ISettingsService
     GlobalSettings? LoadGlobalSettings();
 
     void SaveGlobalSettings(GlobalSettings settings);
+
+    /// <summary>
+    /// Changes some of the saved global settings and keeps the others as they are in the file. Throws, and saves
+    /// nothing, when there is a file that cannot be read: saving would replace all the others by defaults.
+    /// </summary>
+    void UpdateGlobalSettings(Action<GlobalSettings> change);
 }
