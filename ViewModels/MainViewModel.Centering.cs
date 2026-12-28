@@ -173,6 +173,7 @@ public partial class MainViewModel
                 if (_axisSettings[axisName].CenteringBlockedReason() is { } blocked)
                 {
                     LogError($"[{axisName}] Not centered: {blocked}");
+                    axisManager.NoteCenteringFailed(LogError);
                     continue;
                 }
                 ready.Add((axisName, axisVm, axisManager));
@@ -208,6 +209,7 @@ public partial class MainViewModel
                 else if (!held)
                 {
                     LogError("[Center] Not centering: the simulator's control positions would not update");
+                    foreach (var axis in ready) axis.Manager.NoteCenteringFailed(LogError);
                     return false;
                 }
                 simHeld = held;

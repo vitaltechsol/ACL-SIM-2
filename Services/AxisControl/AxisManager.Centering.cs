@@ -250,6 +250,7 @@ public partial class AxisManager
         if (requireCalibration && _axis.Settings.CenteringBlockedReason() is { } reason)
         {
             log($"[{_name}] Not centered: {reason}");
+            NoteCenteringFailed(log);
             EndCentering();
             return false;
         }
@@ -257,11 +258,13 @@ public partial class AxisManager
         log($"[{_name}] {start}");
         var stopwatch = Stopwatch.StartNew();
         await BeginCenteringAsync();
+        var succeeded = false;
         try
         {
             await RunMovingTorqueRampAsync(cancellationToken);
             log($"[{_name}] Torque raised to {AppliedTorqueDisplay:F0}% over {CenteringTorqueRampMs} ms (waited {stopwatch.ElapsedMilliseconds} ms)");
-            return await run(stopwatch);
+            succeeded = await run(stopwatch);
+            return succeeded;
         }
         catch (Exception ex)
         {
@@ -271,6 +274,7 @@ public partial class AxisManager
         finally
         {
             always?.Invoke();
+            if (!succeeded) NoteCenteringFailed(log);
             EndCentering();
         }
     }

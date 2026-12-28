@@ -62,7 +62,7 @@ One card per axis: **Pitch**, **Roll**, **Rudder**, **Tiller**.
 | **Enabled** | Turns an axis on or off. Off stops its motor and closes its connection. Saved at once. |
 | **Setup** | Opens that axis's setup window. |
 | **SIM** marker | The axis sends its own position to the simulator (§7). |
-| **NOT CENTERED** | Amber tag by the axis name: click **Center All**. Until an axis is centered, trim, the position sent to the simulator and the return to trim after the autopilot don't work. **NOT CALIBRATED**: Center All skips the axis; calibrate it in Setup (§7). |
+| **NOT CENTERED** | Amber tag by the axis name: click **Center All**. Until an axis is centered, trim and the return to trim after the autopilot don't work, and the position sent to the simulator may be off (§7). **NOT CALIBRATED**: Center All skips the axis; calibrate it in Setup (§7). |
 | **Limit max angle** | Rudder and Tiller: how far the control turns the nose wheel (see below). |
 | **Encoder / bar** | Position from center (0 = center). |
 | **Torque** | Torque sent to the motor (0–100), and % from center. Pitch also shows the torque added by the airspeed at this position, and the airspeed received. |
@@ -204,6 +204,7 @@ Normally the simulator reads each control from its own sensor. With **Send posit
 
 - **Remove the control's own input from the simulator** (ProSim: that control's analog input; MSFS: unbind the axis), or both will move it.
 - Nothing is sent until the axis has been centered after each start.
+- **If centering fails** (or is cancelled or refused), the position is sent anyway, as the card shows it, so the control still works. It can be off: a control at rest may not read as centered. **NOT CENTERED** stays on until a centering succeeds. An axis whose travel was never calibrated sends nothing.
 - The calibration then has two more steps:
 
 | Step | What happens |

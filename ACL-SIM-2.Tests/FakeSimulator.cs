@@ -5,12 +5,16 @@ namespace ACL_SIM_2.Tests;
 
 /// <summary>
 /// An <see cref="IAircraftManager"/> for tests: values are set by property name (<see cref="Set"/>; default until then),
-/// events raised by name (<see cref="Raise{T}"/>). Methods do nothing.
+/// events raised by name (<see cref="Raise{T}"/>). Methods do nothing;
+/// the control positions sent are kept (<see cref="SentInputs"/>).
 /// </summary>
 public class FakeSimulator : DispatchProxy
 {
     private readonly Dictionary<string, object> _values = new();
     private readonly Dictionary<string, Delegate?> _events = new();
+
+    /// <summary>Every <see cref="IAircraftManager.SendControlInput"/>.</summary>
+    public List<(ControlInput Input, double Value)> SentInputs { get; } = new();
 
     public static (IAircraftManager Simulator, FakeSimulator Control) Create()
     {
@@ -26,7 +30,9 @@ public class FakeSimulator : DispatchProxy
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
         var name = method!.Name;
-        if (name.StartsWith("add_"))
+        if (name == nameof(IAircraftManager.SendControlInput))
+            SentInputs.Add(((ControlInput)args![0]!, (double)args[1]!));
+        else if (name.StartsWith("add_"))
             _events[name[4..]] = Delegate.Combine(_events.GetValueOrDefault(name[4..]), (Delegate?)args![0]);
         else if (name.StartsWith("remove_"))
             _events[name[7..]] = Delegate.Remove(_events.GetValueOrDefault(name[7..]), (Delegate?)args![0]);

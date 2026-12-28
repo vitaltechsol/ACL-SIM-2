@@ -148,7 +148,7 @@ public partial class AxisManager : IDisposable
             RefreshHydraulics(); // ProSim may already be connected
 
             if (axis.Settings.SendPositionToSimulator)
-                _logger?.Log($"[{_name}] Sends its position to {_simulator.SimulatorName} once centered (Center Controls, on the left hard stop)");
+                _logger?.Log($"[{_name}] Sends its position to {_simulator.SimulatorName} once centered (Center Controls, on the left hard stop), or once a centering has failed");
         }
     }
 
