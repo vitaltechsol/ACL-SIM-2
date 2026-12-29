@@ -5,7 +5,8 @@ public sealed record ReturnToCenterResult(
     double Target,
     double FinalFeedback,
     double FinalCommand,
-    int MovesIssued)
+    int MovesIssued,
+    int Resent = 0)
 {
     public double FeedbackError => FinalFeedback - Target;
     public double CommandError => FinalCommand - Target;

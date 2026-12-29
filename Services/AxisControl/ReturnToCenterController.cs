@@ -36,11 +36,33 @@ public sealed class ReturnToCenterController
     {
         var moves = 0;
         var gentleRpm = 1;
+        var resent = 0;
+        var lostReadings = 0;
+        var previous = double.NaN; // control at the reading before
 
-        void OnReading(ServoPositionSnapshot position)
+        // True: a lost move was sent again, so the reading is out of date.
+        bool OnReading(ServoPositionSnapshot position)
         {
             onReading?.Invoke(position);
             if (gentle && onHand != null && IsHeld(position, gentleRpm) && onHand(position)) onHand = null;
+            return !gentle && ResendIfLost(position);
+        }
+
+        // A move (not gentle) is over within one poll, so of two readings after it at most the first is taken during it.
+        bool ResendIfLost(ServoPositionSnapshot position)
+        {
+            // Feedback and deviation are read one after the other: with the control moving, the command read is off by
+            // less than it moved since the last reading.
+            var moved = double.IsNaN(previous) ? 0 : Math.Abs(position.Feedback - previous);
+            previous = position.Feedback;
+            var error = target - position.Command;
+            var lost = !position.DeviationSaturated && Math.Abs(error) > _options.LostMoveUnits + moved;
+            lostReadings = lost ? lostReadings + 1 : 0;
+            if (lostReadings < 2 || resent >= _options.MaxResends) return false;
+            lostReadings = 0;
+            resent++;
+            _servo.MoveRelative((int)Math.Round(error), _options.Rpm);
+            return true;
         }
 
         var last = new ServoPositionSnapshot(double.NaN, 0);
@@ -77,6 +99,7 @@ public sealed class ReturnToCenterController
                 {
                     var units = (int)Math.Round(commandError);
                     moves++;
+                    lostReadings = 0;
                     if (gentle)
                     {
                         gentleRpm = TrimMoveController.RpmFor(units, _options.GentleMoveMs, _options.Rpm);
@@ -105,7 +128,7 @@ public sealed class ReturnToCenterController
         }
 
         ReturnToCenterResult Result(ReturnToCenterOutcome outcome)
-            => new ReturnToCenterResult(outcome, target, last.Feedback, last.Command, moves);
+            => new ReturnToCenterResult(outcome, target, last.Feedback, last.Command, moves, resent);
     }
 
     private static readonly MovingTorqueOptions SmoothMove = new();
@@ -118,7 +141,7 @@ public sealed class ReturnToCenterController
         => Math.Abs(position.Deviation) > SmoothMoveCheck.LagLimit(rpm * AxisMovement.UnitsPerMsAtOneRpm, SmoothMove);
 
     /// <summary>One gradual move of the command, waited for to its end (a new move while one runs is not defined for the drive).</summary>
-    private async Task MoveGentlyAsync(int units, int rpm, Action<ServoPositionSnapshot> onReading, CancellationToken ct)
+    private async Task MoveGentlyAsync(int units, int rpm, Func<ServoPositionSnapshot, bool> onReading, CancellationToken ct)
     {
         var ramp = _servo.UseAccelRamp(_options.GentleRampMs);
         try
@@ -145,9 +168,9 @@ public sealed class ReturnToCenterController
 
     /// <summary>
     /// Polls fresh positions until feedback stops changing for <see cref="ReturnToCenterOptions.SettleStableSamples"/>
-    /// consecutive samples, or <see cref="ReturnToCenterOptions.MaxSettleMs"/> elapses. Returns the last snapshot.
+    /// consecutive samples (counted anew when <paramref name="onReading"/> returns true: it moved the command), or <see cref="ReturnToCenterOptions.MaxSettleMs"/> elapses. Returns the last snapshot.
     /// </summary>
-    private async Task<ServoPositionSnapshot> WaitForSettleAsync(Action<ServoPositionSnapshot> onReading, CancellationToken ct)
+    private async Task<ServoPositionSnapshot> WaitForSettleAsync(Func<ServoPositionSnapshot, bool> onReading, CancellationToken ct)
     {
         var snapshot = _servo.ReadPosition();
         onReading(snapshot);
@@ -160,8 +183,7 @@ public sealed class ReturnToCenterController
             waited += _options.SettlePollMs;
 
             var next = _servo.ReadPosition();
-            onReading(next);
-            stable = Math.Abs(next.Feedback - snapshot.Feedback) <= _options.SettleStableUnits ? stable + 1 : 0;
+            stable = onReading(next) ? 0 : Math.Abs(next.Feedback - snapshot.Feedback) <= _options.SettleStableUnits ? stable + 1 : 0;
             snapshot = next;
         }
 

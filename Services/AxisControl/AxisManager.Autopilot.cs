@@ -414,7 +414,7 @@ public partial class AxisManager
             LastReturnResult = result;
 
             TraceLog($"Return to trim: {result.Outcome} in {stopwatch.ElapsedMilliseconds} ms " +
-                         $"(feedbackErr={result.FeedbackError:F0}, commandErr={result.CommandError:F0}, moves={result.MovesIssued})");
+                         $"(feedbackErr={result.FeedbackError:F0}, commandErr={result.CommandError:F0}, moves={result.MovesIssued}, resent={result.Resent})");
             if (path.Count > 0)
                 _logger?.Log($"[{_name}] Return path (ms:control from the target/drive command ahead of it): {string.Join(" ", path)}");
         }
