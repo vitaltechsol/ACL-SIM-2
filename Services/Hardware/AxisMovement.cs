@@ -615,6 +615,27 @@ public class AxisMovement : IServoAxis, ITrackingAxis
         }
     }
 
+    /// <summary>
+    /// Switches the motor on or off (Son, Pn070 bit 0), only to clear the speed loop integral after a manual autopilot
+    /// override (<c>SpeedLoopController.TurnProportionalClearingPush</c>): whoever switches it off must switch it on again.
+    /// Returns false when the drive could not be written.
+    /// </summary>
+    public bool SetServoEnabled(bool enabled)
+    {
+        if (!IsAvailable) return false;
+        try
+        {
+            EnsureServoInitialized();
+            if (enabled) SetBitLow(Pn070, BIT_SON); else SetBitHigh(Pn070, BIT_SON); // active-low: 0 = ON
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger?.Log($"[{_axis.Name}] Could not switch the motor {(enabled ? "on" : "off")}: {ex.Message}");
+            return false;
+        }
+    }
+
     private void InitServo()
     {
         WritePn(Pn002, 2);      // Position mode

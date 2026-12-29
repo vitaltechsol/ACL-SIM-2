@@ -8,6 +8,7 @@ public partial class AxisManager
     private CancellationTokenSource? _speedLoopCts;
     private SpeedLoopController? _speedLoop;
     private const int SPEED_LOOP_POLL_MS = 100;
+    private const int SPEED_LOOP_WATCH_POLL_MS = 50; // while watching for a push left after an override
 
     /// <summary>
     /// Keeps the speed loop mode up to date (<see cref="UpdateSpeedLoopMode"/>) for changes that do not request it
@@ -18,7 +19,7 @@ public partial class AxisManager
     {
         while (!ct.IsCancellationRequested && !_isDisposed)
         {
-            try { await Task.Delay(SPEED_LOOP_POLL_MS, ct); }
+            try { await Task.Delay(_speedLoop?.IsWatchingForPush == true ? SPEED_LOOP_WATCH_POLL_MS : SPEED_LOOP_POLL_MS, ct); }
             catch (OperationCanceledException) { break; }
 
             try { UpdateSpeedLoopMode(); }
@@ -31,8 +32,13 @@ public partial class AxisManager
 
     /// <summary>P only wanted now (<see cref="SpeedLoopController.WantsProportional"/>) from this axis's state.</summary>
     private bool WantsProportionalSpeedLoop()
-        => SpeedLoopController.WantsProportional(_centeringPerformed, _isCenteringActive, _isPositionTestActive,
-            _isReturningToCenter, _axis.AutopilotOn, _axis.MotorIsMoving, _axis.IsTrimming, _axis.HydraulicsOn);
+    {
+        // After a manual override that cleared the stored push the pilot flies the control: P only right away, although the
+        // return still runs and the simulator may not have reported the autopilot off yet.
+        var flying = _overrideReleased && _overridePushCleared;
+        return SpeedLoopController.WantsProportional(_centeringPerformed, _isCenteringActive, _isPositionTestActive,
+            _isReturningToCenter && !flying, _axis.AutopilotOn && !flying, _axis.MotorIsMoving, _axis.IsTrimming, _axis.HydraulicsOn);
+    }
 
     /// <summary>Writes the speed loop mode to the drive when it changed (<see cref="SpeedLoopController.Update"/>).</summary>
     private void UpdateSpeedLoopMode()
@@ -70,6 +76,7 @@ public partial class AxisManager
     {
         public bool IsAvailable => manager._axisMovement.IsAvailable;
         public bool SetProportionalControl(bool proportionalOnly) => manager._axisMovement.SetProportionalControl(proportionalOnly);
+        public bool SetServoEnabled(bool enabled) => manager._axisMovement.SetServoEnabled(enabled);
         public bool HasMonitors => manager._torqueControl != null;
         public bool TryReadMonitors(out int driveTorque, out int deviation) => manager.TryReadDriveMonitors(out driveTorque, out deviation);
     }

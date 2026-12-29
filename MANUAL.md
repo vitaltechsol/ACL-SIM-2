@@ -133,8 +133,6 @@ ACL-SIM can work with MSFS 2020/2024 and the PMDG 737 directly, on the same PC o
    ```
    and open the port (PowerShell as Administrator):
    `netsh advfirewall firewall add rule name="SimConnect 500" dir=in action=allow protocol=TCP localport=500`
-3. Assign your yoke, pedals and tiller in MSFS as usual.
-
 **In ACL-SIM:** Settings → **MSFS + PMDG 737**, enter the MSFS PC IP, Save (ACL-SIM restarts), Connect.
 
 **Differences from ProSim:**
@@ -259,9 +257,11 @@ How the motor moves the control for the autopilot and trim. Changes apply live.
 | **Acceleration Ramp (Param1)** | 1000 ms | Time to reach full speed. | 1000–1800 ms is smooth. |
 | **Curve Smoothness (Param2)** | 300 ms | Rounds the start and end of each move (max effect at half of Param1). | 200–400 ms. |
 
-**Autopilot override:** when you push past the threshold, the autopilot disengages, the feel returns to normal at once, and the control returns to center (Roll: to the aileron trim) when you let go.
+**Autopilot override:** when you push past the threshold, the autopilot disengages, the motor switches off and on again (you may feel the resistance drop for a moment), the feel returns to normal, and the control returns to center (Roll: to the aileron trim) when you let go.
 
-**Diagnostic traces:** with *Record diagnostic traces* on (§4), trims, hydraulic changes and speed loop changes are recorded to `%APPDATA%\ACL-SIM-2\trim-traces\`. Send them with the log when reporting a problem.
+**Autopilot off without pushing** (disconnect button or simulator): the motor returns the control gently to center, in about 2 seconds. Take the control during that return and the feel goes back to normal within about a second.
+
+**Diagnostic traces:** with *Record diagnostic traces* on (§4), trims, hydraulic changes, speed loop changes, autopilot overrides and returns to center are recorded to `%APPDATA%\ACL-SIM-2\trim-traces\`. Send them with the log when reporting a problem.
 
 ---
 

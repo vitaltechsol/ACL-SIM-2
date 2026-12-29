@@ -26,9 +26,23 @@ public sealed class ReturnToCenterController
 
     /// <param name="target">Absolute target in encoder units (calibrated center plus trim offset).</param>
     /// <param name="trackingLoop">The autopilot tracking loop task (already cancelled), awaited before any command is sent.</param>
-    public async Task<ReturnToCenterResult> RunAsync(double target, Task? trackingLoop = null, CancellationToken ct = default)
+    /// <param name="gentle">The command moves to the target gradually (<see cref="ReturnToCenterOptions.GentleMoveMs"/>)
+    /// instead of at once: the control follows it, so the pull never jumps.</param>
+    /// <param name="onHand">Gentle only: called while the control does not follow the command (<see cref="IsHeld"/>), so a hand
+    /// is on it, until it returns true.</param>
+    /// <param name="onReading">Called with every position read after the first move (for the log).</param>
+    public async Task<ReturnToCenterResult> RunAsync(double target, Task? trackingLoop = null, CancellationToken ct = default,
+        bool gentle = false, Func<ServoPositionSnapshot, bool>? onHand = null, Action<ServoPositionSnapshot>? onReading = null)
     {
         var moves = 0;
+        var gentleRpm = 1;
+
+        void OnReading(ServoPositionSnapshot position)
+        {
+            onReading?.Invoke(position);
+            if (gentle && onHand != null && IsHeld(position, gentleRpm) && onHand(position)) onHand = null;
+        }
+
         var last = new ServoPositionSnapshot(double.NaN, 0);
 
         try
@@ -61,11 +75,18 @@ public sealed class ReturnToCenterController
 
                 if (Math.Abs(commandError) > _options.ToleranceUnits)
                 {
-                    _servo.MoveRelative((int)Math.Round(commandError), _options.Rpm);
+                    var units = (int)Math.Round(commandError);
                     moves++;
+                    if (gentle)
+                    {
+                        gentleRpm = TrimMoveController.RpmFor(units, _options.GentleMoveMs, _options.Rpm);
+                        await MoveGentlyAsync(units, gentleRpm, OnReading, ct).ConfigureAwait(false);
+                    }
+                    else
+                        _servo.MoveRelative(units, _options.Rpm);
                 }
 
-                last = await WaitForSettleAsync(ct).ConfigureAwait(false);
+                last = await WaitForSettleAsync(OnReading, ct).ConfigureAwait(false);
             }
 
             var cmdOk = Math.Abs(target - last.Command) <= _options.ToleranceUnits;
@@ -87,13 +108,49 @@ public sealed class ReturnToCenterController
             => new ReturnToCenterResult(outcome, target, last.Feedback, last.Command, moves);
     }
 
+    private static readonly MovingTorqueOptions SmoothMove = new();
+
+    /// <summary>
+    /// Whether the control is held or turned by hand while the command moves at <paramref name="rpm"/>: it is further from
+    /// the command, on either side, than a control the motor moves freely (<see cref="SmoothMoveCheck.LagLimit"/>).
+    /// </summary>
+    public static bool IsHeld(ServoPositionSnapshot position, int rpm)
+        => Math.Abs(position.Deviation) > SmoothMoveCheck.LagLimit(rpm * AxisMovement.UnitsPerMsAtOneRpm, SmoothMove);
+
+    /// <summary>One gradual move of the command, waited for to its end (a new move while one runs is not defined for the drive).</summary>
+    private async Task MoveGentlyAsync(int units, int rpm, Action<ServoPositionSnapshot> onReading, CancellationToken ct)
+    {
+        var ramp = _servo.UseAccelRamp(_options.GentleRampMs);
+        try
+        {
+            _servo.MoveRelative(units, rpm);
+            // The last pulses trickle out of the drive filter after the computed end.
+            var durationMs = Math.Abs(units) / (rpm * AxisMovement.UnitsPerMsAtOneRpm) + 1.25 * _options.GentleRampMs;
+            for (var waited = 0; waited < durationMs; waited += _options.SettlePollMs)
+            {
+                await _delay(_options.SettlePollMs, ct).ConfigureAwait(false);
+                onReading(_servo.ReadPosition());
+            }
+        }
+        catch
+        {
+            _servo.Stop(); // cancelled (autopilot on again) or failed: the drive filter must not change under a running move
+            throw;
+        }
+        finally
+        {
+            ramp.Dispose();
+        }
+    }
+
     /// <summary>
     /// Polls fresh positions until feedback stops changing for <see cref="ReturnToCenterOptions.SettleStableSamples"/>
     /// consecutive samples, or <see cref="ReturnToCenterOptions.MaxSettleMs"/> elapses. Returns the last snapshot.
     /// </summary>
-    private async Task<ServoPositionSnapshot> WaitForSettleAsync(CancellationToken ct)
+    private async Task<ServoPositionSnapshot> WaitForSettleAsync(Action<ServoPositionSnapshot> onReading, CancellationToken ct)
     {
         var snapshot = _servo.ReadPosition();
+        onReading(snapshot);
         var stable = 0;
         var waited = 0;
 
@@ -103,6 +160,7 @@ public sealed class ReturnToCenterController
             waited += _options.SettlePollMs;
 
             var next = _servo.ReadPosition();
+            onReading(next);
             stable = Math.Abs(next.Feedback - snapshot.Feedback) <= _options.SettleStableUnits ? stable + 1 : 0;
             snapshot = next;
         }

@@ -12,6 +12,9 @@ public interface ISpeedLoopDrive
     /// <summary>Turns the speed loop P only (true) or PI (false). False when the write failed (retried later).</summary>
     bool SetProportionalControl(bool proportionalOnly);
 
+    /// <summary>Switches the motor on or off (servo enable). False when the write failed.</summary>
+    bool SetServoEnabled(bool enabled);
+
     /// <summary>The drive torque and deviation can be read at all. Without them the switch to P does not wait.</summary>
     bool HasMonitors { get; }
 

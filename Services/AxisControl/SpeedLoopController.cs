@@ -29,6 +29,17 @@ public sealed class SpeedLoopController
     /// <summary>Trace after the switch to P that ends a logged wait.</summary>
     private const int SwitchTraceMs = 2000;
 
+    /// <summary>How long the motor is off to clear the speed loop integral (<see cref="TurnProportionalClearingPush"/>).</summary>
+    public const int MotorOffMs = 50;
+    /// <summary>Wait after the motor is on again, before the drive is read or commanded.</summary>
+    public const int MotorOnSettleMs = 30;
+    /// <summary>Tries to switch the motor on again at once; after that every <see cref="Update"/> tries.</summary>
+    private const int MotorOnTries = 3;
+    /// <summary>Readings in a row with the drive pushing away from its command that count as a push left over.</summary>
+    private const int WrongWayReadings = 2;
+    /// <summary>Control movement between two readings below this is noise (encoder units).</summary>
+    private const double WatchStillUnits = 3;
+
     private readonly ISpeedLoopDrive _drive;
     private readonly Axis _axis;
     private readonly Func<bool> _wantsProportional;
@@ -37,6 +48,7 @@ public sealed class SpeedLoopController
     private readonly Action<string> _log;
     private readonly TrimTraceRecorder? _trace;
     private readonly Func<long> _clock;
+    private readonly Action<int> _sleep;
     private readonly object _lock = new object();
 
     private int _mode; // SpeedLoopMode; written under _lock, read by the trace on the encoder thread
@@ -47,6 +59,15 @@ public sealed class SpeedLoopController
     private long _settleSinceTick;  // first reading of the current run at rest on the command (0 = none)
     private double _settleEncoder;  // control position at the start of that run
 
+    // After TurnProportionalClearingPush. Guarded by _lock (_watching also read by the poll).
+    private bool _motorOff;          // the motor could not be switched on again: retried first thing by every update
+    private bool _closed;            // Close: nothing may switch the motor off any more
+    private volatile bool _watching; // looking for a push left over, until the control rests on the drive command
+    private long _watchStartTick;
+    private long _watchRestTick;     // first reading of the current run at rest (0 = none)
+    private double _watchEncoder;    // control position at the last reading
+    private int _wrongWay;           // readings in a row with the drive pushing away from its command
+
     /// <param name="drive">The drive (P / PI writes, torque and deviation reads).</param>
     /// <param name="axis">The axis (settings, hydraulics state for the log).</param>
     /// <param name="wantsProportional">Whether P only is wanted now (<see cref="WantsProportional"/>); evaluated inside the update lock.</param>
@@ -55,8 +76,10 @@ public sealed class SpeedLoopController
     /// <param name="log">An axis log line that also goes into the trace.</param>
     /// <param name="trace">Records a trace around long waits and the switch that ends them.</param>
     /// <param name="clock">Milliseconds (default <see cref="Environment.TickCount64"/>; tests pass their own).</param>
+    /// <param name="sleep">Waits milliseconds (default <see cref="Thread.Sleep(int)"/>; tests pass their own).</param>
     public SpeedLoopController(ISpeedLoopDrive drive, Axis axis, Func<bool> wantsProportional, Func<double> latestEncoder,
-        Func<double> appliedTorqueDisplay, Action<string> log, TrimTraceRecorder? trace = null, Func<long>? clock = null)
+        Func<double> appliedTorqueDisplay, Action<string> log, TrimTraceRecorder? trace = null, Func<long>? clock = null,
+        Action<int>? sleep = null)
     {
         _drive = drive ?? throw new ArgumentNullException(nameof(drive));
         _axis = axis ?? throw new ArgumentNullException(nameof(axis));
@@ -66,10 +89,14 @@ public sealed class SpeedLoopController
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _trace = trace;
         _clock = clock ?? (() => Environment.TickCount64);
+        _sleep = sleep ?? Thread.Sleep;
     }
 
     /// <summary>Speed loop mode last written to the drive.</summary>
     public SpeedLoopMode Mode => (SpeedLoopMode)Volatile.Read(ref _mode);
+
+    /// <summary>After an override, until the control rests on the drive command: update more often.</summary>
+    public bool IsWatchingForPush => _watching;
 
     /// <summary>
     /// Whether the drive's speed loop should be P only (no integral). Measured: with PI, a
@@ -109,14 +136,18 @@ public sealed class SpeedLoopController
             {
                 Volatile.Write(ref _mode, (int)SpeedLoopMode.Unknown); // after a reconnect the drive may be back to its default
                 ResetSettle();
+                _watching = false;
                 return;
             }
+
+            if (_motorOff && !TrySwitchMotorOn()) return; // before anything else
 
             var proportional = _wantsProportional();
             var mode = proportional ? SpeedLoopMode.P : SpeedLoopMode.PI;
             if (Mode == mode)
             {
                 ResetSettle();
+                if (_watching) WatchForPush();
                 return;
             }
 
@@ -125,10 +156,150 @@ public sealed class SpeedLoopController
             if (!_drive.SetProportionalControl(proportional)) return; // retried on the next pass
 
             Volatile.Write(ref _mode, (int)mode);
+            _watching = false;
             _log(proportional
                 ? "Speed loop: P only (torque limits set the feel; no stored push)" + settledNote
                 : _axis.HydraulicsOn ? "Speed loop: PI (the motor positions the control)" : "Speed loop: PI (hydraulics off: control stays where it is left)");
         }
+    }
+
+    /// <summary>
+    /// Turns the speed loop P only without waiting for the control to rest (<see cref="MayTurnProportional"/>), after a
+    /// manual autopilot override: the motor is switched off for <see cref="MotorOffMs"/>, which is to clear the integral
+    /// wound up against the pilot's hand, and comes back on P only. The manual does not say that switching off clears it,
+    /// so the drive is watched until the control rests on its command (<see cref="WatchForPush"/>). The drive command may
+    /// be somewhere else afterwards: read it before the next move. Blocks for the time it takes. False = not done (P only
+    /// not wanted now, or the drive could not be written): the normal rules apply.
+    /// </summary>
+    public bool TurnProportionalClearingPush()
+    {
+        lock (_lock)
+        {
+            if (_closed || _motorOff || !_drive.IsAvailable || !_wantsProportional()) return false;
+            if (Mode == SpeedLoopMode.P) return true; // P only stores nothing
+
+            var before = ReadingText();
+            // Unknown until all of it worked, so the next update writes the mode again.
+            Volatile.Write(ref _mode, (int)SpeedLoopMode.Unknown);
+            ResetSettle();
+            _motorOff = true; // also when the write reports a failure: it may have reached the drive
+            var off = _drive.SetServoEnabled(false);
+            var turned = false;
+            try
+            {
+                if (off)
+                {
+                    _sleep(MotorOffMs);
+                    turned = _drive.SetProportionalControl(true); // while off: PI would wind up again at once
+                }
+            }
+            finally
+            {
+                for (var i = 0; i < MotorOnTries && !TrySwitchMotorOn(); i++) _sleep(MotorOnSettleMs);
+            }
+
+            if (_motorOff)
+            {
+                _log("After override: THE MOTOR COULD NOT BE SWITCHED ON AGAIN, retrying until the drive answers");
+                return false;
+            }
+            if (!turned)
+            {
+                _log("After override: the stored push could not be cleared (drive write failed), staying PI until the control rests");
+                return false;
+            }
+
+            _sleep(MotorOnSettleMs);
+            Volatile.Write(ref _mode, (int)SpeedLoopMode.P);
+            _watchStartTick = _clock();
+            _watchRestTick = 0;
+            _watchEncoder = _latestEncoder();
+            _wrongWay = 0;
+            _watching = _drive.HasMonitors;
+            _log($"Speed loop: P only right after the override, motor switched off and on to clear the stored push ({before} before, {ReadingText()} after)");
+            return true;
+        }
+    }
+
+    /// <summary>The axis is being closed: waits for a motor switch-off in progress, and allows no further one.</summary>
+    public void Close()
+    {
+        lock (_lock)
+        {
+            _closed = true;
+            if (_motorOff) TrySwitchMotorOn();
+        }
+    }
+
+    // Caller holds _lock.
+    private bool TrySwitchMotorOn()
+    {
+        if (_drive.SetServoEnabled(true)) _motorOff = false;
+        return !_motorOff;
+    }
+
+    private string ReadingText()
+        => _drive.HasMonitors && _drive.TryReadMonitors(out var torque, out var deviation)
+            ? $"drive torque {torque:+0;-0;0}, deviation {deviation:+0;-0;0}"
+            : "drive torque not readable";
+
+    /// <summary>
+    /// Whether the drive pushes the control away from its command, which P only cannot do by itself: its torque points to
+    /// the command (measured: every reading of the traces checked), except while it brakes a control already moving there.
+    /// So something is left in the integral. <paramref name="push"/> and <paramref name="deviation"/> in app sign,
+    /// <paramref name="moved"/> = control movement since the last reading.
+    /// </summary>
+    public static bool PushesAwayFromCommand(int push, int deviation, double moved, double maxDeviation, int torqueLimitRegister)
+        => Math.Abs(deviation) > maxDeviation
+           && Math.Sign(push) == -Math.Sign(deviation)
+           && 2 * Math.Abs(push) >= torqueLimitRegister
+           && !(Math.Abs(moved) > WatchStillUnits && Math.Sign(moved) == Math.Sign(deviation));
+
+    /// <summary>
+    /// After <see cref="TurnProportionalClearingPush"/>: back to PI, which winds the integral down, when the drive pushes the
+    /// control away from its command (P only would drive it to the stop). Ends once the control rests on the command.
+    /// Caller holds _lock.
+    /// </summary>
+    private void WatchForPush()
+    {
+        if (!_drive.TryReadMonitors(out var torque, out var deviation)) return;
+        var now = _clock();
+        var encoder = _latestEncoder();
+        var moved = encoder - _watchEncoder;
+        _watchEncoder = encoder;
+        var limits = CurrentRestLimits();
+
+        var push = _axis.Settings.ReversedMotor ? -torque : torque; // the deviation is in app sign, the torque is not
+        _wrongWay = PushesAwayFromCommand(push, deviation, moved, limits.Deviation, limits.TorqueLimit) ? _wrongWay + 1 : 0;
+        if (_wrongWay >= WrongWayReadings)
+        {
+            if (!_drive.SetProportionalControl(false)) return; // retried at the next update
+            Volatile.Write(ref _mode, (int)SpeedLoopMode.PI);
+            _watching = false;
+            _log($"Speed loop: back to PI, the drive still pushes away from its command {now - _watchStartTick} ms after the override " +
+                 $"(control {encoder:F0}, deviation {deviation:+0;-0;0}, drive torque {torque:+0;-0;0}): switching the motor off did not clear the stored push");
+            return;
+        }
+
+        if (!DriveRestsOnCommand(deviation, torque, limits.Deviation, limits.Torque, limits.TorqueLimit) || Math.Abs(moved) > WatchStillUnits)
+        {
+            _watchRestTick = 0;
+            return;
+        }
+        if (_watchRestTick == 0) _watchRestTick = now;
+        if (now - _watchRestTick < SettleMs) return;
+        _watching = false;
+        _log($"After override: the control rests on the drive command {_watchRestTick - _watchStartTick} ms after the motor was switched on again " +
+             $"(control {encoder:F0}, deviation {deviation:+0;-0;0}, drive torque {torque:+0;-0;0})");
+    }
+
+    /// <summary>What counts as resting on the command now (<see cref="DriveRestsOnCommand"/>): deviation, drive torque, torque limit written.</summary>
+    private (double Deviation, int Torque, int TorqueLimit) CurrentRestLimits()
+    {
+        var settings = _axis.Settings;
+        return (TrimMath.TravelUnits(settings, SettleTravel, minUnits: 10),
+            TorqueMath.ToRegisterValue(Math.Max(SettleTorquePercent, settings.MinTorquePercent + 1.0)),
+            TorqueMath.ToRegisterValue(_appliedTorqueDisplay()));
     }
 
     private void ResetSettle()
@@ -193,10 +364,7 @@ public sealed class SpeedLoopController
         }
 
         var encoder = _latestEncoder();
-        var settings = _axis.Settings;
-        var maxDeviation = TrimMath.TravelUnits(settings, SettleTravel, minUnits: 10);
-        var maxTorque = TorqueMath.ToRegisterValue(Math.Max(SettleTorquePercent, settings.MinTorquePercent + 1.0));
-        var torqueLimit = TorqueMath.ToRegisterValue(_appliedTorqueDisplay());
+        var (maxDeviation, maxTorque, torqueLimit) = CurrentRestLimits();
         var rests = DriveRestsOnCommand(deviation, torque, maxDeviation, maxTorque, torqueLimit);
         var moving = rests && _settleSinceTick != 0 && Math.Abs(encoder - _settleEncoder) > maxDeviation;
         if (moving) rests = false; // still moving through the command

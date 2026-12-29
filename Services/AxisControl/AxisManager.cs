@@ -303,6 +303,7 @@ public partial class AxisManager : IDisposable
         try { StopAutopilotTrackingLoop(); } catch { }
         try { CancelPositionTestLoop(); } catch { }
         try { _speedLoopCts?.Cancel(); } catch { }
+        try { _speedLoop?.Close(); } catch { } // never leave the motor switched off (an override just now)
 
 
         try

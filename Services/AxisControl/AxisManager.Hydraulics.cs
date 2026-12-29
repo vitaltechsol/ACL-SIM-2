@@ -212,6 +212,7 @@ public partial class AxisManager
 
         SetCenteringSpeedRising(isOn); // Pitch, Rudder: back on, the centering speed rises from 0 with the pressure
         ApplyCenteringSpeed();         // Pitch, Rudder: 0 without power (the control stays where it is left)
+        if (!isOn) _overridePushCleared = false; // PI without power stores a push again: the next switch to P waits
         RequestSpeedLoopUpdate(); // PI while unpowered, P only again when powered
 
         if (isOn)
