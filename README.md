@@ -25,55 +25,62 @@ One of:
 
 ## Features 
  
-| Axis        | Feature                                                                                  | Status   |
-| ----------- | ---------------------------------------------------------------------------------------- | -------- |
-| All Axes    |                                                                                          |          |
-|             | Center calibration when starting the sim (gentle torque ramp, slow sweep through center) | Complete |
-|             | Auto-center waits until ProSim and every enabled drive are ready                         | Complete |
-|             | Load follows the control right away (torque updated every 10 ms)                         | Complete |
-|             | Load changes gradually with the indicated hydraulic pressure                             | Complete |
-|             | Step-by-step calibration; Done saves, detects a reversed motor and centers the axis      | Complete |
-|             | Reconnects on Save after changing the RS485 IP or Driver ID                              | Complete |
-|             | Drive settings re-sent after a lost connection                                           | Complete |
-|             | Modern dark interface; errors shown in the log                                           | Complete |
-|             | Troubleshooting traces (trim, hydraulics, speed loop)                                    | Complete |
-| Pitch Axis  |                                                                                          |          |
-|             | Hydraulics: system A or B (each counted only with its FLT CONTROL switch at ON)          | Complete |
-|             | Self-centering                                                                           | Complete |
-|             | Load increases as the control moves away                                                 | Complete |
-|             | Load increases when hydraulics are not available                                         | Complete |
-|             | Load increases with airspeed                                                             | Complete |
-|             | Fwd Load increases when approaching a stall                                              | Complete |
-|             | Autopilot moves control column                                                           | Complete |
-|             | Autopilot disengage override by moving the control                                       | Complete |
-|             | Normal feel at once after an autopilot override                                          | Complete |
-|             | No self-centering with hydraulics off (column stays where it is left)                    | Complete |
-| Roll Axis   |                                                                                          |          |
-|             | Hydraulics: system A or B (each counted only with its FLT CONTROL switch at ON)          | Complete |
-|             | Self-centering                                                                           | Complete |
-|             | Load increases as the control moves away                                                 | Complete |
-|             | Load increases when hydraulics are not available                                         | Complete |
-|             | Autopilot moves control wheel                                                            | Complete |
-|             | Autopilot disengage override by moving the control                                       | Complete |
-|             | Normal feel at once after an autopilot override                                          | Complete |
-|             | Trim Adjustment moves Control wheel                                                      | Complete |
-|             | Smooth trim with adjustable Trim Torque                                                  | Complete |
-|             | No trim with hydraulics off (applied when power returns)                                 | Complete |
-| Rudder Axis |                                                                                          |          |
-|             | Hydraulics: system A or B (with FLT CONTROL at ON), or Standby (STBY RUD)                | Complete |
-|             | Self-centering                                                                           | Complete |
-|             | Load increases as the control moves away                                                 | Complete |
-|             | Load increases when hydraulics are not available                                         | Complete |
-|             | No self-centering with hydraulics off (pedals stay where they are left)                  | Complete |
-|             | Trim adjustment moves rudders                                                            | Complete |
-|             | Smooth trim with adjustable Trim Torque                                                  | Complete |
-|             | No trim with hydraulics off (applied when power returns)                                 | Complete |
-| Tiller      |                                                                                          |          |
-|             | Hydraulics: system A (system B with NOSE WHEEL STEERING at ALT)                          | Complete |
-|             | Self-centering                                                                           | Complete |
-|             | Load increases as the control moves away                                                 | Complete |
-|             | Load increases when hydraulics are not available                                         | Complete |
-|             | Turn damping: resistance grows with turning speed                                        | Complete |
+| Axis        | Feature                                                                                  |
+| ----------- | ---------------------------------------------------------------------------------------- |
+| All Axes    |                                                                                          |
+|             | Center calibration when starting the sim (gentle torque ramp, slow sweep through center) |
+|             | Works with ProSim 737, or MSFS with the PMDG 737 (same PC or another one)                |
+|             | Load follows the control right away (torque updated every 10 ms)                         |
+|             | Load changes gradually with the indicated hydraulic pressure                             |
+|             | Step-by-step calibration; Done saves, detects a reversed motor and centers the axis      |
+|             | Calibration finds the Moving Torque by itself                                            |
+|             | Sends the control position to the simulator from the motor encoder (no sensor needed)    |
+| Pitch Axis  |                                                                                          |
+|             | Hydraulics: system A or B (each counted only with its FLT CONTROL switch at ON)          |
+|             | Self-centering                                                                           |
+|             | Load increases as the control moves away                                                 |
+|             | Load increases when hydraulics are not available                                         |
+|             | Load follows the 737's measured column force                                             |
+|             | Load increases with airspeed (nothing at center, full from 340 kt)                       |
+|             | Stall feel: resists pulling back while the stick shaker runs                             |
+|             | Autopilot moves control column                                                           |
+|             | Autopilot disengage override by moving the control                                       |
+|             | Normal feel at once after an autopilot override                                          |
+|             | Gentle return to center when the autopilot disconnects                                   |
+|             | No self-centering with hydraulics off (column stays where it is left)                    |
+| Roll Axis   |                                                                                          |
+|             | Hydraulics: system A or B (each counted only with its FLT CONTROL switch at ON)          |
+|             | Self-centering                                                                           |
+|             | Load increases as the control moves away                                                 |
+|             | Load follows the 737's measured wheel force                                              |
+|             | Heavier wheel without hydraulics, as in manual reversion                                 |
+|             | Autopilot moves control wheel                                                            |
+|             | Autopilot disengage override by moving the control                                       |
+|             | Normal feel at once after an autopilot override                                          |
+|             | Gentle return to center when the autopilot disconnects                                   |
+|             | Trim Adjustment moves Control wheel                                                      |
+|             | Smooth trim with adjustable Trim Torque                                                  |
+|             | No trim with hydraulics off (applied when power returns)                                 |
+| Rudder Axis |                                                                                          |
+|             | Hydraulics: system A or B (with FLT CONTROL at ON), or Standby (STBY RUD)                |
+|             | Self-centering                                                                           |
+|             | Load increases as the control moves away                                                 |
+|             | Load follows the 737's measured pedal force                                              |
+|             | Load increases when hydraulics are not available                                         |
+|             | No self-centering with hydraulics off (pedals stay where they are left)                  |
+|             | Trim adjustment moves rudders                                                            |
+|             | Smooth trim with adjustable Trim Torque                                                  |
+|             | No trim with hydraulics off (applied when power returns)                                 |
+|             | Limit max angle: nose wheel angle at full travel (MSFS)                                  |
+| Tiller      |                                                                                          |
+|             | Hydraulics: system A (system B with NOSE WHEEL STEERING at ALT)                          |
+|             | Self-centering                                                                           |
+|             | Load increases as the control moves away                                                 |
+|             | Load increases when hydraulics are not available                                         |
+|             | Turn damping: resistance grows with turning speed                                        |
+|             | Limit max angle: nose wheel angle at full travel (MSFS)                                  |
+
+With MSFS + PMDG 737, the wheel and pedals do not move with aileron or rudder trim (see Software Required).
 
 How each axis follows its hydraulic systems is explained in [HYDRAULICS.md](HYDRAULICS.md).
 
