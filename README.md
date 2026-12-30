@@ -93,11 +93,11 @@ The tests run against simulated drives and need no hardware or ProSim. GitHub Ac
 
 ### Releasing
 
-"Check for updates" in the app installs the latest GitHub release, so each one needs:
+"Check for updates" in the app installs the latest GitHub release. To make one:
 
-1. A new `<Version>` in `ACL-SIM-2.csproj` (the window shows it too).
-2. A tag with the same number, for example `v2.2.0`, on a release that is not a pre-release.
-3. One zip attached, named `ACL-SIM-<version>.zip`, with the contents of the Release build in a folder.
+1. Raise `<Version>` in `ACL-SIM-2.csproj` (the window shows it too), and merge to `master`.
+2. On an up-to-date `master`, run `.\make release`. It makes `bin\package\ACL-SIM-<version>.zip`, with the Release build in a folder `ACL-SIM-2`, and warns if something is not ready to publish.
+3. On GitHub, create a release (not a pre-release) with the same number as its tag, for example `v2.2.0`, and attach that zip.
 
 The app refuses a zip whose version is not that of its tag.
 
