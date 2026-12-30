@@ -418,6 +418,7 @@ public partial class AxisSetupViewModel
 
             // AutopilotOn so AxisManager sends Moving Torque to the motor
             _axisVm.Underlying.AutopilotOn = true;
+            _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.AutopilotOn));
             _axisVm.Underlying.RecalculateTorqueTarget();
             _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPosition));
 
@@ -433,6 +434,7 @@ public partial class AxisSetupViewModel
         finally
         {
             _axisVm.Underlying.AutopilotOn = false;
+            _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.AutopilotOn));
             _axisVm.Underlying.RecalculateTorqueTarget();
             _axisVm.Underlying.MotorIsMoving = false;
             _axisVm.CenteringRun = null;

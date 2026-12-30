@@ -178,15 +178,6 @@ public class AxisTorqueControlTests
     }
 
     [Fact]
-    public void SetTorqueRight_InvalidatesCache_SoTheNextPairIsWritten()
-    {
-        var (t, _, _) = MakeFake();
-        t.SetTorqueBoth(90, 90);
-        t.SetTorqueRight(10);
-        Assert.True(t.SetTorqueBoth(90, 90));
-    }
-
-    [Fact]
     public void SetTorqueBoth_Disabled_WritesNothing()
     {
         var bus = new FakeRegisters();
@@ -204,8 +195,8 @@ public class AxisTorqueControlTests
     [InlineData(true)] // enabled but disconnected: must silently skip
     public void Setters_DoNotThrow_WhenDisabledOrDisconnected(bool enabled)
     {
-        using var t = Make(enabled);
-        t.SetTorqueRight(10); t.SetTorqueLeft(10); t.SetTorqueBoth(10, 10);
+        var t = Make(enabled);
+        t.SetTorqueBoth(10, 10);
         t.SetCenteringSpeed(100); t.SetMotorResponse(50);
     }
 
@@ -214,7 +205,7 @@ public class AxisTorqueControlTests
     [InlineData(true)]
     public void TryReadDriveTorqueAndDeviation_ReadsNothing_WhenDisabledOrDisconnected(bool enabled)
     {
-        using var t = Make(enabled);
+        var t = Make(enabled);
         Assert.False(t.TryReadDriveTorqueAndDeviation(out var torque, out var deviation));
         Assert.Equal(0, torque);
         Assert.Equal(0, deviation);
@@ -270,11 +261,5 @@ public class AxisTorqueControlTests
         var (t, bus, _) = MakeFake(b => b.Connected = false);
         Assert.False(t.SetMotorResponse(120));
         Assert.Equal(0, bus.Writes);
-    }
-
-    [Fact]
-    public void Dispose_Twice_DoesNotThrow()
-    {
-        var t = Make(true); t.Dispose(); t.Dispose();
     }
 }

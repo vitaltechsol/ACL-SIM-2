@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows.Media;
 using ACL_SIM_2.Models;
+using ACL_SIM_2.Services.Infrastructure;
 
 namespace ACL_SIM_2.ViewModels;
 
@@ -20,6 +21,7 @@ public partial class AxisViewModel : INotifyPropertyChanged
     {
         _axis = axis;
         _enabled = _axis.Settings.Enabled; // from the saved settings
+        _readingRefresh = new CoalescedRefresh(OnUi, ShowLatestReading);
 
         if (!string.IsNullOrWhiteSpace(_axis.Settings.RS485Ip))
             _connectionState = EncoderConnectionState.Failed; // updated once the encoder connects
@@ -60,22 +62,14 @@ public partial class AxisViewModel : INotifyPropertyChanged
         {
             if (_axis.EncoderPosition == value) return;
             _axis.UpdateFromEncoder(value);
+            // Up to 100 times a second: only what the position changes. The status flags are notified where they change
+            // (IAxisObserver.StateChanged, or NotifyPropertyChanged by who sets them).
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EncoderPosition)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EncoderNormalized)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Torque)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TorqueNormalized)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsActive)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EncoderPercentage)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AirspeedAdditionalTorqueAppliedPercent)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HydraulicsOn)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AutopilotOn)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MotorIsMoving)));
         }
     }
-
-    public double AxisPosition => _axis.AxisPosition;
-
-    public double Torque => _axis.TorqueTarget;
 
     private double _currentTorque;
     /// <summary>
@@ -89,7 +83,6 @@ public partial class AxisViewModel : INotifyPropertyChanged
             if (Math.Abs(_currentTorque - value) < 1e-6) return;
             _currentTorque = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CurrentTorque)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TorqueNormalizedFromCurrent)));
         }
     }
 
@@ -118,8 +111,6 @@ public partial class AxisViewModel : INotifyPropertyChanged
     }
 
     // UI-friendly status properties
-    public bool IsActive => _axis.TorqueTarget > 0.0;
-
     public bool IsReversed => _axis.Settings.ReversedMotor;
 
     /// <summary>The axis sends its own position to the simulator (main window marker; Center Controls uses its left hard stop).</summary>
@@ -130,8 +121,6 @@ public partial class AxisViewModel : INotifyPropertyChanged
     public bool AutopilotOn => _axis.AutopilotOn;
 
     public bool MotorIsMoving => _axis.MotorIsMoving;
-
-    public bool IsTrimming => _axis.IsTrimming;
 
     public double AirspeedAdditionalTorqueAppliedPercent => _axis.AirspeedAdditionalTorqueAppliedPercent;
 
@@ -204,51 +193,6 @@ public partial class AxisViewModel : INotifyPropertyChanged
             var range = System.Math.Max(1e-6, _axis.Settings.FullRightPosition - _axis.Settings.FullLeftPosition);
             var normalized = (relativePos - _axis.Settings.FullLeftPosition) / range;
             return System.Math.Max(0.0, System.Math.Min(1.0, normalized)); // clamp to 0-1
-        }
-        set
-        {
-            // Convert normalized 0-1 value back to absolute encoder position
-            var normalized = System.Math.Max(0.0, System.Math.Min(1.0, value));
-            var range = _axis.Settings.FullRightPosition - _axis.Settings.FullLeftPosition;
-            var relativePos = _axis.Settings.FullLeftPosition + (normalized * range);
-            // Add offset to get raw encoder position
-            EncoderPosition = relativePos + _axis.EncoderCenterOffset;
-        }
-    }
-
-    public double TorqueNormalized
-    {
-        get
-        {
-            const double max = AxisSettings.TorqueActualMax;
-            return System.Math.Max(0, System.Math.Min(1.0, _axis.TorqueTarget / max));
-        }
-        set
-        {
-            var normalized = System.Math.Max(0.0, System.Math.Min(1.0, value));
-            const double max = AxisSettings.TorqueActualMax;
-
-            var newTorque = normalized * max;
-            if (System.Math.Abs(_axis.TorqueTarget - newTorque) < 1e-9) return;
-
-            _axis.TorqueTarget = newTorque;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Torque)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TorqueNormalized)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsActive)));
-        }
-    }
-
-    /// <summary>
-    /// Normalized torque value (0-300) based on CurrentTorque for UI display.
-    /// CurrentTorque is in display scale (0-100), so we normalize it to 0-1.
-    /// </summary>
-    public double TorqueNormalizedFromCurrent
-    {
-        get
-        {
-            var maxDisplay = _axis.Settings.MaxTorquePercent;
-            if (maxDisplay <= 0) return 0;
-            return System.Math.Max(0, System.Math.Min(1.0, _currentTorque / maxDisplay));
         }
     }
 

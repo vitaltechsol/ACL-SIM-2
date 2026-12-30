@@ -11,7 +11,6 @@ public class Axis
 
     // Dynamic values
     public double EncoderPosition { get; set; } // raw encoder units
-    public double AxisPosition { get; set; } // simulator axis position (degrees)
     public bool AutopilotOn { get; set; }
     public double AutopilotTarget { get; set; }
     public bool CalibrationMode { get; set; }

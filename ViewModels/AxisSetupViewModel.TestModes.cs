@@ -21,6 +21,7 @@ public partial class AxisSetupViewModel
 
             // Moving Torque while the test runs
             _axisVm.Underlying.MotorIsMoving = value;
+            _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.MotorIsMoving));
             _axisVm.Underlying.RecalculateTorqueTarget();
             _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.EncoderPosition));
 

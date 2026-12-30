@@ -57,6 +57,8 @@ public partial class MainViewModel
             catch { }
         };
 
+        encoder.Recovered += message => LogError(message);
+
         encoder.ErrorOccurred += (errorMsg) =>
         {
             try

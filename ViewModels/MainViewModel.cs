@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
@@ -39,7 +38,9 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     public AxisViewModel Rudder => _axes["Rudder"];
     public AxisViewModel Tiller => _axes["Tiller"];
 
-    public ObservableCollection<string> ErrorLog { get; } = new ObservableCollection<string>();
+    /// <summary>The log lines the window shows (all of them are in <see cref="_fileLog"/>).</summary>
+    private readonly RecentLines _recentLog = new RecentLines(100);
+    private readonly CoalescedRefresh _logRefresh;
 
     private string _errorLogText = string.Empty;
     public string ErrorLogText
@@ -85,6 +86,8 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         _appLogger = appLogger ?? throw new ArgumentNullException(nameof(appLogger));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _noseWheelLimiter = noseWheelLimiter ?? throw new ArgumentNullException(nameof(noseWheelLimiter));
+
+        _logRefresh = new CoalescedRefresh(QueueOnUi, () => ErrorLogText = _recentLog.Text);
 
         // Configure logger to write to the error log
         if (_appLogger is AppLogger logger)
@@ -174,13 +177,20 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         CenterControlsCommand = new RelayCommand(_ => CenterAllControls(), _ => CanCenterControls());
         CancelCenteringCommand = new RelayCommand(CancelCentering);
 
-        // Subscribe to ErrorLog collection changes to update ErrorLogText
-        ErrorLog.CollectionChanged += (s, e) => UpdateErrorLogText();
-
         // Defer all Modbus connections until after the UI has rendered
         Application.Current?.Dispatcher.BeginInvoke(
             System.Windows.Threading.DispatcherPriority.ApplicationIdle,
             new Action(InitializeModbus));
+    }
+
+    /// <summary>Queues <paramref name="action"/> on the UI thread, also from there; without one, runs it now.</summary>
+    private static bool QueueOnUi(Action action)
+    {
+        if (Application.Current?.Dispatcher is { } dispatcher)
+            dispatcher.BeginInvoke(action);
+        else
+            action();
+        return true;
     }
 
     /// <summary>Runs <paramref name="action"/> now when on the UI thread, otherwise queues it there without waiting.</summary>
@@ -205,14 +215,9 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
             _fileLog.Write($"[Sim axis] {axisName} {value:F1}");
     });
 
-    private void UpdateErrorLogText()
-    {
-        ErrorLogText = string.Join(System.Environment.NewLine, ErrorLog);
-    }
-
     private void ClearErrorLog()
     {
-        ErrorLog.Clear();
+        _recentLog.Clear();
         ErrorLogText = string.Empty;
     }
 
@@ -311,26 +316,9 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         var timestamped = $"{System.DateTime.Now:HH:mm:ss} - {message}";
         Debug.WriteLine(timestamped);
         _fileLog.Write(message);
-        // ObservableCollection must only be modified on the UI thread.
-        // LogError can be called from background threads (e.g. Task.Run in UpdateTorqueAsync),
-        // so marshal the collection mutation to the dispatcher.
-
-        if (Application.Current?.Dispatcher is System.Windows.Threading.Dispatcher dispatcher
-            && !dispatcher.CheckAccess())
-        {
-            dispatcher.BeginInvoke(() =>
-            {
-                ErrorLog.Insert(0, timestamped);
-                while (ErrorLog.Count > 100)
-                    ErrorLog.RemoveAt(ErrorLog.Count - 1);
-            });
-        }
-        else
-        {
-            ErrorLog.Insert(0, timestamped);
-            while (ErrorLog.Count > 100)
-                ErrorLog.RemoveAt(ErrorLog.Count - 1);
-        }
+        // Any thread. The window shows the lines logged together with one refresh.
+        _recentLog.Add(timestamped);
+        _logRefresh.Request();
     }
 
     /// <summary>

@@ -36,9 +36,15 @@ public class AxisEncoder : IDisposable
     public event Action<bool>? ConnectionChanged;
 
     /// <summary>
-    /// Raised when an error occurs (connection failure, read error). Argument is error message.
+    /// Raised when an error occurs (connection failure, read error). Argument is error message. An axis that stays offline
+    /// fails about once a second: each different error is raised once until a read succeeds again (<see cref="Recovered"/>).
     /// </summary>
     public event Action<string>? ErrorOccurred;
+
+    /// <summary>Raised when reading works again after errors that were not all raised. Argument is the message.</summary>
+    public event Action<string>? Recovered;
+
+    private readonly FailureStreak _failures = new(() => Environment.TickCount64); // read loop only
 
     /// <summary>
     /// Raised once when the first Modbus register read succeeds, confirming the motor driver
@@ -62,9 +68,8 @@ public class AxisEncoder : IDisposable
         // Without this the poll delay rounds up to the ~15.6 ms Windows timer tick.
         _timerResolution = TimerResolution.Request1Ms();
 
-        // start the read loop and a one-shot initial probe
+        // start the read loop
         _loopTask = Task.Run(() => ReadLoopAsync(_cts.Token));
-        Task.Run(() => InitialProbeAsync(_cts.Token));
     }
 
     /// <summary>
@@ -118,7 +123,7 @@ public class AxisEncoder : IDisposable
                             } 
                             catch (Exception ex)
                             {
-                                try { ErrorOccurred?.Invoke($"[{_name}] Connection failed: {ex.Message}"); } catch { }
+                                ReportError($"[{_name}] Connection failed: {ex.Message}");
                             }
                         }
 
@@ -130,7 +135,7 @@ public class AxisEncoder : IDisposable
                             try { ConnectionChanged?.Invoke(nowConnected); } catch { }
                             if (!nowConnected)
                             {
-                                try { ErrorOccurred?.Invoke($"[{_name}] Connection lost"); } catch { }
+                                ReportError($"[{_name}] Connection lost");
                             }
                         }
 
@@ -147,7 +152,6 @@ public class AxisEncoder : IDisposable
                                 {
                                     _currentValue = absolutePosition;
                                 }
-                                _hasResponded = true;
                                 readSucceeded = true;
                                 readValue = absolutePosition;
 
@@ -155,7 +159,7 @@ public class AxisEncoder : IDisposable
                             }
                             catch (Exception ex)
                             {
-                                try { ErrorOccurred?.Invoke($"[{_name}] Read error: {ex.Message.Split('.')[0]}"); } catch { }
+                                ReportError($"[{_name}] Read error: {ex.Message.Split('.')[0]}");
                             }
                         }
                     }
@@ -169,6 +173,7 @@ public class AxisEncoder : IDisposable
             // Raised outside the Modbus lock so subscribers can never hold up the bus.
             if (readSucceeded)
             {
+                ReportWorking();
                 try { ValueUpdated?.Invoke(readValue); } catch { }
             }
 
@@ -188,31 +193,24 @@ public class AxisEncoder : IDisposable
         }
     }
 
-    /// <summary>
-    /// One-shot task: polls until the first successful Modbus read, fires
-    /// <see cref="FirstReadSucceeded"/> once, then exits.
-    /// </summary>
-    private async Task InitialProbeAsync(CancellationToken ct)
+    private void ReportError(string message)
     {
-        while (!ct.IsCancellationRequested)
+        if (!_failures.Failed(message)) return;
+        try { ErrorOccurred?.Invoke(message); } catch { }
+    }
+
+    /// <summary>After each successful read: the first one ever, or the first after errors, is reported.</summary>
+    private void ReportWorking()
+    {
+        var ended = _failures.Worked();
+        if (!_hasResponded)
         {
-            bool success = false;
-            lock (_modbusLock)
-            {
-                if (_mbc.Connected)
-                {
-                    try { ReadFeedbackPosition(); success = true; } catch { }
-                }
-            }
-
-            if (success)
-            {
-                _hasResponded = true;
-                try { FirstReadSucceeded?.Invoke(); } catch { }
-                return;
-            }
-
-            try { await Task.Delay(100, ct).ConfigureAwait(false); } catch { return; }
+            _hasResponded = true;
+            try { FirstReadSucceeded?.Invoke(); } catch { }
+        }
+        else if (ended is { } e)
+        {
+            try { Recovered?.Invoke($"[{_name}] Motor driver answers again after {e.Duration.TotalSeconds:F0} s ({e.Failures} failed attempts)"); } catch { }
         }
     }
 
@@ -231,13 +229,6 @@ public class AxisEncoder : IDisposable
 
         return (high * 10000) + low;
     }
-
-    //public int ReadCommandPosition()
-    //{
-    //    // Dn009 = 377, Dn010 = 378
-    //    // return ReadBase10000Value(377);
-    //    return ReadBase10000Value(379);
-    //}
 
     public int ReadFeedbackPosition()
     {
@@ -262,16 +253,6 @@ public class AxisEncoder : IDisposable
         }
     }
 
-
-    /// <summary>
-    /// Async-friendly getter that returns the latest value.
-    /// </summary>
-    public Task<int> GetValueAsync() => Task.FromResult(CurrentValue);
-
-    /// <summary>
-    /// Returns whether the underlying Modbus client is currently connected.
-    /// </summary>
-    public bool IsConnected => _mbc != null && _mbc.Connected;
 
     /// <summary>Stops the read loop (waits up to 500 ms for it). Called by the owner (MainViewModel), also at app exit.</summary>
     public void Dispose()

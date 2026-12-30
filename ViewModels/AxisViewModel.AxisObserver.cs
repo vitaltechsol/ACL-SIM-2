@@ -1,5 +1,6 @@
 using System.Windows;
 using ACL_SIM_2.Services.AxisControl;
+using ACL_SIM_2.Services.Infrastructure;
 
 namespace ACL_SIM_2.ViewModels;
 
@@ -8,18 +9,31 @@ namespace ACL_SIM_2.ViewModels;
 // application (tests) nothing is shown.
 public partial class AxisViewModel : IAxisObserver
 {
-    void IAxisObserver.EncoderReading(int position, double appliedTorque) => OnUi(() =>
+    // The latest encoder reading, shown by one refresh however many arrive before the UI gets to it.
+    private readonly CoalescedRefresh _readingRefresh;
+    private readonly Lock _readingLock = new();
+    private (int Position, double AppliedTorque) _reading;
+
+    void IAxisObserver.EncoderReading(int position, double appliedTorque)
     {
+        lock (_readingLock) _reading = (position, appliedTorque);
+        _readingRefresh.Request();
+    }
+
+    private void ShowLatestReading()
+    {
+        (int Position, double AppliedTorque) reading;
+        lock (_readingLock) reading = _reading;
         try
         {
-            EncoderPosition = position; // updates the axis model and the position bindings
-            if (!double.IsNaN(appliedTorque)) CurrentTorque = appliedTorque;
+            EncoderPosition = reading.Position; // updates the axis model and the position bindings
+            if (!double.IsNaN(reading.AppliedTorque)) CurrentTorque = reading.AppliedTorque;
         }
         catch
         {
             // Display only; one reading every 10 ms.
         }
-    });
+    }
 
     void IAxisObserver.TorqueChanged(double appliedTorque) => OnUi(() =>
     {
@@ -27,9 +41,6 @@ public partial class AxisViewModel : IAxisObserver
         if (!double.IsNaN(appliedTorque)) CurrentTorque = appliedTorque;
         NotifyPropertyChanged(nameof(AirspeedAdditionalTorqueAppliedPercent));
         NotifyPropertyChanged(nameof(AirspeedIas));
-        NotifyPropertyChanged(nameof(Torque));
-        NotifyPropertyChanged(nameof(TorqueNormalized));
-        NotifyPropertyChanged(nameof(IsActive));
     });
 
     void IAxisObserver.StateChanged(AxisStateChange change) => OnUi(() =>
@@ -40,8 +51,6 @@ public partial class AxisViewModel : IAxisObserver
                 NotifyPropertyChanged(nameof(EncoderPosition));
                 NotifyPropertyChanged(nameof(EncoderNormalized));
                 NotifyPropertyChanged(nameof(EncoderPercentage));
-                NotifyPropertyChanged(nameof(Torque));
-                NotifyPropertyChanged(nameof(TorqueNormalized));
                 break;
             case AxisStateChange.Autopilot:
                 NotifyPropertyChanged(nameof(AutopilotOn));
@@ -59,15 +68,19 @@ public partial class AxisViewModel : IAxisObserver
         }
     });
 
-    private static void OnUi(Action action)
+    /// <summary>Queues <paramref name="action"/> on the UI thread; false when there is none.</summary>
+    private static bool OnUi(Action action)
     {
         try
         {
-            Application.Current?.Dispatcher.BeginInvoke(action);
+            if (Application.Current?.Dispatcher is not { } dispatcher) return false;
+            dispatcher.BeginInvoke(action);
+            return true;
         }
         catch
         {
             // The application is shutting down.
+            return false;
         }
     }
 }

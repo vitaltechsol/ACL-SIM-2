@@ -13,6 +13,7 @@ namespace ACL_SIM_2.Tests;
 public sealed class PostponedReturnTorqueTests : IDisposable
 {
     private readonly ConcurrentQueue<double> _torques = new();
+    private readonly ConcurrentQueue<AxisStateChange> _changes = new();
     private readonly Axis _axis = new("Pitch", new AxisSettings
     {
         FullLeftPosition = -1000, FullRightPosition = 1000,
@@ -24,7 +25,7 @@ public sealed class PostponedReturnTorqueTests : IDisposable
     public PostponedReturnTorqueTests()
     {
         (var simulator, _control) = FakeSimulator.Create();
-        _manager = new AxisManager("Pitch", _axis, new Observer(_torques), modbusClient: null, modbusLock: null, simulator, logger: null);
+        _manager = new AxisManager("Pitch", _axis, new Observer(_torques, _changes), modbusClient: null, modbusLock: null, simulator, logger: null);
         _manager.SetCenteredForTests(0);
     }
 
@@ -54,19 +55,22 @@ public sealed class PostponedReturnTorqueTests : IDisposable
         Assert.Null(_manager.LastReturnResult);
         Assert.True(await WaitForAsync(() => _manager.AppliedTorqueDisplay < 11));
         _torques.Clear();
+        _changes.Clear();
 
         _manager.RefreshHydraulics(); // the simulator's pressures: full power
         Assert.True(await WaitForAsync(() => _manager.LastReturnResult != null), "the postponed return never ran");
         Assert.True(await WaitForAsync(() => !_axis.MotorIsMoving));
 
+        Assert.Equal(2, _changes.Count(c => c == AxisStateChange.MotorIsMoving)); // the status light: on, then off
+
         // Without a drive the return ends at once, so a ramp gets nowhere near Moving Torque.
         Assert.True(_torques.Max() < 45, "stepped: " + string.Join(", ", _torques.Select(t => t.ToString("F1"))));
     }
 
-    private sealed class Observer(ConcurrentQueue<double> torques) : IAxisObserver
+    private sealed class Observer(ConcurrentQueue<double> torques, ConcurrentQueue<AxisStateChange> changes) : IAxisObserver
     {
         public void EncoderReading(int position, double appliedTorque) { }
         public void TorqueChanged(double appliedTorque) => torques.Enqueue(appliedTorque);
-        public void StateChanged(AxisStateChange change) { }
+        public void StateChanged(AxisStateChange change) => changes.Enqueue(change);
     }
 }

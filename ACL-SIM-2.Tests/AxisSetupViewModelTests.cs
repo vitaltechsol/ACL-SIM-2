@@ -167,6 +167,32 @@ public sealed class AxisSetupViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task TheStatusLights_AreNotified_WithoutAnEncoderReading()
+    {
+        var lights = new ConcurrentQueue<(string? Name, bool On)>();
+        _axisVm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(AxisViewModel.AutopilotOn)) lights.Enqueue((e.PropertyName, _axisVm.AutopilotOn));
+            if (e.PropertyName == nameof(AxisViewModel.MotorIsMoving)) lights.Enqueue((e.PropertyName, _axisVm.MotorIsMoving));
+        };
+        var manager = NewManager();
+        var vm = Open(() => manager);
+
+        vm.IsPositionTestEnabled = true;
+        Assert.Contains((nameof(AxisViewModel.MotorIsMoving), true), lights);
+        vm.IsPositionTestEnabled = false;
+        Assert.Equal((nameof(AxisViewModel.MotorIsMoving), false), lights.Last());
+
+        lights.Clear();
+        CalibrateUpToDone(vm);
+        vm.ToggleCalibrateCommand.Execute(null);
+        Assert.True(await WaitForAsync(() => lights.Contains((nameof(AxisViewModel.AutopilotOn), false)) && !_axisVm.IsCentering));
+        Assert.Contains((nameof(AxisViewModel.AutopilotOn), true), lights);
+        Assert.Contains((nameof(AxisViewModel.MotorIsMoving), true), lights);
+        Assert.Contains((nameof(AxisViewModel.MotorIsMoving), false), lights);
+    }
+
+    [Fact]
     public void OpenedAtRest_LoadsTheSavedMovingTorque()
     {
         _axis.Settings.MovingTorquePercentage = 8;

@@ -411,6 +411,7 @@ public partial class AxisManager
                 var rampIn = !_axis.MotorIsMoving;
                 if (rampIn) StartMovingTorqueRamp(AUTOPILOT_TORQUE_RAMP_MS); // before MotorIsMoving
                 _axis.MotorIsMoving = true;
+                if (rampIn) _observer?.StateChanged(AxisStateChange.MotorIsMoving);
                 await UpdateTorqueAsync();
                 if (rampIn) _ = Task.Run(() => RunMovingTorqueRampAsync(CancellationToken.None));
             }

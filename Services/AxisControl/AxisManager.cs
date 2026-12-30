@@ -337,12 +337,6 @@ public partial class AxisManager : IDisposable
         }
         catch { }
 
-        try
-        {
-            _torqueControl?.Dispose();
-        }
-        catch { }
-
         GC.SuppressFinalize(this);
     }
 }
