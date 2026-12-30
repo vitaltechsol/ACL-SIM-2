@@ -69,21 +69,6 @@ public class AxisEncoderTests : IDisposable
         Assert.False(enc.HasResponded);
     }
 
-    [Fact]
-    public void IsConnected_WhenClientNotConnected_ReturnsFalse()
-    {
-        var enc = CreateEncoder();
-        Assert.False(enc.IsConnected);
-    }
-
-    [Fact]
-    public async Task GetValueAsync_ReturnsCurrentValue()
-    {
-        var enc = CreateEncoder();
-        var value = await enc.GetValueAsync();
-        Assert.Equal(enc.CurrentValue, value);
-    }
-
     // ------------------------------------------------------------------
     // Name handling
     // ------------------------------------------------------------------

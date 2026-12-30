@@ -11,7 +11,6 @@ public partial class AxisManager
     private readonly object _airspeedUpdateLock = new object();
     private long _lastAirspeedTorqueUpdateTick;
     private bool _airspeedUpdateScheduled;
-    private const int STALL_TORQUE_DURATION_MS = 2000;
 
     // Torque pipeline. _torqueLock is the axis Modbus lock when there is one, so computing and writing torque is one
     // step relative to every other torque update (an older value can never be written after a newer one), and the
@@ -32,11 +31,12 @@ public partial class AxisManager
     // Release ramp (StartTorqueReleaseRamp): leaving Moving Torque, the torque falls from the torque applied until then
     // to the normal torque over a set time instead of in one step. Guarded by _torqueLock; start 0 = none.
     private const int OVERRIDE_TORQUE_RELEASE_MS = 300; // after a manual autopilot override
+    private const int RETURN_TORQUE_RELEASE_MS = 500;   // when a return to trim ends (autopilot off without override)
     private long _releaseRampStartTick;
     private double _releaseRampFrom;
     private int _releaseRampMs;
 
-    private void ProSimManager_OnSpeedIasChanged(object? sender, DataRefValueChangedEventArgs e)
+    private void Simulator_OnSpeedIasChanged(object? sender, DataRefValueChangedEventArgs e)
     {
         if (_isDisposed) return;
 
@@ -44,16 +44,30 @@ public partial class AxisManager
         RequestAirspeedTorqueUpdate();
     }
 
-    private void ProSimManager_OnIsStallingChanged(object? sender, DataRefValueChangedEventArgs e)
+    private void Simulator_OnIsStallingChanged(object? sender, DataRefValueChangedEventArgs e) => RefreshStallFeel(connected: true);
+
+    // A lost simulator sends no "shaker stopped", so the stall feel would stay on. It reports the lost connection before
+    // it clears its values: IsStalling may still read true then.
+    private void Simulator_OnConnectionStateChanged(object? sender, ConnectionStateEventArgs e)
+        => RefreshStallFeel(connected: e.State == ConnectionState.Connected);
+
+    private readonly object _stallRefreshLock = new object();
+
+    /// <summary>
+    /// The stall feel is held while the stick shaker runs (the 737's Elevator Feel Shift stays on until the angle of attack
+    /// is back below the shaker's), ramped in and out. The encoder thread applies the ramp; the updates here also refresh
+    /// the torque shown. The simulator's value is read and applied under one lock, so an older value never replaces a newer one.
+    /// </summary>
+    private void RefreshStallFeel(bool connected)
     {
-        if (_isDisposed) return;
+        if (_isDisposed || _simulator == null) return;
 
-        var isStalling = e.Value != 0;
-        if (!isStalling) return;
-
-        _axis.ActivateStallTorque(Environment.TickCount64 + STALL_TORQUE_DURATION_MS);
+        int rampMs;
+        lock (_stallRefreshLock)
+            rampMs = _axis.SetStallWarning(connected && _simulator.IsStalling, Environment.TickCount64);
+        if (rampMs == 0) return;
         _ = UpdateTorqueAsync();
-        _ = Task.Delay(STALL_TORQUE_DURATION_MS).ContinueWith(_ => UpdateTorqueAsync());
+        _ = Task.Delay(rampMs).ContinueWith(_ => UpdateTorqueAsync());
     }
 
     private void RequestAirspeedTorqueUpdate()
@@ -117,7 +131,7 @@ public partial class AxisManager
     /// Starts the Moving Torque ramp (<see cref="ApplyMovingTorqueRamp"/>) from the torque applied now (0 before the
     /// first write) over <paramref name="durationMs"/>. Start it before setting MotorIsMoving.
     /// <paramref name="unlessRunning"/>: keep a ramp that is still running (<see cref="PrepareCentering"/> starts the
-    /// centering ramp before <see cref="CenterToProSimPositionAsync"/> runs).
+    /// centering ramp before <see cref="CenterToSimPositionAsync"/> runs).
     /// </summary>
     private void StartMovingTorqueRamp(int durationMs, bool unlessRunning = false)
     {
@@ -144,6 +158,18 @@ public partial class AxisManager
         => RunTorqueRampAsync(MovingTorqueRampRemainingMs, cancellationToken);
 
     /// <summary>
+    /// Sets Moving Torque to <paramref name="percent"/>, reached from the torque applied now over
+    /// <paramref name="durationMs"/> (never in one step); completes once applied. Nothing to do when already applied.
+    /// </summary>
+    private Task RampMovingTorqueToAsync(double percent, int durationMs, CancellationToken cancellationToken = default)
+    {
+        _axis.Settings.MovingTorquePercentage = percent;
+        if (Math.Abs(AppliedTorqueDisplay - percent) < 0.01) return Task.CompletedTask;
+        StartMovingTorqueRamp(durationMs);
+        return RunMovingTorqueRampAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// Leaves Moving Torque without a step: the torque falls from the torque applied now to the normal torque for the
     /// position over <paramref name="durationMs"/> (<see cref="ApplyReleaseRamp"/>). Clears MotorIsMoving.
     /// </summary>
@@ -151,14 +177,35 @@ public partial class AxisManager
     {
         lock (_torqueLock)
         {
-            var applied = Volatile.Read(ref _appliedTorqueDisplay);
-            _releaseRampFrom = double.IsNaN(applied) ? 0.0 : applied;
-            _releaseRampMs = durationMs;
-            _releaseRampStartTick = Math.Max(1, Environment.TickCount64);
+            StartReleaseRamp(durationMs);
             _axis.MotorIsMoving = false;
         }
         _observer?.StateChanged(AxisStateChange.MotorIsMoving);
         _ = Task.Run(() => RunTorqueRampAsync(ReleaseRampRemainingMs));
+    }
+
+    /// <summary>How long the torque takes to come back when calibration ends (<see cref="RampTorqueFromApplied"/>).</summary>
+    public const int CalibrationExitTorqueRampMs = 1000;
+
+    /// <summary>
+    /// The next torque change happens over <paramref name="durationMs"/> from the torque applied now instead of in one
+    /// step. Leaving calibration (torque 0): call it before turning calibration mode off, so the encoder thread never
+    /// writes the normal torque in one step first (calibration Done jumped to Min Torque, then the moving torque search
+    /// ramped from there). A Moving Torque ramp started after it takes over from where this one is.
+    /// </summary>
+    public void RampTorqueFromApplied(int durationMs)
+    {
+        lock (_torqueLock) StartReleaseRamp(durationMs);
+        _ = Task.Run(() => RunTorqueRampAsync(ReleaseRampRemainingMs));
+    }
+
+    // Caller holds _torqueLock.
+    private void StartReleaseRamp(int durationMs)
+    {
+        var applied = Volatile.Read(ref _appliedTorqueDisplay);
+        _releaseRampFrom = double.IsNaN(applied) ? 0.0 : applied;
+        _releaseRampMs = durationMs;
+        _releaseRampStartTick = Math.Max(1, Environment.TickCount64);
     }
 
     // Caller holds _torqueLock.

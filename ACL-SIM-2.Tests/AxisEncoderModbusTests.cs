@@ -14,7 +14,7 @@ public class AxisEncoderModbusTests : IDisposable
     private readonly AxisEncoder _encoder;
     private static int _nextPort = 15020;
 
-    // AxisEncoder starts a background probe on the same connection; like production code,
+    // AxisEncoder reads in the background on the same connection; like production code,
     // every direct read must hold the shared Modbus lock or replies can interleave.
     private readonly object _lock = new object();
     private T Locked<T>(Func<T> read) { lock (_lock) return read(); }
@@ -59,6 +59,40 @@ public class AxisEncoderModbusTests : IDisposable
         for (var i = 0; i < 40 && !_encoder.HasResponded; i++)
             await Task.Delay(50);
         Assert.True(_encoder.HasResponded);
+    }
+
+    [Fact]
+    public async Task OfflineForManyAttempts_IsRaisedOnce_ThenRecovered()
+    {
+        _encoder.Dispose(); // this test polls fast, on its own
+        using var encoder = new AxisEncoder(_client, "Roll", () => false, _lock, pollIntervalMs: 10);
+        var errors = new List<string>();
+        var recovered = new List<string>();
+        encoder.ErrorOccurred += m => { lock (errors) errors.Add(m); };
+        encoder.Recovered += m => { lock (errors) recovered.Add(m); };
+        async Task WaitAsync(Func<bool> condition)
+        {
+            for (var i = 0; i < 500 && !condition(); i++) await Task.Delay(20);
+            Assert.True(condition());
+        }
+        await WaitAsync(() => encoder.HasResponded);
+
+        var port = _client.Port;
+        lock (_lock)
+        {
+            _client.Disconnect();
+            _client.Port = 1; // nothing listens there
+        }
+        await Task.Delay(3500); // several attempts (each fails after about a second)
+        lock (_lock) _client.Port = port;
+        await WaitAsync(() => { lock (errors) return recovered.Count > 0; });
+
+        lock (errors)
+        {
+            Assert.NotEmpty(errors);
+            Assert.Equal(errors.Distinct(), errors); // each once
+            Assert.Contains("[Roll] Motor driver answers again", Assert.Single(recovered));
+        }
     }
 
     [Fact]

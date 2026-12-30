@@ -7,8 +7,9 @@ This software enables you to build your own ACL system using affordable hardware
 <img width="887" height="560" alt="image" src="https://github.com/user-attachments/assets/1a772642-ff7f-4541-b737-fa3f650c0f5d" />
 
 ## Software Required:
-- [ProSim 737](https://homesim.aero/products/prosim737/)
-- Microsoft Flight Simulator 2020, 2024 or P3D v4+
+One of:
+- [ProSim 737](https://homesim.aero/products/prosim737/) with Microsoft Flight Simulator 2020, 2024 or P3D v4+
+- Microsoft Flight Simulator 2024 (or 2020) with the PMDG 737, on this PC or another one on the network (SimConnect; see the manual, §4). Not supported or implemented with it: aileron and rudder trim (the PMDG does not publish them; the trim still works in the sim, but the wheel and pedals do not move with it).
 
 ## Hardware Required (1 per axis):
 - AC Servo Motor (Nema 34, 750 watts AC motors) 90ST-M02430 Motor. Also 80ST-M02430 or 60ST-M01330 could work
@@ -19,7 +20,7 @@ This software enables you to build your own ACL system using affordable hardware
 ## Hardware Manual
 - [View Manual](https://docs.google.com/document/d/1OZCoD0gJwy6FVb6QmBKL6L0vCG27Hsr1-_H7w8xsUco/edit?usp=sharing)
 
-## Software Manual (2.1.0)
+## Software Manual (2.2.0)
 - [View Manual](https://github.com/vitaltechsol/ACL-SIM-2/blob/master/MANUAL.md)
 
 ## Features 
@@ -89,6 +90,16 @@ dotnet test ACL-SIM-2.slnx --configuration Release
 ```
 
 The tests run against simulated drives and need no hardware or ProSim. GitHub Actions builds and tests every push and every pull request to `master`.
+
+### Releasing
+
+"Check for updates" in the app installs the latest GitHub release. To make one:
+
+1. Raise `<Version>` in `ACL-SIM-2.csproj` (the window shows it too), and merge to `master`.
+2. On an up-to-date `master`, run `.\make release`. It makes `bin\package\ACL-SIM-<version>.zip`, with the Release build in a folder `ACL-SIM-2`, and warns if something is not ready to publish.
+3. On GitHub, create a release (not a pre-release) with the same number as its tag, for example `v2.2.0`, and attach that zip.
+
+The app refuses a zip whose version is not that of its tag.
 
 
 ## Improvements from v1.0:

@@ -10,5 +10,6 @@ public partial class GlobalSettingsWindow : Window
         InitializeComponent();
         DataContext = vm;
         vm.CloseAction = () => this.Close();
+        Closed += (_, _) => vm.Updates.Cancel();
     }
 }

@@ -20,12 +20,12 @@ public partial class AxisManager : IDisposable
     private readonly IAxisObserver? _observer;
     private readonly AxisTorqueControl? _torqueControl;
     private readonly AxisMovement _axisMovement;
-    private readonly IAircraftManager? _proSimManager;
+    private readonly IAircraftManager? _simulator;
     private readonly IAppLogger? _logger;
     private readonly ISettingsService? _settingsService;
     private readonly string _name;
     private bool _isDisposed;
-    private volatile bool _centeringPerformed;
+    private volatile bool _centeringPerformed; // also in the model (Axis.Centered) for the UI: SetCentered
     private volatile bool _isCenteringActive;
     private volatile bool _isSimPaused;
     private volatile bool _isReturningToCenter;
@@ -46,15 +46,18 @@ public partial class AxisManager : IDisposable
     /// <param name="observer">Receives what the UI shows (the axis view model); null without a UI (tests).</param>
     /// <param name="settingsService">Where the learned centering gain is saved; null keeps it in memory only (tests).</param>
     public AxisManager(string name, Axis axis, IAxisObserver? observer, ModbusClient? modbusClient, object? modbusLock,
-        IAircraftManager? proSimManager, IAppLogger? logger, AxisEncoder? axisEncoder = null, ISettingsService? settingsService = null)
+        IAircraftManager? simulator, IAppLogger? logger, AxisEncoder? axisEncoder = null, ISettingsService? settingsService = null,
+        bool recordTraces = false)
     {
         _name = name ?? throw new ArgumentNullException(nameof(name));
         _axis = axis ?? throw new ArgumentNullException(nameof(axis));
         _observer = observer;
-        _proSimManager = proSimManager;
+        _simulator = simulator;
         _logger = logger;
         _settingsService = settingsService;
+        _controlInput = ControlInputFor(name);
         _trimBaseCenterOffset = _axis.EncoderCenterOffset;
+        SetCentered(false); // each connection gets a new manager: center again
         _torqueLock = modbusLock ?? new object();
 
         // Create torque control if ModbusClient is provided
@@ -93,12 +96,15 @@ public partial class AxisManager : IDisposable
             _axisEncoder.ValueUpdated += OnEncoderValueUpdated;
             _axisEncoder.ErrorOccurred += OnEncoderError;
 
-            // Every axis with a drive: trims (Roll, Rudder) and hydraulic power changes (all) are traced.
+            // Every axis with a drive, only if asked (Settings, Record diagnostic traces): trims (Roll, Rudder) and
+            // hydraulic power changes (all) are traced. Recording works on every encoder reading, and a running trace
+            // reads the drive once more per reading (half the torque update rate).
             var settings = axis.Settings;
-            _trimTrace = new TrimTraceRecorder(_name,
-                wrongWayUnits: TrimMath.TravelUnits(settings, TRIM_JUMP_WRONG_WAY_TRAVEL),
-                fastUnitsPerMs: TrimMath.TravelUnits(settings, TRIM_JUMP_SPEED_TRAVEL_PER_S) / 1000.0,
-                log: m => _logger?.Log(m));
+            if (recordTraces)
+                _trimTrace = new TrimTraceRecorder(_name,
+                    wrongWayUnits: TrimMath.TravelUnits(settings, TRIM_JUMP_WRONG_WAY_TRAVEL),
+                    fastUnitsPerMs: TrimMath.TravelUnits(settings, TRIM_JUMP_SPEED_TRAVEL_PER_S) / 1000.0,
+                    log: m => _logger?.Log(m));
 
             // Every axis with a drive: the same feel (P-only speed loop while flying), trim or not.
             _speedLoop = new SpeedLoopController(new SpeedLoopDrive(this), axis, WantsProportionalSpeedLoop,
@@ -112,32 +118,38 @@ public partial class AxisManager : IDisposable
         _trim = new TrimMoveController(_axisMovement, _axis, new TrimHost(this), TraceLog, _trimTrace);
 
         // Subscribe to ProSim hydraulics changes
-        if (_proSimManager != null)
+        if (_simulator != null)
         {
-            _proSimManager.OnHydraulicsChanged += ProSimManager_OnHydraulicsChanged;
-            _proSimManager.OnPauseChanged += ProSimManager_OnPauseChanged;
+            _simulator.OnHydraulicsChanged += Simulator_OnHydraulicsChanged;
+            _simulator.OnPauseChanged += Simulator_OnPauseChanged;
+            _simulator.OnConnectionStateChanged += Simulator_OnConnectionLost;
 
             // Subscribe to ProSim autopilot command changes (Pitch and Roll only)
             if (string.Equals(_name, "Pitch", StringComparison.OrdinalIgnoreCase))
             {
-                _proSimManager.OnPitchCmdChanged += ProSimManager_OnAutopilotChanged;
-                _proSimManager.OnElevatorChanged += ProSimManager_OnFlightControlChanged;
-                _proSimManager.OnSpeedIasChanged += ProSimManager_OnSpeedIasChanged;
-                _proSimManager.OnIsStallingChanged += ProSimManager_OnIsStallingChanged;
-                _axis.AirspeedIas = _proSimManager.SpeedIas;
+                _simulator.OnPitchCmdChanged += Simulator_OnAutopilotChanged;
+                _simulator.OnElevatorChanged += Simulator_OnFlightControlChanged;
+                _simulator.OnSpeedIasChanged += Simulator_OnSpeedIasChanged;
+                _simulator.OnIsStallingChanged += Simulator_OnIsStallingChanged;
+                _axis.AirspeedIas = _simulator.SpeedIas;
+                _simulator.OnConnectionStateChanged += Simulator_OnConnectionStateChanged;
+                RefreshStallFeel(connected: true); // a stick shaker may already be running
             }
             else if (string.Equals(_name, "Roll", StringComparison.OrdinalIgnoreCase))
             {
-                _proSimManager.OnRollCmdChanged += ProSimManager_OnAutopilotChanged;
-                _proSimManager.OnAileronRightChanged += ProSimManager_OnFlightControlChanged;
-                _proSimManager.OnTrimAileronChanged += ProSimManager_OnTrimChanged;
+                _simulator.OnRollCmdChanged += Simulator_OnAutopilotChanged;
+                _simulator.OnAileronRightChanged += Simulator_OnFlightControlChanged;
+                _simulator.OnTrimAileronChanged += Simulator_OnTrimChanged;
             }
             else if (string.Equals(_name, "Rudder", StringComparison.OrdinalIgnoreCase))
             {
-                _proSimManager.OnTrimRudderChanged += ProSimManager_OnTrimChanged;
+                _simulator.OnTrimRudderChanged += Simulator_OnTrimChanged;
             }
 
             RefreshHydraulics(); // ProSim may already be connected
+
+            if (axis.Settings.SendPositionToSimulator)
+                _logger?.Log($"[{_name}] Sends its position to {_simulator.SimulatorName} once centered (Center Controls, on the left hard stop), or once a centering has failed");
         }
     }
 
@@ -151,6 +163,7 @@ public partial class AxisManager : IDisposable
         _axis.NoteEncoderReading(value, Axis.StopwatchMs); // control speed, for turn damping
         ApplyTorque(value);
         if (_trimTrace != null) RecordTrimTrace(_trimTrace, value);
+        SendPositionToSimulator(value);
     }
 
     /// <summary>
@@ -211,7 +224,7 @@ public partial class AxisManager : IDisposable
         if (_axisEncoder == null) _ = UpdateTorqueAsync();
     }
 
-    private void ProSimManager_OnPauseChanged(object? sender, DataRefValueChangedEventArgs e)
+    private void Simulator_OnPauseChanged(object? sender, DataRefValueChangedEventArgs e)
     {
         SetSimPaused(e.Value != 0);
     }
@@ -291,39 +304,36 @@ public partial class AxisManager : IDisposable
         try { StopAutopilotTrackingLoop(); } catch { }
         try { CancelPositionTestLoop(); } catch { }
         try { _speedLoopCts?.Cancel(); } catch { }
+        try { _speedLoop?.Close(); } catch { } // never leave the motor switched off (an override just now)
 
 
         try
         {
-            if (_proSimManager != null)
+            if (_simulator != null)
             {
-                _proSimManager.OnHydraulicsChanged -= ProSimManager_OnHydraulicsChanged;
-                _proSimManager.OnPauseChanged -= ProSimManager_OnPauseChanged;
+                _simulator.OnHydraulicsChanged -= Simulator_OnHydraulicsChanged;
+                _simulator.OnPauseChanged -= Simulator_OnPauseChanged;
+                _simulator.OnConnectionStateChanged -= Simulator_OnConnectionLost;
 
                 if (string.Equals(_name, "Pitch", StringComparison.OrdinalIgnoreCase))
                 {
-                    _proSimManager.OnPitchCmdChanged -= ProSimManager_OnAutopilotChanged;
-                    _proSimManager.OnElevatorChanged -= ProSimManager_OnFlightControlChanged;
-                    _proSimManager.OnSpeedIasChanged -= ProSimManager_OnSpeedIasChanged;
-                    _proSimManager.OnIsStallingChanged -= ProSimManager_OnIsStallingChanged;
+                    _simulator.OnPitchCmdChanged -= Simulator_OnAutopilotChanged;
+                    _simulator.OnElevatorChanged -= Simulator_OnFlightControlChanged;
+                    _simulator.OnSpeedIasChanged -= Simulator_OnSpeedIasChanged;
+                    _simulator.OnIsStallingChanged -= Simulator_OnIsStallingChanged;
+                    _simulator.OnConnectionStateChanged -= Simulator_OnConnectionStateChanged;
                 }
                 else if (string.Equals(_name, "Roll", StringComparison.OrdinalIgnoreCase))
                 {
-                    _proSimManager.OnRollCmdChanged -= ProSimManager_OnAutopilotChanged;
-                    _proSimManager.OnAileronRightChanged -= ProSimManager_OnFlightControlChanged;
-                    _proSimManager.OnTrimAileronChanged -= ProSimManager_OnTrimChanged;
+                    _simulator.OnRollCmdChanged -= Simulator_OnAutopilotChanged;
+                    _simulator.OnAileronRightChanged -= Simulator_OnFlightControlChanged;
+                    _simulator.OnTrimAileronChanged -= Simulator_OnTrimChanged;
                 }
                 else if (string.Equals(_name, "Rudder", StringComparison.OrdinalIgnoreCase))
                 {
-                    _proSimManager.OnTrimRudderChanged -= ProSimManager_OnTrimChanged;
+                    _simulator.OnTrimRudderChanged -= Simulator_OnTrimChanged;
                 }
             }
-        }
-        catch { }
-
-        try
-        {
-            _torqueControl?.Dispose();
         }
         catch { }
 

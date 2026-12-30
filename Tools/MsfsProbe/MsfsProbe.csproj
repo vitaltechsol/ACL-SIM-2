@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Spike: reads what MSFS and the PMDG 737 publish over SimConnect (it found what MsfsPmdgManager uses).
+    Not in ACL-SIM-2.slnx (a diagnostic tool). Build it on its own:
+      dotnet build Tools/MsfsProbe/MsfsProbe.csproj
+    Uses the SimConnect DLLs in lib/msfs, like the app; pass -p:SimConnectDir=<folder> for others.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- SimConnect.dll is 64-bit only. -->
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>MsfsProbe</RootNamespace>
+    <AssemblyName>MsfsProbe</AssemblyName>
+    <SimConnectDir Condition="'$(SimConnectDir)' == ''">$(MSBuildThisFileDirectory)..\..\lib\msfs\</SimConnectDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Microsoft.FlightSimulator.SimConnect">
+      <HintPath>$(SimConnectDir)Microsoft.FlightSimulator.SimConnect.dll</HintPath>
+    </Reference>
+    <None Include="$(SimConnectDir)SimConnect.dll" Link="SimConnect.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

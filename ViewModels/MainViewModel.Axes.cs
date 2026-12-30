@@ -57,6 +57,8 @@ public partial class MainViewModel
             catch { }
         };
 
+        encoder.Recovered += message => LogError(message);
+
         encoder.ErrorOccurred += (errorMsg) =>
         {
             try
@@ -104,7 +106,8 @@ public partial class MainViewModel
         if (modbusClient == null || modbusLock == null) return false;
 
         var encoder = CreateEncoder(axisName, axisVm, modbusClient, modbusLock);
-        var manager = new AxisManager(axisName, axisVm.Underlying, axisVm, modbusClient, modbusLock, _proSimManager, _appLogger, encoder, _settingsService);
+        var manager = new AxisManager(axisName, axisVm.Underlying, axisVm, modbusClient, modbusLock, _simulator, _appLogger, encoder, _settingsService,
+            recordTraces: _recordTraces);
         _axisManagers[axisName] = manager;
 
         // The AxisManager sends the drive parameters (Pn051, Pn192) once the drive answers: not connected yet here.

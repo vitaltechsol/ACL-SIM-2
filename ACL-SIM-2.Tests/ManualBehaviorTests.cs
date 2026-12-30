@@ -14,9 +14,13 @@ public class ManualBehaviorTests
     public void GlobalSettings_Defaults_MatchManual()
     {
         var g = new GlobalSettings();
+        Assert.Equal(SimulatorKind.ProSim, g.Simulator);
         Assert.Equal("127.0.0.1", g.ProsimIp);
+        Assert.Equal("127.0.0.1", g.MsfsHost);
+        Assert.Equal(500, g.MsfsPort);
         Assert.False(g.AutoConnectProsim);
         Assert.False(g.AutoCenterOnStartup);
+        Assert.False(g.RecordTraces); // diagnostic traces cost torque update rate: off unless asked
     }
 
     // ---- Manual §8-§10 defaults that DO match ----
@@ -34,8 +38,54 @@ public class ManualBehaviorTests
         Assert.Equal(1000, s.MotorAccelParam1Ms);
         Assert.Equal(300, s.MotorAccelParam2Ms);
         Assert.Equal(10, s.AirspeedAdditionalTorquePercent);
-        Assert.Equal(30, s.StallAdditionalTorquePercent);
+        Assert.Equal(200, s.StallAdditionalTorquePercent);
         Assert.False(s.ReversedMotor);
+        Assert.False(s.SendPositionToSimulator); // Manual §7: off unless set up new (below)
+    }
+
+    // ---- Manual §7 Send Position to Simulator ----
+    [Fact]
+    public void SendPosition_OnForANewSystem()
+    {
+        var s = AxisSettings.ForNewSystem(driverId: 3);
+        Assert.True(s.SendPositionToSimulator);
+        Assert.Equal(3, s.DriverId);
+    }
+
+    [Theory]
+    [InlineData("{\"DriverId\":2}", false)] // saved before the setting existed: off
+    [InlineData("{\"SendPositionToSimulator\":true}", true)]
+    [InlineData("{\"SendPositionToSimulator\":false}", false)]
+    public void SendPosition_ExistingSettings_KeepTheirValue_OrOff(string json, bool expected)
+        => Assert.Equal(expected, JsonSerializer.Deserialize<AxisSettings>(json)!.SendPositionToSimulator);
+
+    // Manual §7: no centering before the axis is calibrated; a new system starts uncalibrated, older settings files
+    // (their axes were calibrated) load as calibrated.
+    [Theory]
+    [InlineData("{\"DriverId\":2}", true)]
+    [InlineData("{\"Calibrated\":false}", false)]
+    [InlineData("{\"Calibrated\":true}", true)]
+    public void Calibrated_ExistingSettings_KeepTheirValue_OrCalibrated(string json, bool expected)
+        => Assert.Equal(expected, JsonSerializer.Deserialize<AxisSettings>(json)!.Calibrated);
+
+    [Fact]
+    public void Calibrated_NotForANewSystem()
+        => Assert.False(AxisSettings.ForNewSystem(driverId: 1).Calibrated);
+
+    // Manual §7: the stops are measured by the motor at calibration Done; an older settings file has none (calibrate
+    // again before Center All centers such an axis).
+    [Fact]
+    public void MotorStops_NotMeasured_InAnOlderSettingsFile()
+        => Assert.False(JsonSerializer.Deserialize<AxisSettings>("{\"DriverId\":2}")!.MotorStopsMeasured);
+
+    [Fact]
+    public void SendPosition_Scale_FullLeftIs0_CenterIs512_FullRightIs1024_TwoDecimals()
+    {
+        var s = new AxisSettings { FullLeftPosition = -3000, FullRightPosition = 2000 };
+        Assert.Equal(0.0, SimInputMath.ToSimAxis(-3000, s));
+        Assert.Equal(512.0, SimInputMath.ToSimAxis(0, s));
+        Assert.Equal(1024.0, SimInputMath.ToSimAxis(2000, s));
+        Assert.Equal(512.26, SimInputMath.ToSimAxis(1, s)); // 512.256
     }
 
     [Fact]
@@ -98,6 +148,36 @@ public class ManualBehaviorTests
         Assert.Equal("10.0.0.7", back.RS485Ip);
     }
 
+    // ---- Manual §13 Airspeed Additional Torque ----
+    [Theory]
+    [InlineData(150, 0.19)] // about a fifth
+    [InlineData(250, 0.54)] // half
+    [InlineData(340, 1.0)]
+    [InlineData(400, 1.0)]
+    public void Airspeed_GrowsWithTheSquareOfTheSpeed(double knots, double share)
+        => Assert.Equal(share, TorqueMath.AirspeedShare(knots), 0.01);
+
+    // ---- Manual §13 Stall Additional Torque ----
+    [Fact]
+    public void Stall_AgainstPullingBack_WhileTheShakerRuns_UpTo300Percent()
+    {
+        // Manual: none at center, rising to the setting's share of the full-aft force at full aft, none pushing forward;
+        // in over half a second, held while the shaker runs, out over one second. 300 % = four times the force.
+        var a = new Axis("Pitch", new AxisSettings
+        {
+            FullLeftPosition = -1000, FullRightPosition = 1000, MinTorquePercent = 5, MaxTorquePercent = 20,
+            StallAdditionalTorquePercent = 300
+        });
+        const long t0 = 1_000_000;
+        a.SetStallWarning(true, t0);
+        Assert.Equal(80.0, a.ComputeTorque(1000, t0 + 500).DisplayPercent, 6);  // full aft: 4 × 20
+        Assert.Equal(80.0, a.ComputeTorque(1000, t0 + 30_000).DisplayPercent, 6);
+        Assert.Equal(5.0, a.ComputeTorque(0, t0 + 30_000).DisplayPercent, 6);    // center
+        Assert.Equal(20.0, a.ComputeTorque(-1000, t0 + 30_000).DisplayPercent, 6); // full forward
+        a.SetStallWarning(false, t0 + 30_000);
+        Assert.Equal(20.0, a.ComputeTorque(1000, t0 + 31_000).DisplayPercent, 6);
+    }
+
     // ---- Manual §14 Tiller Turn Damping ----
     [Fact]
     public void TurnDamping_DefaultsToOff()
@@ -121,7 +201,7 @@ public class ManualBehaviorTests
         Assert.Equal(32.0 / 3.0, TorqueMath.TurnDampingDisplayPercent(5000, 10.0, s, 5.0), 6); // halfway: 20 of 30 Max
     }
 
-    // ---- Renamed settings (2026-12-08): files saved with the old names keep their values ----
+    // ---- Renamed settings: files saved with the old names keep their values ----
     [Fact]
     public void AxisSettings_Json_OldNames_AreMigrated()
     {
@@ -155,4 +235,19 @@ public class ManualBehaviorTests
         Assert.Equal(4, back.DriverId);
         Assert.Equal(new AxisSettings().MaxTorquePercent, back.MaxTorquePercent);
     }
+
+    [Fact]
+    public void AirspeedAdditionalTorque_GoesUpTo100Percent()
+    {
+        var axis = new Axis("Pitch", new AxisSettings { AirspeedAdditionalTorquePercent = 100 }) { AirspeedIas = 340 };
+        Assert.Equal(100, axis.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(29, 29)]
+    [InlineData(500, 100)]
+    public void AirspeedAdditionalTorque_InASettingsFile_IsKeptInRange(double saved, double expected)
+        => Assert.Equal(expected,
+            System.Text.Json.JsonSerializer.Deserialize<AxisSettings>($"{{\"AirspeedAdditionalTorquePercent\":{saved}}}")!.AirspeedAdditionalTorquePercent);
 }

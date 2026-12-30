@@ -42,7 +42,7 @@ public class AxisManagerModbusTests : IDisposable
             FullLeftPosition = -10000, FullRightPosition = 10000,
         };
         _manager = new AxisManager("Tiller", new Axis("Tiller", settings), observer: null, _client, modbusLock,
-            proSimManager: null, logger: null, _encoder);
+            simulator: null, logger: null, _encoder);
     }
 
     public void Dispose()

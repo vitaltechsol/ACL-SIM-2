@@ -18,33 +18,29 @@ public class TrimMotionTests
         => Assert.Equal(expected, TrimMoveController.RpmFor(units, intervalMs, maxRpm));
 
     [Fact]
-    public void Ramp_MovesAtOneFullFadePerFadeTime_AndStopsAtTheTarget()
+    public void SmallTrimAssistChange_TakesTheFullFadeTimeToo()
     {
-        Assert.Equal(0.0, TorqueMath.TrimAssistRamp(0, 1, 1000, 1000), 9);
-        Assert.Equal(0.5, TorqueMath.TrimAssistRamp(0, 1, 1000, 1000 + Fade / 2), 9);
-        Assert.Equal(1.0, TorqueMath.TrimAssistRamp(0, 1, 1000, 1000 + 10 * Fade), 9);
-
-        Assert.Equal(0.5, TorqueMath.TrimAssistRamp(1, 0, 1000, 1000 + Fade / 2), 9);
-        Assert.Equal(0.0, TorqueMath.TrimAssistRamp(1, 0, 1000, 1000 + 10 * Fade), 9);
-
-        // A small change takes the full fade time too (a quick rise releases the drive's built-up effort).
-        Assert.Equal(0.8, TorqueMath.TrimAssistRamp(0.6, 1.0, 1000, 1000 + Fade / 2), 9);
-        Assert.Equal(1.0, TorqueMath.TrimAssistRamp(0.6, 1.0, 1000, 1000 + Fade), 9);
+        // A quick rise releases the drive's built-up effort.
+        var a = new Axis("Roll");
+        a.SetTrimAssist(0.6, 0);
+        a.SetTrimAssist(1.0, 10_000);
+        Assert.Equal(0.8, a.TrimAssistLevel(10_000 + Fade / 2), 9);
+        Assert.Equal(1.0, a.TrimAssistLevel(10_000 + Fade), 9);
     }
 
     [Fact]
     public void PartialAssist_BlendsMinTorque()
     {
         var s = new AxisSettings { FullLeftPosition = -2000, FullRightPosition = 2000, MinTorquePercent = 10, MaxTorquePercent = 50 };
-        Assert.Equal(10.0, TorqueMath.PositionalDisplayPercent(0, s, 0.0, 0, false), 9);
-        Assert.Equal(25.0, TorqueMath.PositionalDisplayPercent(0, s, 0.5, 0, false), 9); // halfway from 10 to 40
-        Assert.Equal(40.0, TorqueMath.PositionalDisplayPercent(0, s, 1.0, 0, false), 9);
+        Assert.Equal(10.0, TorqueMath.PositionalDisplayPercent(0, s, 0.0, 0, 0.0), 9);
+        Assert.Equal(25.0, TorqueMath.PositionalDisplayPercent(0, s, 0.5, 0, 0.0), 9); // halfway from 10 to 40
+        Assert.Equal(40.0, TorqueMath.PositionalDisplayPercent(0, s, 1.0, 0, 0.0), 9);
     }
 
     [Fact]
     public void Axis_TrimAssist_RampsFromWhereItIs_AndHoldsItsLevel()
     {
-        var a = new Axis("Roll");
+        var a = new Axis("Roll", feel: new FeelConfig());
         Assert.Equal(0.0, a.TrimAssistLevel(0), 9);
 
         a.SetTrimAssist(1.0, 10_000);                 // trim starts: fade in
@@ -76,13 +72,13 @@ public class TrimMotionTests
     {
         // The field case: Min Torque 1 % gave only 4 % while trimming and the wheel stalled; Trim Torque sets it directly.
         var s = new AxisSettings { FullLeftPosition = -2000, FullRightPosition = 2000, MinTorquePercent = 1, MaxTorquePercent = 44, TrimTorquePercent = 7 };
-        Assert.Equal(1.0, TorqueMath.PositionalDisplayPercent(0, s, 0.0, 0, false), 9);
-        Assert.Equal(7.0, TorqueMath.PositionalDisplayPercent(0, s, 1.0, 0, false), 9);
-        Assert.Equal(4.0, TorqueMath.PositionalDisplayPercent(0, s, 0.5, 0, false), 9);
+        Assert.Equal(1.0, TorqueMath.PositionalDisplayPercent(0, s, 0.0, 0, 0.0), 9);
+        Assert.Equal(7.0, TorqueMath.PositionalDisplayPercent(0, s, 1.0, 0, 0.0), 9);
+        Assert.Equal(4.0, TorqueMath.PositionalDisplayPercent(0, s, 0.5, 0, 0.0), 9);
 
         // Never below Min Torque.
         s.TrimTorquePercent = 0.5;
-        Assert.Equal(1.0, TorqueMath.PositionalDisplayPercent(0, s, 1.0, 0, false), 9);
+        Assert.Equal(1.0, TorqueMath.PositionalDisplayPercent(0, s, 1.0, 0, 0.0), 9);
     }
 
     [Fact]
@@ -106,7 +102,7 @@ public class TrimMotionTests
     // direction, where more torque only pulls the control the wrong way (toward the command).
     [Theory]
     [InlineData(-1, -89, -93)]  // trim-tests run-3: wheel 4 units short of the command, trim going the other way
-    [InlineData(-1, 1200, 1080)] // 2026-12-07: wheel left 120+ units short by the last trim, trim now coming toward it
+    [InlineData(-1, 1200, 1080)] // Wheel left 120+ units short by the last trim, trim now coming toward it
     public void AssistGate_CommandBehindTheControl_Waits(int direction, double command, double feedback)
         => Assert.False(TrimMath.TrimAssistMayStart(direction, command, feedback, 3));
 
@@ -122,7 +118,7 @@ public class TrimMotionTests
     public void Axis_TrimAssist_RepeatingTheSameTarget_DoesNotRestartTheFade()
     {
         // The trim loop sets the target on every pass (~100 ms); the fade must still finish in one fade time.
-        var a = new Axis("Roll");
+        var a = new Axis("Roll", feel: new FeelConfig());
         a.SetTrimAssist(1.0, 0);
         for (var t = 100; t < Fade; t += 100) a.SetTrimAssist(1.0, t);
         Assert.Equal(1.0, a.TrimAssistLevel(Fade), 9);
@@ -137,7 +133,7 @@ public class TrimMotionTests
 
     private static Axis TrimmingRoll()
     {
-        var a = new Axis("Roll", new AxisSettings { FullLeftPosition = -10000, FullRightPosition = 10000, MinTorquePercent = 1, MaxTorquePercent = 44, TrimTorquePercent = 10 });
+        var a = new Axis("Roll", new AxisSettings { FullLeftPosition = -10000, FullRightPosition = 10000, MinTorquePercent = 1, MaxTorquePercent = 44, TrimTorquePercent = 10 }, new FeelConfig());
         a.IsTrimming = true;
         a.TrimDirection = +1;
         a.SetTrimAssist(1.0, 0);
@@ -158,7 +154,7 @@ public class TrimMotionTests
             a.EncoderCenterOffset = center;
             a.NoteTrimControlPosition(held); // what the trim loop does on every poll
             var torque = a.ComputeTorque(held, 10_000).DisplayPercent;
-            var positional = TorqueMath.PositionalDisplayPercent(held - center, a.Settings, 0.0, 0, false);
+            var positional = TorqueMath.PositionalDisplayPercent(held - center, a.Settings, 0.0, 0, 0.0);
             Assert.Equal(positional, torque, 6);
             torques.Add((center, torque));
         }
@@ -206,7 +202,7 @@ public class TrimMotionTests
     [Fact]
     public void Regression_ControlLeftAheadByTheLastTrim_IsNotHeld_UntilTheTrimCenterHasReachedIt()
     {
-        // 2026-12-07: trim right left the wheel at 1083 (trim center 1256); the trim left found it 156 units "ahead",
+        // Trim right left the wheel at 1083 (trim center 1256); the trim left found it 156 units "ahead",
         // counted it as held and ran the whole trim at Min Torque.
         var a = TrimmingRoll();
         a.TrimDirection = -1;
@@ -240,7 +236,7 @@ public class TrimMotionTests
     [Fact]
     public void ControlFollowingBehindTheTrim_GetsTrimTorque()
     {
-        var a = new Axis("Roll", new AxisSettings { FullLeftPosition = -10000, FullRightPosition = 10000, MinTorquePercent = 1, MaxTorquePercent = 44, TrimTorquePercent = 10 });
+        var a = new Axis("Roll", new AxisSettings { FullLeftPosition = -10000, FullRightPosition = 10000, MinTorquePercent = 1, MaxTorquePercent = 44, TrimTorquePercent = 10 }, new FeelConfig());
         a.IsTrimming = true;
         a.TrimDirection = +1;
         a.SetTrimAssist(1.0, 0);
@@ -253,7 +249,7 @@ public class TrimMotionTests
     [Fact]
     public void Axis_TrimAssist_AppliesToTheTorqueNearTheTrimCenter()
     {
-        var a = new Axis("Roll", new AxisSettings { FullLeftPosition = -2000, FullRightPosition = 2000, MinTorquePercent = 10, MaxTorquePercent = 50 });
+        var a = new Axis("Roll", new AxisSettings { FullLeftPosition = -2000, FullRightPosition = 2000, MinTorquePercent = 10, MaxTorquePercent = 50 }, new FeelConfig());
         a.SetTrimAssist(1.0, 0);
         a.UpdateFromEncoder(0);
         Assert.Equal(AxisSettings.TorqueActualMax * 0.40, a.TorqueTarget, 6);

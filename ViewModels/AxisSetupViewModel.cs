@@ -16,44 +16,46 @@ namespace ACL_SIM_2.ViewModels;
 public partial class AxisSetupViewModel : ViewModelBase
 {
     private readonly AxisViewModel _axisVm;
-    private readonly AxisManager? _axisManager;
+    private readonly Func<AxisManager?> _getAxisManager;
     private readonly ISettingsService _settingsService;
     private readonly IAppLogger? _logger;
-    private readonly IAircraftManager? _proSimManager;
-    private readonly Func<double> _getProSimValue;
+    private readonly IAircraftManager? _simulator;
+    private readonly Func<double> _getSimValue;
     private string _originalRS485Ip;
     private int _originalDriverId;
     private string _toastMessage = string.Empty;
     private bool _showToast;
     private CancellationTokenSource? _toastCts;
     private AxisSettings _savedSettingsSnapshot = new AxisSettings();
-    private DispatcherTimer? _proSimTimer;
-    private EventHandler? _proSimTimerTickHandler;
+    private DispatcherTimer? _simTimer;
+    private EventHandler? _simTimerTickHandler;
     private PropertyChangedEventHandler? _axisVmPropertyChangedHandler;
 
-    public AxisSetupViewModel(AxisViewModel axisVm, ISettingsService settingsService, IAppLogger? logger = null, AxisManager? axisManager = null,
-        Func<double>? getProSimValue = null, IAircraftManager? proSimManager = null)
+    /// <param name="getAxisManager">The axis's manager now, null while it is not connected. Asked each time: saving the
+    /// connection settings in this window replaces it (a first setup has none until then).</param>
+    public AxisSetupViewModel(AxisViewModel axisVm, ISettingsService settingsService, IAppLogger? logger = null, Func<AxisManager?>? getAxisManager = null,
+        Func<double>? getSimValue = null, IAircraftManager? simulator = null)
     {
         _axisVm = axisVm ?? throw new ArgumentNullException(nameof(axisVm));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _logger = logger;
-        _axisManager = axisManager;
-        _proSimManager = proSimManager;
-        _getProSimValue = getProSimValue ?? (() => 512.0);
+        _getAxisManager = getAxisManager ?? (() => null);
+        _simulator = simulator;
+        _getSimValue = getSimValue ?? (() => 512.0);
         _calibration = new AxisCalibration(_axisVm.Underlying);
         AxisName = _axisVm.Name;
 
         // Refresh the ProSim position display periodically
         try
         {
-            _proSimTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-            _proSimTimerTickHandler = (s, e) =>
+            _simTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            _simTimerTickHandler = (s, e) =>
             {
                 OnPropertyChanged(nameof(ProSimPosition));
                 OnPropertyChanged(nameof(ProSimPositionIsGood));
             };
-            _proSimTimer.Tick += _proSimTimerTickHandler;
-            _proSimTimer.Start();
+            _simTimer.Tick += _simTimerTickHandler;
+            _simTimer.Start();
         }
         catch
         {
@@ -71,6 +73,8 @@ public partial class AxisSetupViewModel : ViewModelBase
             {
                 OnPropertyChanged(nameof(EncoderPosition));
                 OnPropertyChanged(nameof(TurnDampingNowPercent));
+                NoteRangeCheckPosition();
+                UpdateCenterReached();
             }
             else if (e.PropertyName == nameof(AxisViewModel.CurrentTorque))
             {
@@ -79,6 +83,8 @@ public partial class AxisSetupViewModel : ViewModelBase
             else if (e.PropertyName == nameof(AxisViewModel.IsCentering))
             {
                 OnPropertyChanged(nameof(IsCentering));
+                NotifyGuide(); // hands off while the motor moves the control
+                CommandManager.InvalidateRequerySuggested(); // Calibrate
             }
         };
         _axisVm.PropertyChanged += _axisVmPropertyChangedHandler;
@@ -92,11 +98,14 @@ public partial class AxisSetupViewModel : ViewModelBase
         SaveCommand = new RelayCommand(_ => Save());
         TogglePositionTestCommand = new RelayCommand(_ => IsPositionTestEnabled = !IsPositionTestEnabled);
         ToggleHydraulicTestCommand = new RelayCommand(_ => IsHydraulicTestEnabled = !IsHydraulicTestEnabled);
-        ToggleCalibrateCommand = new RelayCommand(_ => ToggleCalibrate());
+        ToggleCalibrateCommand = new RelayCommand(_ => ToggleCalibrate(), _ => CanToggleCalibrate());
+        AcceptRangeCommand = new RelayCommand(_ => AcceptRange(), _ => IsCheckingRange);
         CloseCommand = new RelayCommand(_ => CloseAction?.Invoke());
     }
 
     public string AxisName { get; }
+
+    private AxisManager? CurrentManager => _getAxisManager();
 
     /// <summary>ProSim's value for this axis as -100..+100 % (0..1024, 512 = center).</summary>
     public double ProSimPosition
@@ -105,7 +114,7 @@ public partial class AxisSetupViewModel : ViewModelBase
         {
             try
             {
-                return (_getProSimValue() - 512.0) / 512.0 * 100.0;
+                return (_getSimValue() - 512.0) / 512.0 * 100.0;
             }
             catch
             {
@@ -143,6 +152,7 @@ public partial class AxisSetupViewModel : ViewModelBase
     public ICommand TogglePositionTestCommand { get; }
     public ICommand ToggleHydraulicTestCommand { get; }
     public ICommand ToggleCalibrateCommand { get; }
+    public ICommand AcceptRangeCommand { get; }
     public ICommand CloseCommand { get; }
 
     // An action the Window can set to close itself when VM requests
@@ -161,7 +171,9 @@ public partial class AxisSetupViewModel : ViewModelBase
         {
             if (IsPositionTestEnabled) IsPositionTestEnabled = false;
             if (IsHydraulicTestEnabled) IsHydraulicTestEnabled = false;
-            if (IsCalibrationMode) IsCalibrationMode = false;
+            _ = EndCalibrationModeAsync(); // the drive command onto the control first, then the torque back
+            _closed = true;
+            IsCheckingRange = false; // the range not accepted is not applied
         }
         catch (Exception ex)
         {
@@ -178,12 +190,12 @@ public partial class AxisSetupViewModel : ViewModelBase
     {
         try
         {
-            if (_proSimTimer != null && _proSimTimerTickHandler != null)
+            if (_simTimer != null && _simTimerTickHandler != null)
             {
-                _proSimTimer.Tick -= _proSimTimerTickHandler;
-                _proSimTimer.Stop();
-                _proSimTimer = null;
-                _proSimTimerTickHandler = null;
+                _simTimer.Tick -= _simTimerTickHandler;
+                _simTimer.Stop();
+                _simTimer = null;
+                _simTimerTickHandler = null;
             }
 
             if (_axisVmPropertyChangedHandler != null)
@@ -203,36 +215,13 @@ public partial class AxisSetupViewModel : ViewModelBase
         var loaded = _settingsService.LoadAxisSettings(AxisName);
         if (loaded != null)
         {
-            // copy loaded values into existing settings instance
-            Settings.CenterPosition = loaded.CenterPosition;
-            Settings.FullLeftPosition = loaded.FullLeftPosition;
-            Settings.FullRightPosition = loaded.FullRightPosition;
-            Settings.MinTorquePercent = loaded.MinTorquePercent;
-            Settings.MaxTorquePercent = loaded.MaxTorquePercent;
-            Settings.ReversedMotor = loaded.ReversedMotor;
-            Settings.MovingTorquePercentage = loaded.MovingTorquePercentage;
-            Settings.TrimTorquePercent = loaded.TrimTorquePercent;
-            Settings.SelfCenteringSpeed = loaded.SelfCenteringSpeed;
-            Settings.MotorResponse = loaded.MotorResponse;
-            Settings.HydraulicOffTorquePercent = loaded.HydraulicOffTorquePercent;
-            Settings.AutopilotOverridePercent = loaded.AutopilotOverridePercent;
+            // While the motor moves the control, Moving Torque is the axis's (RestoreSavedSettingsSnapshot): put in the
+            // loaded settings, as the encoder thread would write the saved one if it were copied first.
+            if (IsCentering) loaded.MovingTorquePercentage = Settings.MovingTorquePercentage;
+
+            // copy loaded values into existing settings instance (the axis uses it), then bring old values into range
+            Settings.CopyFrom(loaded);
             Settings.TurnDampingPercent = Math.Clamp(loaded.TurnDampingPercent, 0.0, 100.0);
-            Settings.OutputIntervalMs = loaded.OutputIntervalMs;
-            Settings.SpeedRateLimitPercent = loaded.SpeedRateLimitPercent;
-            Settings.InputIntervalMs = loaded.InputIntervalMs;
-            Settings.TargetFilterAlpha = loaded.TargetFilterAlpha;
-            Settings.MinMotorCommandIntervalMs = loaded.MinMotorCommandIntervalMs;
-            Settings.MotorSpeedRpm = loaded.MotorSpeedRpm;
-            Settings.MotorAccelMode = loaded.MotorAccelMode;
-            Settings.MotorAccelParam1Ms = loaded.MotorAccelParam1Ms;
-            Settings.MotorAccelParam2Ms = loaded.MotorAccelParam2Ms;
-            Settings.Enabled = loaded.Enabled;
-            Settings.RS485Ip = loaded.RS485Ip;
-            Settings.DriverId = loaded.DriverId;
-            Settings.AirspeedAdditionalTorquePercent = Math.Max(1.0, Math.Min(50.0, loaded.AirspeedAdditionalTorquePercent));
-            Settings.StallAdditionalTorquePercent = loaded.StallAdditionalTorquePercent;
-            Settings.CenteringGain = loaded.CenteringGain;
-            Settings.CenteringGainReversedMotor = loaded.CenteringGainReversedMotor;
 
             OnPropertyChanged(string.Empty);
         }
@@ -242,7 +231,6 @@ public partial class AxisSetupViewModel : ViewModelBase
 
     private void Save()
     {
-        Settings.AirspeedAdditionalTorquePercent = Math.Max(1.0, Math.Min(50.0, Settings.AirspeedAdditionalTorquePercent));
         try
         {
             _settingsService.SaveAxisSettings(AxisName, Settings);
@@ -281,16 +269,27 @@ public partial class AxisSetupViewModel : ViewModelBase
     private void RestoreSavedSettingsSnapshot()
     {
         // The centering gain is learned (and saved to disk) by Center Controls, not edited in this window:
-        // keep the current value instead of reverting it to what it was when the window opened.
+        // keep the current value instead of reverting it to what it was when the window opened. (The stops measured
+        // by the motor are put in the snapshot when measured, MeasureStopsThenCheckRangeAsync: a calibration left
+        // unfinished, which clears them, must not keep them cleared.)
         var centeringGain = Settings.CenteringGain;
         var centeringGainReversed = Settings.CenteringGainReversedMotor;
+        var centeringGainSimulator = Settings.CenteringGainSimulator;
+        var movingTorque = Settings.MovingTorquePercentage;
 
         Settings.CopyFrom(_savedSettingsSnapshot);
 
         Settings.CenteringGain = centeringGain;
         Settings.CenteringGainReversedMotor = centeringGainReversed;
+        Settings.CenteringGainSimulator = centeringGainSimulator;
+        // While the motor runs (the moving torque search after Done keeps going when the window closes), Moving Torque
+        // is the axis's: the search sets it as it goes and the ramp follows the setting, so putting the saved value back
+        // stepped the torque mid-search. The search saves its result itself, or puts the value before it back.
+        if (IsCentering) Settings.MovingTorquePercentage = movingTorque;
 
         OnPropertyChanged(string.Empty);
+        _axisVm.NotifyPropertyChanged(nameof(AxisViewModel.SendsPositionToSimulator)); // an unsaved switch put back
+        _axisVm.NotifyCenteringStatus();
 
         _axisVm.Underlying.RecalculateTorqueTarget();
         NotifyAxisPositionChanged();

@@ -9,7 +9,7 @@ namespace ACL_SIM_2.Services.Hardware;
 /// When constructed with enabled==false the class is inert and will not attempt connections.
 /// Accepts an external shared ModbusClient to avoid multiple connections per axis.
 /// </summary>
-public class AxisTorqueControl : IDisposable
+public class AxisTorqueControl
 {
     /// <summary>Forward torque limit register (Pn008).</summary>
     public const int ForwardTorqueRegister = 8;
@@ -64,38 +64,6 @@ public class AxisTorqueControl : IDisposable
     public TorquePairWriteMode PairWriteMode
     {
         get { lock (_modbusLock) return _pairWriteMode; }
-    }
-
-    // Connection is managed by EncoderManager, no need for EnsureConnected()
-
-    /// <summary>
-    /// Set forward torque register for the configured driver.
-    /// </summary>
-    public void SetTorqueRight(int fwrdVal)
-    {
-        if (!_enabled) return;
-
-        lock (_modbusLock)
-        {
-            _hasLastTorque = false;
-            if (!_registers.Connected) return;
-            _registers.WriteSingleRegister(_driverId, ForwardTorqueRegister, fwrdVal);
-        }
-    }
-
-    /// <summary>
-    /// Set backward torque register for the configured driver (written negated).
-    /// </summary>
-    public void SetTorqueLeft(int backWrd)
-    {
-        if (!_enabled) return;
-
-        lock (_modbusLock)
-        {
-            _hasLastTorque = false;
-            if (!_registers.Connected) return;
-            _registers.WriteSingleRegister(_driverId, BackwardTorqueRegister, backWrd * -1);
-        }
     }
 
     /// <summary>
@@ -281,18 +249,5 @@ public class AxisTorqueControl : IDisposable
                 return false;
             }
         }
-    }
-
-    /// <summary>
-    /// Does nothing: the shared ModbusClient belongs to <see cref="AxisModbusRegistry"/>, which disconnects it.
-    /// </summary>
-    public void Disconnect()
-    {
-    }
-
-    public void Dispose()
-    {
-        Disconnect();
-        GC.SuppressFinalize(this);
     }
 }

@@ -93,6 +93,60 @@ public class ReturnToCenterControllerTests
         Assert.True(servo.NowMs < 600, $"took {servo.NowMs} simulated ms");
     }
 
+    /// <summary>
+    /// After an override the drive sometimes resets its command to where the control is, just after the motor was switched
+    /// on again: the move to center is gone. It was only sent again 1.6 to 2.6 s later, and the pull then jumped to center.
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { 30 })]
+    [InlineData(new[] { 30, 180 })]  // still switching on: the second one is lost too
+    [InlineData(new[] { 70 })]
+    [InlineData(new[] { 120 })]      // after readings that looked fine
+    [InlineData(new[] { 220 })]
+    public async Task Override_CommandResetToTheControl_IsSentAgainAtOnce(int[] resetAtMs)
+    {
+        var servo = new SimulatedServo { Command = 800, Feedback = 3000, HandHoldsAt = 3000, HandReleaseAtMs = 700, UseRpmSpeed = true };
+        long lastOffMs = 0;
+        double furthestBeyond = 0;
+        servo.OnTick += () =>
+        {
+            if (resetAtMs.Contains((int)servo.NowMs)) { servo.Stop(); servo.Command = servo.Feedback; }
+            if (Math.Abs(servo.Command) > 10) lastOffMs = servo.NowMs;
+            furthestBeyond = Math.Min(furthestBeyond, servo.Command);
+        };
+        var result = await Make(servo).RunAsync(0);
+
+        // Once for the reset, by the check or by the next attempt, never by both (twice the distance).
+        Assert.Equal(1 + resetAtMs.Length, result.MovesIssued + result.Resent);
+        Assert.InRange(furthestBeyond, -10, 0);
+        Assert.InRange(lastOffMs, resetAtMs[^1], resetAtMs[^1] + 160);
+        Assert.Equal(ReturnToCenterOutcome.Centered, result.Outcome);
+    }
+
+    [Fact]
+    public async Task Override_WheelTurnedFastByHand_SendsNothingAgain()
+    {
+        // As on hardware: the deviation is read a little after the position, so the command looks off while the control moves.
+        var servo = new SimulatedServo { Command = 800, Feedback = 3000, HandHoldsAt = 3000, HandVelocityUnitsPerMs = -8, HandReleaseAtMs = 700, UseRpmSpeed = true };
+        var result = await new ReturnToCenterController(new LateDeviation(servo), Options, servo.Delay).RunAsync(0);
+        Assert.Equal(0, result.Resent);
+    }
+
+    /// <summary>Reads the deviation 20 ms after the position.</summary>
+    private sealed class LateDeviation(SimulatedServo servo) : ACL_SIM_2.Services.Hardware.IServoAxis
+    {
+        public bool IsAvailable => true;
+        public ACL_SIM_2.Services.Hardware.ServoPositionSnapshot ReadPosition()
+        {
+            var feedback = servo.Feedback;
+            servo.Advance(20);
+            return new(feedback, servo.Command - servo.Feedback);
+        }
+        public void MoveRelative(int encoderUnits, int rpm) => servo.MoveRelative(encoderUnits, rpm);
+        public void Stop() => servo.Stop();
+        public IDisposable UseAccelRamp(int rampMs) => servo.UseAccelRamp(rampMs);
+    }
+
     [Fact]
     public async Task HandNeverReleases_ReportsWheelHeld_WithCommandOnTarget()
     {

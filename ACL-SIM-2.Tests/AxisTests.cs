@@ -11,7 +11,7 @@ public class AxisTests
     {
         var s = new AxisSettings { FullLeftPosition = -1000, FullRightPosition = 2000, MinTorquePercent = 10, MaxTorquePercent = 50 };
         cfg?.Invoke(s);
-        return new Axis(name, s);
+        return new Axis(name, s, new FeelConfig { Pitch = FeelConfig.Boeing737.Pitch }); // Roll: even rise (its curves: FeelCurveTests)
     }
 
     [Fact]
@@ -135,17 +135,35 @@ public class AxisTests
     }
 
     [Fact]
-    public void StallTorque_AddsShareOfPositionTorque_UntilExpiry()
+    public void StallFeel_RampsIn_HeldWhileTheShakerRuns_FadesOut()
     {
-        var a = Make("Pitch", s => { s.StallAdditionalTorquePercent = 50; s.AirspeedAdditionalTorquePercent = 1; });
-        var now = Environment.TickCount64;
-        a.ActivateStallTorque(now + 2000);
+        // Airspeed 0: full aft is Max 50, the stall share 50% of it.
+        var a = Make("Pitch", s => s.StallAdditionalTorquePercent = 50);
+        const long t0 = 1_000_000;
 
-        var active = a.ComputeTorque(0, now);
-        Assert.Equal(15.0, active.DisplayPercent, 6); // 10% min + 50% of it
+        Assert.Equal(500, a.SetStallWarning(true, t0));
+        Assert.Equal(0, a.SetStallWarning(true, t0 + 100)); // already heading there: the ramp does not restart
+        Assert.Equal(50.0, a.ComputeTorque(2000, t0).DisplayPercent, 6);         // never steps
+        Assert.Equal(62.5, a.ComputeTorque(2000, t0 + 250).DisplayPercent, 6);
+        Assert.Equal(75.0, a.ComputeTorque(2000, t0 + 500).DisplayPercent, 6);
+        Assert.Equal(75.0, a.ComputeTorque(2000, t0 + 60_000).DisplayPercent, 6); // held, however long
+        Assert.Equal(50.0, a.ComputeTorque(-1000, t0 + 60_000).DisplayPercent, 6); // forward: normal feel
 
-        var expired = a.ComputeTorque(0, now + 2000);
-        Assert.Equal(10.0, expired.DisplayPercent, 6);
+        Assert.Equal(1000, a.SetStallWarning(false, t0 + 60_000));
+        Assert.Equal(62.5, a.ComputeTorque(2000, t0 + 60_500).DisplayPercent, 6);
+        Assert.Equal(50.0, a.ComputeTorque(2000, t0 + 61_000).DisplayPercent, 6);
+    }
+
+    [Fact]
+    public void StallFeel_ShakerStoppingMidRise_FadesFromWhereItGot()
+    {
+        var a = Make("Pitch", s => s.StallAdditionalTorquePercent = 50);
+        const long t0 = 1_000_000;
+        a.SetStallWarning(true, t0);
+        Assert.Equal(500, a.SetStallWarning(false, t0 + 250)); // at 0.5: half the fall time
+        Assert.Equal(0.5, a.StallFeelLevel(t0 + 250), 6);
+        Assert.Equal(0.25, a.StallFeelLevel(t0 + 500), 6);
+        Assert.Equal(0.0, a.StallFeelLevel(t0 + 750), 6);
     }
 
     // ---- Turn damping (control speed from encoder readings) ----
@@ -286,20 +304,36 @@ public class AxisTests
     }
 
     [Fact]
-    public void AirspeedTorque_Pitch_ScalesLinearlyTo500Kts()
+    public void AirspeedTorque_Pitch_GrowsWithTheSquareOfTheSpeed_FullAt340Kts()
     {
         var a = Make("Pitch", s => s.AirspeedAdditionalTorquePercent = 20);
         a.AirspeedIas = 0;   Assert.Equal(0.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
-        a.AirspeedIas = 250; Assert.Equal(10.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
-        a.AirspeedIas = 500; Assert.Equal(20.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
+        a.AirspeedIas = 170; Assert.Equal(5.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
+        a.AirspeedIas = 340; Assert.Equal(20.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
     }
 
     [Fact]
-    public void AirspeedTorque_Pitch_ClampsSpeedAbove500AndBelowZero()
+    public void AirspeedTorque_Pitch_ClampsSpeedAbove340AndBelowZero()
     {
         var a = Make("Pitch", s => s.AirspeedAdditionalTorquePercent = 20);
         a.AirspeedIas = 900; Assert.Equal(20.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
         a.AirspeedIas = -50; Assert.Equal(0.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
+        a.AirspeedIas = double.NaN; Assert.Equal(0.0, a.CalculateAirspeedAdditionalTorqueDisplayPercent(), 6);
+    }
+
+    [Theory]
+    [InlineData(0, 0.0)]        // center: the breakout force does not change with the speed
+    [InlineData(2000, 20.0)]    // full aft
+    [InlineData(-1000, 20.0)]   // full forward
+    [InlineData(1000, 10.0)]    // half aft: half, whatever the feel curve
+    public void AirspeedTorque_Pitch_RisesEvenlyFromCenter(double position, double expected)
+    {
+        var a = Make("Pitch", s => s.AirspeedAdditionalTorquePercent = 20);
+        var still = a.ComputeTorque(position, 0).DisplayPercent;
+        a.AirspeedIas = 340;
+        var fast = a.ComputeTorque(position, 0);
+        Assert.Equal(expected, fast.DisplayPercent - still, 0.01);
+        Assert.Equal(expected, fast.AirspeedAdditionalPercent, 0.01); // what the main window shows
     }
 
     [Fact]
@@ -314,8 +348,7 @@ public class AxisTests
     {
         var a = Make("Pitch", s => { s.MinTorquePercent = 90; s.MaxTorquePercent = 100; s.AirspeedAdditionalTorquePercent = 50; });
         a.AirspeedIas = 500;
-        Assert.Equal(100.0, a.CalculateTotalEncoderTorqueDisplayPercent());
-        a.UpdateFromEncoder(0);
+        a.UpdateFromEncoder(2000);
         Assert.Equal(AxisSettings.TorqueActualMax, a.TorqueTarget, 6);
     }
 

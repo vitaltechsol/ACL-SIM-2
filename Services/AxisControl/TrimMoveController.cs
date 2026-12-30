@@ -42,7 +42,7 @@ public sealed class TrimMoveController
 
     /// <summary>
     /// A return to trim ran (autopilot disconnect). After a manual override it runs at the normal torque and friction
-    /// can stop the released control short of the trim center (251 units, 2026-12-09): the next trim must not read that
+    /// can stop the released control short of the trim center (251 units): the next trim must not read that
     /// control as held by hand. Like a control the last trim left short, held detection arms once the trim center has
     /// reached it. For the next trim only.
     /// </summary>
@@ -141,7 +141,7 @@ public sealed class TrimMoveController
         var lastSendTick = 0L;
         double intervalMs = ExpectedIntervalMs;
         long consumedSeq;
-        var released = false;
+        var settled = false; // the trim ended (not interrupted): the assist has faded out
         IDisposable? filter = null;
 
         lock (_commandLock) consumedSeq = _requestSeq;
@@ -327,7 +327,7 @@ public sealed class TrimMoveController
                     if (snap.DeviationSaturated)
                     {
                         // Command unknown (Dn03 capped at ±9999): "correcting" from it moved the trim center by
-                        // hundreds of units (trace 2026-12-07, +547 then -507). Leave the command alone.
+                        // hundreds of units (+547 then -507). Leave the command alone.
                         _log($"Trim: control {snap.Feedback:F0} is held beyond the drive's deviation reporting limit: drive command not checked");
                     }
                     else if (Math.Abs(error) > toleranceUnits)
@@ -347,16 +347,8 @@ public sealed class TrimMoveController
                 _trace?.AddEvent(TrimTraceRecorder.Now, "trim settled: assist fading out");
                 if (!await WaitAsync(TorqueMath.TrimAssistFadeMs, () => true)) continue;
 
-                lock (_commandLock)
-                {
-                    if (Math.Abs(_pendingTrimPercent - applied) <= 0.01)
-                    {
-                        _loopRunning = false;
-                        axis.IsTrimming = false;
-                        released = true;
-                    }
-                }
-                if (released) break;
+                settled = !TrimChanged();
+                if (settled) break;
             }
         }
         catch (Exception ex)
@@ -365,33 +357,30 @@ public sealed class TrimMoveController
         }
         finally
         {
+            // The drive filter is put back before the loop counts as ended: a trim arriving in between started a second
+            // loop, which read this one's filter as the drive's own setting and left it on for every later move.
             filter?.Dispose();
             // Before a possible restart below, whose BeginTrim then carries the same trace on.
             _trace?.EndTrim(TrimTraceRecorder.Now);
             _restPosition = _host.LatestEncoderPosition; // where this trim left the control
 
-            if (!released)
+            bool restart;
+            lock (_commandLock)
             {
-                var shouldRestart = false;
-                lock (_commandLock)
+                // A trim value that arrived while this loop was exiting must not be lost.
+                var newValue = settled ? Math.Abs(_pendingTrimPercent - applied) > 0.01 : _requestSeq != consumedSeq;
+                restart = newValue && !_host.IsTrimBlocked;
+                if (!restart)
                 {
-                    // A trim value that arrived while this loop was exiting must not be lost.
-                    if (!_host.IsTrimBlocked && _requestSeq != consumedSeq)
-                    {
-                        shouldRestart = true;
-                    }
-                    else
-                    {
-                        _loopRunning = false;
-                        axis.IsTrimming = false;
-                    }
+                    _loopRunning = false;
+                    axis.IsTrimming = false;
                 }
-
-                if (shouldRestart)
-                    LoopTask = Task.Run(RunAsync);
-                else
-                    axis.SetTrimAssist(0.0, _clock()); // interrupted: never leave the assist up
             }
+
+            if (restart)
+                LoopTask = Task.Run(RunAsync);
+            else if (!settled)
+                axis.SetTrimAssist(0.0, _clock()); // interrupted: never leave the assist up
 
             _host.UpdateTorque();
         }

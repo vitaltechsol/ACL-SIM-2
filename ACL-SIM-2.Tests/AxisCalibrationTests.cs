@@ -116,4 +116,89 @@ public class AxisCalibrationTests
         if (stepsDone >= 2) _calibration.SetFullLeft(2000);
         Assert.Equal(expected, _calibration.ProSimMatchesNextStep(proSim));
     }
+
+    [Fact]
+    public void ProSim_IsNotChecked_WhenTheAxisSendsItsOwnPosition()
+    {
+        // The simulator only reads back what the app sends: it says nothing of where the control is.
+        _axis.Settings.SendPositionToSimulator = true;
+        Assert.True(_calibration.ProSimMatchesNextStep(37.0));
+    }
+
+    [Fact]
+    public void Finish_TurningMotorReversedOn_FlipsTheCenterWithTheEncoder()
+    {
+        // The encoder reads the other way from now on: the center set at raw 5000 is at -5000 (an axis that sends its
+        // own position takes it as its center at Done).
+        _calibration.SetCenter(5000);
+        _calibration.SetFullLeft(8000);
+        _calibration.SetFullRight(1000);
+        Assert.True(_calibration.Finish());
+        Assert.Equal(-5000, _axis.EncoderCenterOffset);
+    }
+
+    [Fact]
+    public void Finish_BothEndsSet_MarksTheAxisCalibrated()
+    {
+        _axis.Settings.Calibrated = false;
+        _calibration.SetCenter(5000);
+        _calibration.SetFullLeft(2000);
+        _calibration.SetFullRight(8000);
+        _calibration.Finish();
+        Assert.True(_axis.Settings.Calibrated);
+    }
+
+    [Fact]
+    public void Finish_CenterOnly_DoesNotMarkTheAxisCalibrated()
+    {
+        _axis.Settings.Calibrated = false;
+        _calibration.SetCenter(5000);
+        _calibration.Finish();
+        Assert.False(_axis.Settings.Calibrated);
+    }
+
+
+    [Fact]
+    public void SetCenterOrAnEnd_ForgetsTheStopsMeasuredByTheMotor()
+    {
+        // Their differences are from the old center and ends: measured again at Done.
+        _axis.Settings.MotorStopsMeasured = true;
+        _calibration.SetCenter(5000);
+        Assert.False(_axis.Settings.MotorStopsMeasured);
+
+        _axis.Settings.MotorStopsMeasured = true;
+        _calibration.SetFullLeft(2000);
+        Assert.False(_axis.Settings.MotorStopsMeasured);
+
+        _axis.Settings.MotorStopsMeasured = true;
+        _calibration.SetFullRight(8000);
+        Assert.False(_axis.Settings.MotorStopsMeasured);
+    }
+
+    // Manual §7, step 4: Done only with the control back near the center set (5 % of the shorter side).
+    [Theory]
+    [InlineData(5000, true)]
+    [InlineData(5150, true)]   // 150 of the shorter side's 3000: 5 %
+    [InlineData(4850, true)]
+    [InlineData(5151, false)]
+    [InlineData(2000, false)]  // still at full left
+    public void IsNearCenter_WithinFivePercentOfTheShorterSide(double raw, bool near)
+    {
+        _calibration.SetCenter(5000);
+        _calibration.SetFullLeft(2000);  // -3000
+        _calibration.SetFullRight(9000); // +4000
+
+        Assert.Equal(near, _calibration.IsNearCenter(raw));
+    }
+
+    [Fact]
+    public void IsNearCenter_ReversedEndsBeforeDone_UsesTheirSize()
+    {
+        _calibration.SetCenter(5000);
+        _calibration.SetFullLeft(8000);  // +3000: the encoder counts the other way, flipped at Done
+        _calibration.SetFullRight(1000); // -4000
+
+        Assert.True(_calibration.IsNearCenter(4860));
+        Assert.False(_calibration.IsNearCenter(4800));
+    }
 }

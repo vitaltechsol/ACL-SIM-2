@@ -6,6 +6,15 @@ namespace ACL_SIM_2.Services.Simulator;
 /// </summary>
 public interface IAircraftManager : IDisposable
 {
+    /// <summary>The simulator, as shown to the user ("ProSim", "MSFS (PMDG 737)").</summary>
+    string SimulatorName { get; }
+
+    /// <summary>
+    /// Which simulator this is. A centering gain learned with one is not used with another: they read the pilot's
+    /// controls from different inputs.
+    /// </summary>
+    Models.SimulatorKind Kind { get; }
+
     // Connection Management
     /// <summary>
     /// Current connection state.
@@ -27,7 +36,7 @@ public interface IAircraftManager : IDisposable
     /// </summary>
     /// <param name="ipAddress">Simulator server IP address.</param>
     /// <returns>Task that completes when connection attempt finishes</returns>
-    Task ConnectAsync(string ipAddress = "127.0.0.0");
+    Task ConnectAsync(string ipAddress = "127.0.0.1");
 
     /// <summary>
     /// Disconnects from the aircraft simulator.
@@ -93,19 +102,31 @@ public interface IAircraftManager : IDisposable
     void DisengageAP();
 
     /// <summary>
-    /// Pause the simulator.
+    /// Center Controls is starting: hold the aircraft so it does not react to the controls moving, while their
+    /// positions keep updating (the centering reads them throughout). ProSim is paused; MSFS is not (paused, it stops
+    /// updating them) but the aircraft frozen in place, after unpausing it if it is paused. Calls nest: the hold lasts
+    /// until the last release, and an already paused simulator stays paused once released.
     /// </summary>
-    void PauseSim();
+    /// <param name="readsControls">
+    /// True when a control being centered is centered against the simulator's reading of it. False when every one
+    /// sends its own position (<see cref="Models.AxisSettings.SendPositionToSimulator"/>, centered on its hard stop):
+    /// nothing is read from the simulator, so a paused MSFS stays paused and the centering is never refused.
+    /// </param>
+    /// <returns>
+    /// False when the centering must not run: the control positions would not update (MSFS stays paused, e.g. with
+    /// a menu or its settings open). The simulator has logged why, and nothing is held (no release needed). Throws
+    /// when it cannot be held for another reason (not connected): the centering may still run, unheld.
+    /// </returns>
+    Task<bool> HoldForCenteringAsync(bool readsControls);
+
+    /// <summary>Undo <see cref="HoldForCenteringAsync"/> (the last of nested calls does).</summary>
+    void ReleaseAfterCentering();
 
     /// <summary>
-    /// Unpause the simulator.
+    /// The pilot's control position, sent by the app instead of read by the simulator from the control's hardware
+    /// (<see cref="Models.AxisSettings.SendPositionToSimulator"/>): <paramref name="simAxisValue"/> on ProSim's scale,
+    /// 0..1024 with 512 at center (<see cref="Models.SimInputMath"/>). Called on the encoder thread at its rate: never
+    /// blocks and never throws. The latest value wins; dropped while not connected.
     /// </summary>
-    void UnpauseSim();
-
-    /// <summary>
-    /// Gets a reference value from the simulator by name.
-    /// </summary>
-    /// <param name="refName">Name of the reference variable</param>
-    /// <returns>The current value of the reference variable</returns>
-    double GetProSimRefVal(string refName);
+    void SendControlInput(ControlInput input, double simAxisValue);
 }

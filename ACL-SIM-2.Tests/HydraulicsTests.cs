@@ -98,7 +98,7 @@ public class HydraulicsTests
     // ---- Axis: ramp and torque blend ----
 
     private static Axis Make(string name = "Roll")
-        => new(name, new AxisSettings { FullLeftPosition = -1000, FullRightPosition = 1000, MinTorquePercent = 10, MaxTorquePercent = 50, HydraulicOffTorquePercent = 80 });
+        => new(name, new AxisSettings { FullLeftPosition = -1000, FullRightPosition = 1000, MinTorquePercent = 10, MaxTorquePercent = 50, HydraulicOffTorquePercent = 80 }, new FeelConfig()); // no curves: the same torque without power everywhere
 
     [Fact]
     public void LosingPower_RampsTheTorque_InsteadOfSteppingIt()
@@ -190,10 +190,10 @@ public class HydraulicsTests
         a.AirspeedIas = 500;
         a.Settings.AirspeedAdditionalTorquePercent = 10;
         a.SetHydraulicPower(0.5, 0); // 1400 psi
-        var r = a.ComputeTorque(0, 100_000);
+        var r = a.ComputeTorque(2000, 100_000); // full aft: Max 50 + airspeed 10
         Assert.Equal(TorqueMode.Positional, r.Mode);
         Assert.Equal(5.0, r.AirspeedAdditionalPercent, 6);          // half the airspeed share
-        Assert.Equal(0.5 * (10 + 10) + 0.5 * 80, r.DisplayPercent, 6);
+        Assert.Equal(0.5 * (50 + 10) + 0.5 * 80, r.DisplayPercent, 6);
     }
 
     [Fact]

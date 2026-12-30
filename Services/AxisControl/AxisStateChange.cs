@@ -11,4 +11,6 @@ public enum AxisStateChange
     MotorIsMoving,
     /// <summary>The axis switched between powered and unpowered.</summary>
     Hydraulics,
+    /// <summary>A centering found the axis's center, or a new connection starts without one (<see cref="Models.Axis.Centered"/>).</summary>
+    Centered,
 }

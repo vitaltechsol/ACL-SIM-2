@@ -1,0 +1,31 @@
+<UserControl x:Class="ACL_SIM_2.Views.Controls.SteeringLimitBox"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Two lines, as high as the card's simulator values and status dots next to it. Works with the axis disabled. -->
+    <StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <CheckBox Content="Limit max angle" Style="{StaticResource ToggleSwitch}" FontSize="11.5" VerticalAlignment="Center"
+                      IsChecked="{Binding Enabled, Mode=TwoWay}"
+                      ToolTip="Scales how far this control turns the nose wheel in MSFS: full travel gives the angle on the right, half travel half of it. The axis can be disabled. The simulator still gets the control's full range."/>
+            <TextBox Text="{Binding MaxDegreesText, UpdateSourceTrigger=LostFocus}" Style="{StaticResource ModernTextBox}"
+                     Width="42" Height="22" Padding="2,0" Margin="8,0,0,0" FontSize="11.5" TextAlignment="Center"
+                     KeyDown="AngleBox_KeyDown" ToolTip="Nose wheel angle at full travel: 5 to 90 degrees. Enter applies it."/>
+            <TextBlock Text="°" Style="{StaticResource CaptionText}" VerticalAlignment="Center" Margin="3,0,0,0"/>
+        </StackPanel>
+        <TextBlock Text="{Binding AngleText}" ToolTip="{Binding AngleTip}" FontSize="11" HorizontalAlignment="Right" Margin="0,6,0,0">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="{StaticResource WarningBrush}"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsApplied}" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource InfoBrush}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Enabled}" Value="False">
+                            <Setter Property="Visibility" Value="Hidden"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+    </StackPanel>
+</UserControl>

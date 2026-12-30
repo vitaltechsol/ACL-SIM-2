@@ -72,6 +72,17 @@ public class AxisMovementModbusTests : IDisposable
     }
 
     [Fact]
+    public void SetServoEnabled_OnlyChangesTheServoOnBit_ActiveLow()
+    {
+        var m = MakeMovement();
+        SetReg(70, 0b0110);
+        Assert.True(m.SetServoEnabled(false));
+        Assert.Equal(0b0111, Reg(70));
+        Assert.True(m.SetServoEnabled(true));
+        Assert.Equal(0b0110, Reg(70));
+    }
+
+    [Fact]
     public void ReadPosition_Reversed_FlipsBoth()
     {
         SetDrive(feedback: -200, deviation: -300);

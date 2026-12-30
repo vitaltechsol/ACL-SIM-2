@@ -4,6 +4,8 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:ACL_SIM_2"
+        xmlns:controls="clr-namespace:ACL_SIM_2.Views.Controls"
+        xmlns:infrastructure="clr-namespace:ACL_SIM_2.Services.Infrastructure"
         mc:Ignorable="d"
         Title="ACL-SIM 2.0" Height="703" Width="900" MinWidth="900" MaxHeight="703" MinHeight="703" ResizeMode="CanResizeWithGrip"
         FontFamily="Segoe UI"
@@ -84,12 +86,35 @@
             </Style.Triggers>
         </Style>
 
-        <!-- Per-axis "Finding center" overlay over the card body -->
+        <!-- Per-axis "Finding center" banner across the middle of the card body: the encoder and the sim axis
+             value above and below it stay visible while the axis centers -->
         <Style x:Key="CenteringOverlay" TargetType="Border">
             <Setter Property="Background" Value="#E0161719"/>
             <Setter Property="CornerRadius" Value="6"/>
-            <Setter Property="Margin" Value="-4,4,-4,-2"/>
+            <Setter Property="Margin" Value="-4,0"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="IsHitTestVisible" Value="True"/>
+        </Style>
+        <!-- "SIM" marker by the axis name: the axis sends its own position to the simulator -->
+        <Style x:Key="SimMarker" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource InfoSoftBrush}"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Padding" Value="5,1"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="ToolTip" Value="Sends its position to the simulator (read by the motor encoder). Center Controls centers it on its left hard stop."/>
+        </Style>
+        <!-- The axis needs centering (or calibrating): trim, the position sent to the simulator and the return to trim
+             do not run before. An amber chip by the name. -->
+        <Style x:Key="AttentionChip" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource WarningSoftBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource WarningBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Padding" Value="5,1"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
         <Style x:Key="DangerCompactButton" TargetType="Button" BasedOn="{StaticResource CompactButton}">
             <Setter Property="Background" Value="{StaticResource DangerBrush}"/>
@@ -118,7 +143,7 @@
                        Height="34" Margin="2,0,10,0" VerticalAlignment="Center"/>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="ACL-SIM 2.0" FontSize="17" FontWeight="SemiBold"/>
-                    <TextBlock Text="2.1.0" FontSize="10" Foreground="{StaticResource TextMutedBrush}"/>
+                    <TextBlock Text="{x:Static infrastructure:AppVersion.Text}" FontSize="10" Foreground="{StaticResource TextMutedBrush}"/>
                 </StackPanel>
                 <Button Content="Settings" Style="{StaticResource GhostButton}" Height="28" MinWidth="0"
                         Margin="24,0,0,0" Command="{Binding GlobalSettingsCommand}"/>
@@ -138,39 +163,39 @@
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" Grid.Column="1" VerticalAlignment="Center">
-                <TextBlock Text="ProSim IP" Style="{StaticResource MetricLabel}"/>
-                <TextBlock Text="{Binding ProSimIp}" FontSize="12" FontWeight="SemiBold" Margin="6,0,18,0" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding SimulatorAddressLabel}" Style="{StaticResource MetricLabel}"/>
+                <TextBlock Text="{Binding SimulatorAddress}" FontSize="12" FontWeight="SemiBold" Margin="6,0,18,0" VerticalAlignment="Center"/>
 
                 <Ellipse VerticalAlignment="Center">
                     <Ellipse.Style>
                         <Style TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Connected">
+                                <DataTrigger Binding="{Binding SimConnectionState}" Value="Connected">
                                     <Setter Property="Fill" Value="{StaticResource SuccessBrush}"/>
                                 </DataTrigger>
-                                <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Connecting">
+                                <DataTrigger Binding="{Binding SimConnectionState}" Value="Connecting">
                                     <Setter Property="Fill" Value="{StaticResource WarningBrush}"/>
                                 </DataTrigger>
-                                <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Failed">
+                                <DataTrigger Binding="{Binding SimConnectionState}" Value="Failed">
                                     <Setter Property="Fill" Value="{StaticResource DangerBrush}"/>
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Ellipse.Style>
                 </Ellipse>
-                <TextBlock Text="{Binding ProSimStatusMessage}" Style="{StaticResource StatusText}" Margin="6,0,12,0"/>
+                <TextBlock Text="{Binding SimStatusMessage}" Style="{StaticResource StatusText}" Margin="6,0,12,0"/>
 
-                <Button Command="{Binding ConnectProSimCommand}" Height="28" MinWidth="96">
+                <Button Command="{Binding ConnectSimulatorCommand}" Height="28" MinWidth="96">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
                             <Setter Property="Content" Value="Connect"/>
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Connected">
+                                <DataTrigger Binding="{Binding SimConnectionState}" Value="Connected">
                                     <Setter Property="Content" Value="Disconnect"/>
                                     <Setter Property="Background" Value="{StaticResource ControlBackgroundBrush}"/>
                                     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
                                 </DataTrigger>
-                                <DataTrigger Binding="{Binding ProSimConnectionState}" Value="Connecting">
+                                <DataTrigger Binding="{Binding SimConnectionState}" Value="Connecting">
                                     <Setter Property="Content" Value="Connecting..."/>
                                     <Setter Property="IsEnabled" Value="False"/>
                                 </DataTrigger>
@@ -196,7 +221,16 @@
                             <ColumnDefinition/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Pitch" Style="{StaticResource AxisTitle}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Pitch" Style="{StaticResource AxisTitle}"/>
+                            <Border Style="{StaticResource SimMarker}" Visibility="{Binding Pitch.SendsPositionToSimulator, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="SIM" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource InfoBrush}"/>
+                            </Border>
+                            <Border Style="{StaticResource AttentionChip}" ToolTip="{Binding Pitch.CenteringStatusTip}"
+                                    Visibility="{Binding Pitch.NeedsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="{Binding Pitch.CenteringStatusText}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource WarningBrush}"/>
+                            </Border>
+                        </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                             <CheckBox Content="Enabled" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" Margin="0,0,12,0"
                                       IsChecked="{Binding Pitch.Enabled, Mode=TwoWay}"/>
@@ -227,7 +261,7 @@
                                 <Run Text="from center" Foreground="{StaticResource TextSecondaryBrush}"/>
                                 <Run Text="·" Foreground="{StaticResource TextMutedBrush}"/>
                                 <Run Text="{Binding Pitch.AirspeedAdditionalTorqueAppliedPercent, StringFormat=+{0:F1}%, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource WarningBrush}"/>
-                                <Run Text="airspeed" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <Run Text="{Binding Pitch.AirspeedIas, StringFormat=at {0:F0} kt, Mode=OneWay}" Foreground="{StaticResource TextSecondaryBrush}"/>
                             </TextBlock>
                         </Grid>
                         <ProgressBar Style="{StaticResource ModernProgressBar}" Margin="0,3,0,0" Minimum="0" Maximum="100"
@@ -235,11 +269,11 @@
 
                     </StackPanel>
 
-                    <!-- ProSim values + status lights -->
+                    <!-- Simulator values + status lights -->
                     <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="0,10,0,0">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="ProSim axis" Style="{StaticResource MetricLabel}"/>
-                            <TextBlock Text="{Binding PitchProSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
+                            <TextBlock Text="Sim axis" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock Text="{Binding PitchSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
                             <TextBlock Text="Flight ctrl" Style="{StaticResource MetricLabel}"/>
                             <TextBlock Text="{Binding PitchFlightControl, StringFormat={}{0:F2}}" MinWidth="30" Style="{StaticResource MetricValue}" Foreground="{StaticResource SuccessBrush}"/>
                             <TextBlock Text="Trim" Style="{StaticResource MetricLabel}"/>
@@ -257,10 +291,15 @@
 
                     <Border Grid.Row="1" Style="{StaticResource CenteringOverlay}"
                             Visibility="{Binding Pitch.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <TextBlock Text="Finding center" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Do not touch controls - Simulator Paused" FontSize="12" Foreground="{StaticResource WarningBrush}" HorizontalAlignment="Center" Margin="0,2,0,8"/>
-                            <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" HorizontalAlignment="Center"
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Viewbox Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <Canvas Width="24" Height="24"><Path Data="{StaticResource HandGeometry}" Fill="{StaticResource WarningBrush}"/></Canvas>
+                            </Viewbox>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="Finding center" FontSize="13" FontWeight="Bold"/>
+                                <TextBlock Text="Hands off: do not touch the control" FontSize="11" Foreground="{StaticResource WarningBrush}"/>
+                            </StackPanel>
+                            <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" VerticalAlignment="Center"
                                     Command="{Binding CancelCenteringCommand}" CommandParameter="Pitch"/>
                         </StackPanel>
                     </Border>
@@ -279,7 +318,16 @@
                             <ColumnDefinition/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Roll" Style="{StaticResource AxisTitle}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Roll" Style="{StaticResource AxisTitle}"/>
+                            <Border Style="{StaticResource SimMarker}" Visibility="{Binding Roll.SendsPositionToSimulator, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="SIM" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource InfoBrush}"/>
+                            </Border>
+                            <Border Style="{StaticResource AttentionChip}" ToolTip="{Binding Roll.CenteringStatusTip}"
+                                    Visibility="{Binding Roll.NeedsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="{Binding Roll.CenteringStatusText}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource WarningBrush}"/>
+                            </Border>
+                        </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                             <CheckBox Content="Enabled" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" Margin="0,0,12,0"
                                       IsChecked="{Binding Roll.Enabled, Mode=TwoWay}"/>
@@ -315,11 +363,11 @@
 
                     </StackPanel>
 
-                    <!-- ProSim values + status lights -->
+                    <!-- Simulator values + status lights -->
                     <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="0,10,0,0">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="ProSim axis" Style="{StaticResource MetricLabel}"/>
-                            <TextBlock Text="{Binding RollProSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
+                            <TextBlock Text="Sim axis" Style="{StaticResource MetricLabel}"/>
+                            <TextBlock Text="{Binding RollSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
                             <TextBlock Text="Flight ctrl" Style="{StaticResource MetricLabel}"/>
                             <TextBlock Text="{Binding RollFlightControl, StringFormat={}{0:F2}}" MinWidth="30" Style="{StaticResource MetricValue}" Foreground="{StaticResource SuccessBrush}"/>
                             <TextBlock Text="Trim" Style="{StaticResource MetricLabel}"/>
@@ -337,10 +385,15 @@
 
                     <Border Grid.Row="1" Style="{StaticResource CenteringOverlay}"
                             Visibility="{Binding Roll.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <TextBlock Text="Finding center" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Do not touch controls - Simulator Paused" FontSize="12" Foreground="{StaticResource WarningBrush}" HorizontalAlignment="Center" Margin="0,2,0,8"/>
-                            <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" HorizontalAlignment="Center"
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Viewbox Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <Canvas Width="24" Height="24"><Path Data="{StaticResource HandGeometry}" Fill="{StaticResource WarningBrush}"/></Canvas>
+                            </Viewbox>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="Finding center" FontSize="13" FontWeight="Bold"/>
+                                <TextBlock Text="Hands off: do not touch the control" FontSize="11" Foreground="{StaticResource WarningBrush}"/>
+                            </StackPanel>
+                            <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" VerticalAlignment="Center"
                                     Command="{Binding CancelCenteringCommand}" CommandParameter="Roll"/>
                         </StackPanel>
                     </Border>
@@ -359,7 +412,16 @@
                             <ColumnDefinition/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Rudder" Style="{StaticResource AxisTitle}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Rudder" Style="{StaticResource AxisTitle}"/>
+                            <Border Style="{StaticResource SimMarker}" Visibility="{Binding Rudder.SendsPositionToSimulator, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="SIM" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource InfoBrush}"/>
+                            </Border>
+                            <Border Style="{StaticResource AttentionChip}" ToolTip="{Binding Rudder.CenteringStatusTip}"
+                                    Visibility="{Binding Rudder.NeedsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="{Binding Rudder.CenteringStatusText}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource WarningBrush}"/>
+                            </Border>
+                        </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                             <CheckBox Content="Enabled" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" Margin="0,0,12,0"
                                       IsChecked="{Binding Rudder.Enabled, Mode=TwoWay}"/>
@@ -395,29 +457,39 @@
 
                     </StackPanel>
 
-                    <!-- ProSim values + status lights -->
+                    <!-- Simulator values + status lights -->
                     <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="0,10,0,0">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="ProSim axis" Style="{StaticResource MetricLabel}"/>
-                            <TextBlock Text="{Binding RudderProSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
-                            <TextBlock Text="Trim" Style="{StaticResource MetricLabel}"/>
-                            <TextBlock Text="{Binding RudderTrim, StringFormat={}{0:F2}}" Style="{StaticResource MetricValue}" Foreground="{StaticResource WarningBrush}"/>
-                        </StackPanel>
+                        <Grid>
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Height="22">
+                                    <TextBlock Text="Sim axis" Style="{StaticResource MetricLabel}"/>
+                                    <TextBlock Text="{Binding RudderSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
+                                    <TextBlock Text="Trim" Style="{StaticResource MetricLabel}"/>
+                                    <TextBlock Text="{Binding RudderTrim, StringFormat={}{0:F2}}" Style="{StaticResource MetricValue}" Foreground="{StaticResource WarningBrush}"/>
+                                </StackPanel>
 
-                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0" DataContext="{Binding Rudder}">
-                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource Rs485Dot}"/><TextBlock Text="RS485" Style="{StaticResource StatusText}"/></StackPanel>
-                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource HydraulicsDot}"/><TextBlock Text="Hydraulics" Style="{StaticResource StatusText}"/></StackPanel>
-                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource MovingDot}"/><TextBlock Text="Moving" Style="{StaticResource StatusText}"/></StackPanel>
-                        </StackPanel>
+                                <StackPanel Margin="0,6,0,0" Orientation="Horizontal" DataContext="{Binding Rudder}">
+                                    <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource Rs485Dot}"/><TextBlock Text="RS485" Style="{StaticResource StatusText}"/></StackPanel>
+                                    <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource HydraulicsDot}"/><TextBlock Text="Hydraulics" Style="{StaticResource StatusText}"/></StackPanel>
+                                    <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource MovingDot}"/><TextBlock Text="Moving" Style="{StaticResource StatusText}"/></StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+                            <controls:SteeringLimitBox DataContext="{Binding RudderLimit}" HorizontalAlignment="Right"/>
+                        </Grid>
                     </StackPanel>
                     </Grid>
 
                     <Border Grid.Row="1" Style="{StaticResource CenteringOverlay}"
                             Visibility="{Binding Rudder.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <TextBlock Text="Finding center" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Do not touch controls - Simulator Paused" FontSize="12" Foreground="{StaticResource WarningBrush}" HorizontalAlignment="Center" Margin="0,2,0,8"/>
-                            <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" HorizontalAlignment="Center"
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Viewbox Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <Canvas Width="24" Height="24"><Path Data="{StaticResource HandGeometry}" Fill="{StaticResource WarningBrush}"/></Canvas>
+                            </Viewbox>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="Finding center" FontSize="13" FontWeight="Bold"/>
+                                <TextBlock Text="Hands off: do not touch the control" FontSize="11" Foreground="{StaticResource WarningBrush}"/>
+                            </StackPanel>
+                            <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" VerticalAlignment="Center"
                                     Command="{Binding CancelCenteringCommand}" CommandParameter="Rudder"/>
                         </StackPanel>
                     </Border>
@@ -436,7 +508,16 @@
                             <ColumnDefinition/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Tiller" Style="{StaticResource AxisTitle}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Tiller" Style="{StaticResource AxisTitle}"/>
+                            <Border Style="{StaticResource SimMarker}" Visibility="{Binding Tiller.SendsPositionToSimulator, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="SIM" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource InfoBrush}"/>
+                            </Border>
+                            <Border Style="{StaticResource AttentionChip}" ToolTip="{Binding Tiller.CenteringStatusTip}"
+                                    Visibility="{Binding Tiller.NeedsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="{Binding Tiller.CenteringStatusText}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource WarningBrush}"/>
+                            </Border>
+                        </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                             <CheckBox Content="Enabled" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" Margin="0,0,12,0"
                                       IsChecked="{Binding Tiller.Enabled, Mode=TwoWay}"/>
@@ -472,27 +553,37 @@
 
                     </StackPanel>
 
-                    <!-- ProSim values + status lights -->
+                    <!-- Simulator values + status lights -->
                     <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="0,10,0,0">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="ProSim axis" Style="{StaticResource MetricLabel}"/>
-                            <TextBlock Text="{Binding TillerProSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
-                        </StackPanel>
+                        <Grid>
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Height="22">
+                                    <TextBlock Text="Sim axis" Style="{StaticResource MetricLabel}"/>
+                                    <TextBlock Text="{Binding TillerSimAxis, StringFormat={}{0:F0}}" MinWidth="26" Style="{StaticResource MetricValue}" Foreground="{StaticResource InfoBrush}"/>
+                                </StackPanel>
 
-                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0" DataContext="{Binding Tiller}">
-                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource Rs485Dot}"/><TextBlock Text="RS485" Style="{StaticResource StatusText}"/></StackPanel>
-                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource HydraulicsDot}"/><TextBlock Text="Hydraulics" Style="{StaticResource StatusText}"/></StackPanel>
-                            <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource MovingDot}"/><TextBlock Text="Moving" Style="{StaticResource StatusText}"/></StackPanel>
-                        </StackPanel>
+                                <StackPanel Margin="0,6,0,0" Orientation="Horizontal" DataContext="{Binding Tiller}">
+                                    <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource Rs485Dot}"/><TextBlock Text="RS485" Style="{StaticResource StatusText}"/></StackPanel>
+                                    <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource HydraulicsDot}"/><TextBlock Text="Hydraulics" Style="{StaticResource StatusText}"/></StackPanel>
+                                    <StackPanel Style="{StaticResource StatusItem}"><Ellipse Style="{StaticResource MovingDot}"/><TextBlock Text="Moving" Style="{StaticResource StatusText}"/></StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+                            <controls:SteeringLimitBox DataContext="{Binding TillerLimit}" HorizontalAlignment="Right"/>
+                        </Grid>
                     </StackPanel>
                     </Grid>
 
                     <Border Grid.Row="1" Style="{StaticResource CenteringOverlay}"
                             Visibility="{Binding Tiller.IsCentering, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <TextBlock Text="Finding center" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Do not touch controls - Simulator Paused" FontSize="12" Foreground="{StaticResource WarningBrush}" HorizontalAlignment="Center" Margin="0,2,0,8"/>
-                            <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" HorizontalAlignment="Center"
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Viewbox Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <Canvas Width="24" Height="24"><Path Data="{StaticResource HandGeometry}" Fill="{StaticResource WarningBrush}"/></Canvas>
+                            </Viewbox>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="Finding center" FontSize="13" FontWeight="Bold"/>
+                                <TextBlock Text="Hands off: do not touch the control" FontSize="11" Foreground="{StaticResource WarningBrush}"/>
+                            </StackPanel>
+                            <Button Content="Cancel" Style="{StaticResource DangerCompactButton}" VerticalAlignment="Center"
                                     Command="{Binding CancelCenteringCommand}" CommandParameter="Tiller"/>
                         </StackPanel>
                     </Border>

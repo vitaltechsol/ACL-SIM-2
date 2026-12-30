@@ -11,18 +11,21 @@ public class Axis
 
     // Dynamic values
     public double EncoderPosition { get; set; } // raw encoder units
-    public double AxisPosition { get; set; } // simulator axis position (degrees)
     public bool AutopilotOn { get; set; }
     public double AutopilotTarget { get; set; }
     public bool CalibrationMode { get; set; }
 
+    /// <summary>
+    /// A centering has found this axis's center since its drive connected (set by the AxisManager; a new one, at each
+    /// connection, starts without). Until then trim, the position sent to the simulator and the return to trim do not run.
+    /// </summary>
+    public bool Centered { get; set; }
+
     // Hydraulic power reaching this control, 0 (none) .. 1 (full) (HydraulicsMath). It ramps
-    // (HydraulicsMath.Ramp) at the speed of the lower display's pressure gauge, so the torque follows the
+    // (HydraulicsMath.RampMs) at the speed of the lower display's pressure gauge, so the torque follows the
     // indicated pressure and never steps between the normal feel and Hydraulic Off Torque.
-    private readonly object _hydraulicLock = new object();
-    private double _hydraulicFrom = 1.0;
-    private double _hydraulicTo = 1.0;
-    private long _hydraulicStartTick;
+    private readonly RampedLevel _hydraulicPower = new(1.0, HydraulicsMath.RampMs);
+    private readonly object _hydraulicsOnLock = new object(); // the level and the flag decided from it, together
     private bool _hydraulicsOn = true;
 
     /// <summary>
@@ -33,10 +36,7 @@ public class Axis
     public bool HydraulicsOn => Volatile.Read(ref _hydraulicsOn);
 
     /// <summary>The power level the ramp is heading to (0..1).</summary>
-    public double HydraulicPowerTarget
-    {
-        get { lock (_hydraulicLock) return _hydraulicTo; }
-    }
+    public double HydraulicPowerTarget => _hydraulicPower.Target;
 
     /// <summary>
     /// Starts ramping the hydraulic power from its current level to <paramref name="level"/> (0..1). Setting the
@@ -46,13 +46,15 @@ public class Axis
     public void SetHydraulicPower(double level, long nowTick, bool immediate = false)
     {
         level = HydraulicsMath.Clamp01(level);
-        lock (_hydraulicLock)
+        if (!immediate)
         {
-            if (level == _hydraulicTo && !immediate) return;
-            _hydraulicFrom = immediate ? level : HydraulicLevelAt(nowTick);
-            _hydraulicTo = level;
-            _hydraulicStartTick = nowTick;
-            if (immediate) Volatile.Write(ref _hydraulicsOn, HydraulicsMath.Powered(_hydraulicsOn, level));
+            _hydraulicPower.Set(level, nowTick);
+            return;
+        }
+        lock (_hydraulicsOnLock)
+        {
+            _hydraulicPower.Jump(level);
+            Volatile.Write(ref _hydraulicsOn, HydraulicsMath.Powered(_hydraulicsOn, level));
         }
     }
 
@@ -62,31 +64,20 @@ public class Axis
     /// </summary>
     public bool UpdateHydraulicsOn(long nowTick)
     {
-        lock (_hydraulicLock)
+        lock (_hydraulicsOnLock)
         {
             var was = _hydraulicsOn;
-            var now = HydraulicsMath.Powered(was, HydraulicLevelAt(nowTick));
+            var now = HydraulicsMath.Powered(was, _hydraulicPower.At(nowTick));
             Volatile.Write(ref _hydraulicsOn, now);
             return now != was;
         }
     }
 
     /// <summary>True once the ramp has reached its target at <paramref name="nowTick"/>.</summary>
-    public bool HydraulicRampDone(long nowTick)
-    {
-        lock (_hydraulicLock)
-            return HydraulicLevelAt(nowTick) == _hydraulicTo;
-    }
+    public bool HydraulicRampDone(long nowTick) => _hydraulicPower.Done(nowTick);
 
     /// <summary>Hydraulic power level 0..1 applied to the torque at <paramref name="nowTick"/>.</summary>
-    public double HydraulicPowerLevel(long nowTick)
-    {
-        lock (_hydraulicLock)
-            return HydraulicLevelAt(nowTick);
-    }
-
-    // Caller holds _hydraulicLock.
-    private double HydraulicLevelAt(long nowTick) => HydraulicsMath.Ramp(_hydraulicFrom, _hydraulicTo, _hydraulicStartTick, nowTick);
+    public double HydraulicPowerLevel(long nowTick) => _hydraulicPower.At(nowTick);
 
     public double TorqueTarget { get; set; }
     public double AirspeedIas { get; set; }
@@ -100,35 +91,19 @@ public class Axis
 
     public bool IsTrimming { get; set; }
 
-    // Trim assist: strength 0..1 of the raise from Min Torque to Trim Torque. It ramps (TorqueMath.TrimAssistRamp) so the
-    // torque limit never steps. The trim move sets it to 1 while moving the control and back to 0 when the trim is done.
-    private readonly object _trimAssistLock = new object();
-    private double _trimAssistFrom;
-    private double _trimAssistTo;
-    private long _trimAssistStartTick;
+    // Trim assist: strength 0..1 of the raise from Min Torque to Trim Torque. It ramps, every change over the full
+    // TorqueMath.TrimAssistFadeMs, so the torque limit never steps. The trim move sets it to 1 while moving the control
+    // and back to 0 when the trim is done.
+    private readonly RampedLevel _trimAssist = new(0.0, (_, _) => TorqueMath.TrimAssistFadeMs);
 
     /// <summary>
     /// Starts ramping the trim assist from its current strength to <paramref name="level"/> (0..1) over
     /// <see cref="TorqueMath.TrimAssistFadeMs"/>. Setting the level it is already heading to changes nothing.
     /// </summary>
-    public void SetTrimAssist(double level, long nowTick)
-    {
-        level = Math.Clamp(level, 0.0, 1.0);
-        lock (_trimAssistLock)
-        {
-            if (level == _trimAssistTo) return;
-            _trimAssistFrom = TorqueMath.TrimAssistRamp(_trimAssistFrom, _trimAssistTo, _trimAssistStartTick, nowTick);
-            _trimAssistTo = level;
-            _trimAssistStartTick = nowTick;
-        }
-    }
+    public void SetTrimAssist(double level, long nowTick) => _trimAssist.Set(Math.Clamp(level, 0.0, 1.0), nowTick);
 
     /// <summary>Drops the trim assist at once (e.g. after Center Controls).</summary>
-    public void ResetTrimAssist()
-    {
-        lock (_trimAssistLock)
-            _trimAssistFrom = _trimAssistTo = 0.0;
-    }
+    public void ResetTrimAssist() => _trimAssist.Jump(0.0);
 
     /// <summary>
     /// Direction the trim center last moved (+1 / -1; 0 = not known). Set by the trim move. A change of direction
@@ -175,7 +150,7 @@ public class Axis
     /// Trim move: notes where the control actually is. A control more than <see cref="TrimMath.TrimHeldAheadUnits"/>
     /// ahead of the moving trim center is being held there, see <see cref="TrimControlHeld"/> — unless detection is not
     /// armed yet (<see cref="TrimHeldDetectionArmed"/>): then it arms once the control is no longer ahead.
-    /// Measured (2026-12-07): a trim right left the wheel 173 units short; the trim left then counted it as held (156
+    /// Measured: a trim right left the wheel 173 units short; the trim left then counted it as held (156
     /// units "ahead") and ran the whole trim at Min Torque, too weak to move it.
     /// </summary>
     public void NoteTrimControlPosition(double encoderPosition)
@@ -199,22 +174,18 @@ public class Axis
     public double EffectiveTrimAssist(long nowTick) => TrimControlHeld ? 0.0 : TrimAssistLevel(nowTick);
 
     /// <summary>Trim assist strength 0..1 applied to the positional torque at <paramref name="nowTick"/>.</summary>
-    public double TrimAssistLevel(long nowTick)
-    {
-        lock (_trimAssistLock)
-            return TorqueMath.TrimAssistRamp(_trimAssistFrom, _trimAssistTo, _trimAssistStartTick, nowTick);
-    }
+    public double TrimAssistLevel(long nowTick) => _trimAssist.At(nowTick);
 
     /// <summary>
     /// Encoder offset applied so that (RawEncoder - EncoderCenterOffset) == 0 when the axis is at center.
     /// Initialized to 0 on startup. Updated to the actual raw encoder value after motor centering
-    /// completes (via <see cref="AxisManager.CenterToProSimPositionAsync"/>).
+    /// completes (via <see cref="AxisManager.CenterToSimPositionAsync"/>).
     /// </summary>
     public double EncoderCenterOffset { get; set; } = 0.0;
 
     /// <summary>
     /// Motor command position (base-10000 units) recorded when the axis was last successfully centered.
-    /// Set by CenterToProSimPositionAsync. Used as the home reference for GoToPosition.
+    /// Set by CenterToSimPositionAsync. Used as the home reference for GoToPosition.
     /// </summary>
     public double EncoderCommandHomeValue { get; set; } = 0.0;
 
@@ -226,12 +197,24 @@ public class Axis
     public double EncoderCenterOffsetAtHome { get; set; } = 0.0;
 
     private readonly bool _isPitch;
-    private long _stallTorqueActiveUntilTick;
+    private readonly FeelCurve? _feelCurve; // shape of the position torque; null = a straight line
+    private readonly FeelCurve? _hydraulicOffCurve; // shape of Hydraulic Off Torque; null = the same everywhere
 
-    public Axis(string name, AxisSettings? settings = null)
+    // Stall feel: strength 0..1, heading to 1 while the stick shaker runs and to 0 once it stops. It ramps
+    // (TorqueMath.StallFeelRampMs) so the torque never steps.
+    private readonly RampedLevel _stallFeel = new(0.0, TorqueMath.StallFeelRampMs);
+
+    /// <param name="name">Pitch, Roll, Rudder or Tiller.</param>
+    /// <param name="settings">The axis settings (null = defaults).</param>
+    /// <param name="feel">The aircraft's feel curves (null = <see cref="FeelConfig.Boeing737"/>).</param>
+    /// <exception cref="ArgumentException">A feel curve is not usable (<see cref="FeelCurve"/>).</exception>
+    public Axis(string name, AxisSettings? settings = null, FeelConfig? feel = null)
     {
         Name = name;
         _isPitch = string.Equals(name, "Pitch", StringComparison.OrdinalIgnoreCase);
+        var curves = (feel ?? FeelConfig.Boeing737).ForAxis(name);
+        _feelCurve = curves?.Normal is { } normal ? new FeelCurve(normal) : null;
+        _hydraulicOffCurve = curves?.HydraulicsOff is { } hydraulicsOff ? new FeelCurve(hydraulicsOff) : null;
         Settings = settings ?? new AxisSettings();
 
         // Offset starts at 0; physical centering at startup will update it
@@ -239,13 +222,7 @@ public class Axis
         EncoderCenterOffset = Settings.CenterPosition;
     }
 
-    public double CalculateEncoderBaseTorqueDisplayPercent()
-    {
-        // Min Torque at center rising linearly to Max Torque at full travel (no trim assist, airspeed or stall).
-        var normalizedDistance = TorqueMath.NormalizedDistance(EncoderPosition - EncoderCenterOffset, Settings);
-        return Settings.MinTorquePercent + (Settings.MaxTorquePercent - Settings.MinTorquePercent) * normalizedDistance;
-    }
-
+    /// <summary>Airspeed share of the torque at full travel (Pitch only); at the control's position it is <see cref="TorqueMath.AirspeedDisplayPercent"/>.</summary>
     public double CalculateAirspeedAdditionalTorqueDisplayPercent()
     {
         if (!_isPitch)
@@ -253,16 +230,8 @@ public class Axis
             return 0.0;
         }
 
-        var clampedSpeed = Math.Max(0.0, Math.Min(500.0, AirspeedIas));
-        var configuredAdditionalPercent = Math.Max(1.0, Math.Min(50.0, Settings.AirspeedAdditionalTorquePercent));
-        return (clampedSpeed / 500.0) * configuredAdditionalPercent;
+        return TorqueMath.AirspeedShare(AirspeedIas) * Settings.AirspeedAdditionalTorquePercent;
     }
-
-    /// <summary>Positional torque (display scale 0..100) at the current encoder position, including trim assist, airspeed and stall.</summary>
-    public double CalculateTotalEncoderTorqueDisplayPercent()
-        => TorqueMath.PositionalDisplayPercent(
-            EncoderPosition - EncoderCenterOffset, Settings, EffectiveTrimAssist(Environment.TickCount64),
-            CalculateAirspeedAdditionalTorqueDisplayPercent(), IsStallTorqueActive(Environment.TickCount64));
 
     // Control speed for turn damping: low-pass filtered from encoder readings (Stopwatch time: TickCount64's ~16 ms steps are
     // too coarse for a speed). Written by the encoder thread, read by any thread.
@@ -346,10 +315,16 @@ public class Axis
         }
     }
 
-    /// <summary>Applies the stall torque boost (positional mode only) until <paramref name="untilTick"/> (Environment.TickCount64).</summary>
-    public void ActivateStallTorque(long untilTick) => Interlocked.Exchange(ref _stallTorqueActiveUntilTick, untilTick);
+    /// <summary>
+    /// The simulator's stick shaker started (<paramref name="on"/>) or stopped: the stall feel (Pitch, positional mode
+    /// only, <see cref="TorqueMath.StallDisplayPercent"/>) ramps in over <see cref="TorqueMath.StallFeelRiseMs"/> and
+    /// stays while the shaker runs, then fades out over <see cref="TorqueMath.StallFeelFallMs"/>. Returns the time (ms)
+    /// the ramp takes (0 when it was already heading there).
+    /// </summary>
+    public int SetStallWarning(bool on, long nowTick) => _stallFeel.Set(on ? 1.0 : 0.0, nowTick);
 
-    public bool IsStallTorqueActive(long nowTick) => Interlocked.Read(ref _stallTorqueActiveUntilTick) > nowTick;
+    /// <summary>Stall feel strength 0..1 applied to the positional torque at <paramref name="nowTick"/>.</summary>
+    public double StallFeelLevel(long nowTick) => _stallFeel.At(nowTick);
 
     /// <summary>
     /// Decides the torque for <paramref name="encoderPosition"/> using the current axis state. This is the one place
@@ -358,6 +333,7 @@ public class Axis
     /// </summary>
     public TorqueResult ComputeTorque(double encoderPosition, long nowTick)
     {
+        var relative = encoderPosition - EncoderCenterOffset;
         var hydraulicLevel = HydraulicPowerLevel(nowTick);
         var mode = TorqueMath.SelectMode(CalibrationMode, MotorIsMoving, IsTrimming, hydraulicLevel > 0.0);
         switch (mode)
@@ -367,21 +343,22 @@ public class Axis
             case TorqueMode.Moving:
                 return new TorqueResult(mode, Settings.MovingTorquePercentage, 0.0);
             case TorqueMode.HydraulicsOff:
-                return new TorqueResult(mode, Settings.HydraulicOffTorquePercent, 0.0);
+                return new TorqueResult(mode, TorqueMath.HydraulicOffDisplayPercent(relative, Settings, _hydraulicOffCurve), 0.0);
             default:
                 var airspeed = CalculateAirspeedAdditionalTorqueDisplayPercent();
                 var display = TorqueMath.PositionalDisplayPercent(
-                    encoderPosition - EncoderCenterOffset, Settings, EffectiveTrimAssist(nowTick),
-                    airspeed, IsStallTorqueActive(nowTick));
+                    relative, Settings, EffectiveTrimAssist(nowTick),
+                    airspeed, StallFeelLevel(nowTick), _feelCurve);
+                var airspeedHere = TorqueMath.AirspeedDisplayPercent(relative, Settings, airspeed);
                 var turnDamping = TurnDampingDisplayPercent;
                 if (hydraulicLevel >= 1.0)
-                    return new TorqueResult(mode, TorqueMath.ClampDisplay(display + turnDamping), airspeed);
+                    return new TorqueResult(mode, TorqueMath.ClampDisplay(display + turnDamping), airspeedHere);
                 // Part-way between powered and unpowered (pressure falling or rising, or the ramp still running):
                 // turn damping fades with the power, like the airspeed share.
                 return new TorqueResult(mode,
                     TorqueMath.ClampDisplay(
-                        HydraulicsMath.Blend(display, Settings.HydraulicOffTorquePercent, hydraulicLevel) + turnDamping * hydraulicLevel),
-                    airspeed * hydraulicLevel);
+                        HydraulicsMath.Blend(display, TorqueMath.HydraulicOffDisplayPercent(relative, Settings, _hydraulicOffCurve), hydraulicLevel) + turnDamping * hydraulicLevel),
+                    airspeedHere * hydraulicLevel);
         }
     }
 

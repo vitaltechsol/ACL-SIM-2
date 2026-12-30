@@ -102,9 +102,8 @@ public static class HydraulicsMath
     public static bool StopsSelfCenteringWhenUnpowered(string axisName)
         => Is(axisName, "Pitch") || Is(axisName, "Rudder");
 
-    /// <summary>Power level at <paramref name="nowTick"/> while it moves from <paramref name="from"/> (at <paramref name="startTick"/>) to <paramref name="to"/>, at the rate of <see cref="FadeMsPerFullSwing"/>.</summary>
-    public static double Ramp(double from, double to, long startTick, long nowTick)
-        => TorqueMath.LinearRamp(from, to, startTick, nowTick, Math.Abs(to - from) * FadeMsPerFullSwing);
+    /// <summary>Time (ms) the power level takes from <paramref name="from"/> to <paramref name="to"/>, at the rate of <see cref="FadeMsPerFullSwing"/>.</summary>
+    public static double RampMs(double from, double to) => Math.Abs(to - from) * FadeMsPerFullSwing;
 
     /// <summary>
     /// Hydraulic pressure (psi) the lower display shows at power <paramref name="level"/> (inverse of

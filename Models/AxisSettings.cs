@@ -12,6 +12,14 @@ public class AxisSettings
     // Range sliders are presented 0..100 in UI. Actual motor uses different ranges (example torque 0..300).
     public double FullLeftPosition { get; set; } = -2000; // relative distance from center (negative)
     public double FullRightPosition { get; set; } = 2000;  // relative distance from center (positive)
+
+    /// <summary>
+    /// Full Left / Full Right have been set by calibration (both ends at one calibration Done). Without it no centering
+    /// runs (the axis's travel, and so the centering speed and the hard stop distance, would be guesses). True here,
+    /// which is what a settings file saved before this setting existed loads as (those axes were calibrated);
+    /// a new installation starts without it (<see cref="ForNewSystem"/>).
+    /// </summary>
+    public bool Calibrated { get; set; } = true;
     public double MinTorquePercent { get; set; } = 5; // 0..100
     public double MaxTorquePercent { get; set; } = 30; // 0..100
     public bool ReversedMotor { get; set; } = false;
@@ -48,7 +56,7 @@ public class AxisSettings
     /// right feel was at 90–100 of the unscaled setting; scaled, it sits near 60 with room above.</summary>
     public const double TurnDampingScale = 1.6;
 
-    // Migration of renamed settings (2026-12-08): settings files saved earlier use the old names. Read only: the getters
+    // Migration of renamed settings: settings files saved earlier use the old names. Read only: the getters
     // return null, so the old names are never written back.
 
     /// <summary>Old name of <see cref="MotorResponse"/>.</summary>
@@ -161,8 +169,20 @@ public class AxisSettings
     public int DriverId { get; set; } = 1;
 
     // Pitch-specific tuning
-    public double AirspeedAdditionalTorquePercent { get; set; } = 10.0; // 1..50
-    public double StallAdditionalTorquePercent { get; set; } = 30.0; // 30..120
+    /// <summary>Range of Airspeed Additional Torque (the slider's too). With a maximum of 50, a small pull at approach speed gained too little to feel.</summary>
+    public const double AirspeedAdditionalTorqueMin = 1.0, AirspeedAdditionalTorqueMax = 100.0;
+
+    /// <summary>At full travel and <see cref="TorqueMath.FullAirspeedKnots"/>. Kept within its range, whatever a settings file says.</summary>
+    public double AirspeedAdditionalTorquePercent
+    {
+        get;
+        set => field = Math.Clamp(value, AirspeedAdditionalTorqueMin, AirspeedAdditionalTorqueMax);
+    } = 10.0;
+
+    /// <summary>Range of the Stall Additional Torque slider.</summary>
+    public const double StallAdditionalTorqueMin = 30.0, StallAdditionalTorqueMax = 300.0;
+
+    public double StallAdditionalTorquePercent { get; set; } = 200.0; // the 737: about 150..250, see the developer notes
 
     /// <summary>
     /// Learned by Center Controls: encoder units per ProSim axis unit (signed). 0 = not learned yet.
@@ -172,6 +192,66 @@ public class AxisSettings
 
     /// <summary>The <see cref="ReversedMotor"/> value when <see cref="CenteringGain"/> was learned; a change invalidates the gain.</summary>
     public bool CenteringGainReversedMotor { get; set; } = false;
+
+    /// <summary>
+    /// The simulator <see cref="CenteringGain"/> was learned with; another invalidates the gain (each reads the
+    /// pilot's controls from its own input). Files from before MSFS support have no value here: their gain was learned
+    /// with ProSim. (Saved by name; early MSFS builds saved the display name, still read: <see cref="SimulatorKindJsonConverter"/>.)
+    /// </summary>
+    public SimulatorKind CenteringGainSimulator { get; set; } = SimulatorKind.ProSim;
+
+    /// <summary>
+    /// The app sends this control's position, read by the motor encoder, to the simulator (ProSim
+    /// A_DOUBLE_FC_*_CAPT, MSFS axis events) instead of the simulator reading the control's own hardware. The
+    /// simulator then reads nothing to center against: Center Controls finds the left hard stop instead, and takes
+    /// the center from <see cref="FullLeftPosition"/> (set against that stop). See <see cref="SimInputMath"/>.
+    /// False here, which is what a settings file saved before this setting existed loads as; a new installation
+    /// turns it on (<see cref="ForNewSystem"/>).
+    /// </summary>
+    public bool SendPositionToSimulator { get; set; } = false;
+
+    /// <summary>
+    /// Send position to simulator: where the motor finds each stop (at Moving Torque, at calibration Done) less Full
+    /// Left / Full Right set by hand, in encoder units (left usually negative, right positive: beyond the hand). The
+    /// axis has slack, and the motor pushes the stops further than the hand: Center Controls finds the left stop with
+    /// the motor and takes the center from <see cref="MotorFullLeftPosition"/>, while the simulator's scale stays the
+    /// range set by hand. Valid only when <see cref="MotorStopsMeasured"/>.
+    /// </summary>
+    public double MotorStopLeftOffset { get; set; } = 0.0;
+    public double MotorStopRightOffset { get; set; } = 0.0;
+    /// <summary>The stops were measured by the motor since Full Left / Right and the center were last set by hand.</summary>
+    public bool MotorStopsMeasured { get; set; } = false;
+
+    /// <summary>The left stop as the motor finds it, from center: Full Left plus <see cref="MotorStopLeftOffset"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double MotorFullLeftPosition => FullLeftPosition + MotorStopLeftOffset;
+    /// <summary>The right stop as the motor finds it, from center: Full Right plus <see cref="MotorStopRightOffset"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double MotorFullRightPosition => FullRightPosition + MotorStopRightOffset;
+
+    /// <summary>Full Left / Full Right set by calibration (<see cref="Calibrated"/>) and on their sides of center.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasCalibratedTravel => Calibrated && FullLeftPosition < 0 && FullRightPosition > 0;
+
+    /// <summary>
+    /// Why Center Controls may not center this axis (its travel, or for an axis that sends its own position its stops
+    /// as the motor finds them, would be a guess), or null when it may. One rule for every place that centers.
+    /// </summary>
+    public string? CenteringBlockedReason()
+    {
+        if (!HasCalibratedTravel)
+            return "the axis is not calibrated. Calibrate it first (Axis Setup, Calibrate: Set Center, Full Left, Full Right, Done).";
+        if (SendPositionToSimulator && !MotorStopsMeasured)
+            return "the stops have not been measured by the motor since the last calibration. Calibrate it again " +
+                   "(Axis Setup, Calibrate: Set Center, Full Left, Full Right, Done: the motor then finds the stops).";
+        return null;
+    }
+
+    /// <summary>
+    /// The settings of an axis set up for the first time (no settings file yet): the defaults, with
+    /// <see cref="SendPositionToSimulator"/> on and not <see cref="Calibrated"/> (no centering until calibrated).
+    /// </summary>
+    public static AxisSettings ForNewSystem(int driverId) => new() { DriverId = driverId, SendPositionToSimulator = true, Calibrated = false };
 
     public double ConvertTorqueDisplayToActual(double display)
     {
@@ -218,6 +298,12 @@ public class AxisSettings
         StallAdditionalTorquePercent = other.StallAdditionalTorquePercent;
         CenteringGain = other.CenteringGain;
         CenteringGainReversedMotor = other.CenteringGainReversedMotor;
+        CenteringGainSimulator = other.CenteringGainSimulator;
+        SendPositionToSimulator = other.SendPositionToSimulator;
+        MotorStopLeftOffset = other.MotorStopLeftOffset;
+        MotorStopRightOffset = other.MotorStopRightOffset;
+        MotorStopsMeasured = other.MotorStopsMeasured;
+        Calibrated = other.Calibrated;
 
         return this;
     }

@@ -15,7 +15,7 @@ public readonly record struct ServoPositionSnapshot(double Feedback, double Devi
     public double Command => Feedback + Deviation;
 
     /// <summary>
-    /// The drive reports Dn03 only up to ±9999 (trace 2026-12-07: a control held 10 553 units from its command read
+    /// The drive reports Dn03 only up to ±9999 (a control held 10 553 units from its command read
     /// +9999 at two different positions). Beyond that <see cref="Command"/> is wrong by the excess.
     /// </summary>
     public const int DeviationLimit = 9999;
