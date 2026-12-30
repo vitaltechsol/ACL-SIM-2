@@ -153,7 +153,11 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
             _axes[axisName] = axisVm;
 
             // Subscribe to Enabled property changes
-            axisVm.PropertyChanged += (s, e) => HandleAxisEnabledChanged(axisName, axisVm, e);
+            axisVm.PropertyChanged += (s, e) =>
+            {
+                HandleAxisEnabledChanged(axisName, axisVm, e);
+                if (e.PropertyName == nameof(AxisViewModel.IsCentering)) RefreshCommandStates(); // Setup (CanOpenSetup)
+            };
         }
 
         // Populate with some initial value
@@ -162,7 +166,8 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         Rudder.EncoderPosition = 0;
         Tiller.EncoderPosition = 0;
 
-        SetupCommand = new RelayCommand(OnSetup);
+        SetupCommand = new RelayCommand(OnSetup,
+            p => !_axes.TryGetValue(p?.ToString() ?? string.Empty, out var axis) || axis.CanOpenSetup);
         GlobalSettingsCommand = new RelayCommand(_ => OnGlobalSettings());
         ClearErrorLogCommand = new RelayCommand(_ => ClearErrorLog());
         ConnectSimulatorCommand = new RelayCommand(_ => ToggleSimulatorConnection());
@@ -221,11 +226,10 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
             return;
         }
 
-        // Get the AxisManager for this axis (if available)
-        _axisManagers.TryGetValue(axisName, out var axisManager);
+        if (!axisVm.CanOpenSetup) return;
 
-        // Open the axis setup window with AxisManager for position testing
-        var vm = new AxisSetupViewModel(axisVm, _settingsService, _appLogger, axisManager, () => GetSimAxisValue(axisName), _simulator);
+        // The window asks for the AxisManager each time: a new one replaces it when the connection settings are saved there.
+        var vm = new AxisSetupViewModel(axisVm, _settingsService, _appLogger, () => _axisManagers.GetValueOrDefault(axisName), () => GetSimAxisValue(axisName), _simulator);
 
         // Subscribe to settings saved event to update encoder registration
         vm.OnSettingsSaved += (savedAxisName, rs485Ip, connectionSettingsChanged) =>

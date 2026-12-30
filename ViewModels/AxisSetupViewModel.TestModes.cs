@@ -26,7 +26,7 @@ public partial class AxisSetupViewModel
 
             if (value)
             {
-                if (_axisManager == null)
+                if (CurrentManager == null)
                 {
                     _logger?.Log($"[{AxisName}] Position test: the axis is not connected (it must be enabled, with a valid RS485 IP)");
                     ShowToastNotification("⚠ Cannot test position control. Axis must be enabled with valid RS485 IP.");
@@ -35,7 +35,7 @@ public partial class AxisSetupViewModel
 
                 // The autopilot loop is suspended so it cannot fight the slider; the configured centering speed lets
                 // the motor move even with hydraulics off.
-                _axisManager.StartPositionTest(() => Volatile.Read(ref _targetPosition));
+                CurrentManager.StartPositionTest(() => Volatile.Read(ref _targetPosition));
                 ShowToastNotification("↯ Position test active – motor connected");
 
                 if (Math.Abs(_targetPosition) > 0.01)
@@ -43,7 +43,7 @@ public partial class AxisSetupViewModel
             }
             else
             {
-                _axisManager?.StopPositionTest(); // stops the motor; back to the hydraulics-correct centering speed
+                CurrentManager?.StopPositionTest(); // stops the motor; back to the hydraulics-correct centering speed
                 _verificationCts?.Cancel();
                 TargetPosition = 0.0; // for next time
             }
@@ -74,8 +74,8 @@ public partial class AxisSetupViewModel
 
             // The axis behaves as without hydraulic power while the test runs: the torque blends to Hydraulic Off
             // Torque and Pitch / Rudder stop self-centering. Off again: back to what ProSim reports.
-            if (_axisManager != null)
-                _axisManager.SetHydraulicsTest(value);
+            if (CurrentManager != null)
+                CurrentManager.SetHydraulicsTest(value);
             else
                 _axisVm.Underlying.SetHydraulicPower(value ? 0.0 : 1.0, Environment.TickCount64, immediate: true); // no drive to protect
 

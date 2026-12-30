@@ -122,6 +122,7 @@ public partial class AxisManager : IDisposable
         {
             _simulator.OnHydraulicsChanged += Simulator_OnHydraulicsChanged;
             _simulator.OnPauseChanged += Simulator_OnPauseChanged;
+            _simulator.OnConnectionStateChanged += Simulator_OnConnectionLost;
 
             // Subscribe to ProSim autopilot command changes (Pitch and Roll only)
             if (string.Equals(_name, "Pitch", StringComparison.OrdinalIgnoreCase))
@@ -312,6 +313,7 @@ public partial class AxisManager : IDisposable
             {
                 _simulator.OnHydraulicsChanged -= Simulator_OnHydraulicsChanged;
                 _simulator.OnPauseChanged -= Simulator_OnPauseChanged;
+                _simulator.OnConnectionStateChanged -= Simulator_OnConnectionLost;
 
                 if (string.Equals(_name, "Pitch", StringComparison.OrdinalIgnoreCase))
                 {

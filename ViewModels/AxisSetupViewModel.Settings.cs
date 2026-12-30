@@ -112,7 +112,7 @@ public partial class AxisSetupViewModel
         set
         {
             if (SetProperty(Settings.SelfCenteringSpeed, value, v => Settings.SelfCenteringSpeed = v))
-                _axisManager?.ApplyCenteringSpeed(); // stays 0 while Pitch / Rudder have no hydraulic power
+                CurrentManager?.ApplyCenteringSpeed(); // stays 0 while Pitch / Rudder have no hydraulic power
         }
     }
 
@@ -122,7 +122,7 @@ public partial class AxisSetupViewModel
         set
         {
             if (SetProperty(Settings.MotorResponse, value, v => Settings.MotorResponse = v))
-                _axisManager?.SendMotorResponse(AxisSettings.ConvertMotorResponseToActual(value));
+                CurrentManager?.SendMotorResponse(AxisSettings.ConvertMotorResponseToActual(value));
         }
     }
 
@@ -209,6 +209,6 @@ public partial class AxisSetupViewModel
 
     private void ApplyMotionTuningPreview()
     {
-        _axisManager?.ApplyMotionTuningPreview();
+        CurrentManager?.ApplyMotionTuningPreview();
     }
 }

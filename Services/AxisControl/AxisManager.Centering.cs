@@ -164,6 +164,12 @@ public partial class AxisManager
     /// <returns>True when a Moving Torque was found and applied.</returns>
     public async Task<bool> FindMovingTorqueAsync(Action<string> log, CancellationToken cancellationToken = default)
     {
+        if (Volatile.Read(ref _centeringRunning) != 0) // before Moving Torque is changed under the run in progress
+        {
+            log($"[{_name}] Moving torque not searched: {AlreadyRunning}");
+            return false;
+        }
+
         var settings = _axis.Settings;
         var options = new MovingTorqueOptions();
         var before = settings.MovingTorquePercentage;
@@ -229,8 +235,12 @@ public partial class AxisManager
     /// <summary>Speed of <see cref="SyncDriveCommandToControlAsync"/>: only the command moves (torque 0), so it can be quick.</summary>
     private const int CommandSyncRpm = 60;
 
+    private int _centeringRunning; // 1 while RunCenteringAsync runs (Interlocked)
+
     /// <summary>
-    /// Every centering run. Refused when disposed or, with <paramref name="requireCalibration"/>, when the axis may not
+    /// Every centering run, one at a time: a second one started meanwhile is refused and leaves the first alone (both
+    /// would send moves to the same drive, and the first to end would end the centering state under the other).
+    /// Refused too when disposed or, with <paramref name="requireCalibration"/>, when the axis may not
     /// be centered (<see cref="AxisSettings.CenteringBlockedReason"/>: its travel would be a guess); either way the
     /// centering state <see cref="PrepareCentering"/> may have started is ended. Otherwise: logs <paramref name="start"/>,
     /// starts the centering (<see cref="BeginCenteringAsync"/>), waits for Moving Torque (a step made the controls
@@ -240,6 +250,27 @@ public partial class AxisManager
     /// <returns>What <paramref name="run"/> returned; false when refused or on an error (logged).</returns>
     private async Task<bool> RunCenteringAsync(string start, bool requireCalibration, Action<string> log,
         CancellationToken cancellationToken, Func<Stopwatch, Task<bool>> run, Action? always = null)
+    {
+        if (Interlocked.CompareExchange(ref _centeringRunning, 1, 0) != 0)
+        {
+            log($"[{_name}] Not centered: {AlreadyRunning}");
+            return false;
+        }
+        try
+        {
+            return await RunOnlyCenteringAsync(start, requireCalibration, log, cancellationToken, run, always);
+        }
+        finally
+        {
+            Volatile.Write(ref _centeringRunning, 0);
+        }
+    }
+
+    private const string AlreadyRunning = "the motor is already centering or calibrating this axis";
+
+    /// <summary><see cref="RunCenteringAsync"/>, once it is known to be the only run.</summary>
+    private async Task<bool> RunOnlyCenteringAsync(string start, bool requireCalibration, Action<string> log,
+        CancellationToken cancellationToken, Func<Stopwatch, Task<bool>> run, Action? always)
     {
         if (_isDisposed)
         {

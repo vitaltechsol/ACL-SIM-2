@@ -98,6 +98,9 @@ public partial class MainViewModel
                !IsCentering;
     }
 
+    /// <summary>The motor already moves the axis (also after calibration Done), or it is being calibrated.</summary>
+    private static bool IsBusy(AxisViewModel axis) => axis.IsCentering || axis.Underlying.CalibrationMode;
+
     private void UpdateCenteringState()
     {
         IsCentering = _centeringCtsByAxis.Count > 0;
@@ -170,10 +173,13 @@ public partial class MainViewModel
                 if (!_axisManagers.TryGetValue(axisName, out var axisManager) || axisManager == null) continue;
                 if (_centeringCtsByAxis.ContainsKey(axisName)) continue;
                 // Checked before the simulator is held: an axis refused here must not pause it for nothing.
-                if (_axisSettings[axisName].CenteringBlockedReason() is { } blocked)
+                var settings = _axisSettings[axisName];
+                var busy = IsBusy(axisVm);
+                if (CenterAllRule.SkipReason(busy, settings.CenteringBlockedReason(), readsSimulator: !settings.SendPositionToSimulator,
+                        _simAxisValueReceived.Contains(axisName)) is { } skipped)
                 {
-                    LogError($"[{axisName}] Not centered: {blocked}");
-                    axisManager.NoteCenteringFailed(LogError);
+                    LogError($"[{axisName}] Not centered: {skipped}");
+                    if (!busy) axisManager.NoteCenteringFailed(LogError);
                     continue;
                 }
                 ready.Add((axisName, axisVm, axisManager));
@@ -217,6 +223,11 @@ public partial class MainViewModel
 
             foreach (var (axisName, axisVm, axisManager) in ready)
             {
+                if (IsBusy(axisVm)) // calibrated meanwhile (holding the simulator takes up to 2 s)
+                {
+                    LogError($"[{axisName}] Not centered: {CenterAllRule.Busy}");
+                    continue;
+                }
                 var axisCts = new CancellationTokenSource();
                 _centeringCtsByAxis[axisName] = axisCts;
 
@@ -284,15 +295,19 @@ public partial class MainViewModel
             return;
         }
 
-        if (_axes.TryGetValue(axisName, out var axisVm))
+        // The banner goes when the run has ended, not before: while it shows, the motor may still move.
+        if (_centeringCtsByAxis.TryGetValue(axisName, out var cts))
         {
-            axisVm.IsCentering = false;
-        }
-
-        if (_centeringCtsByAxis.TryGetValue(axisName, out var cts) && !cts.IsCancellationRequested)
-        {
+            if (cts.IsCancellationRequested) return;
             LogError($"[Center] Cancelling centering for {axisName}...");
             cts.Cancel();
+        }
+        else if (_axes.TryGetValue(axisName, out var axisVm))
+        {
+            if (axisVm.CancelCenteringRun())
+                LogError($"[Center] Cancelling the motor steps of {axisName}'s calibration...");
+            else
+                axisVm.IsCentering = false;
         }
     }
 }

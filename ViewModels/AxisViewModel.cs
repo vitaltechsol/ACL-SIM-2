@@ -152,6 +152,26 @@ public partial class AxisViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// Cancels the motor steps after calibration Done, null when they do not run (UI thread). They go on when the setup
+    /// window closes, so the main window's Cancel must reach them (<see cref="CancelCenteringRun"/>).
+    /// </summary>
+    public CancellationTokenSource? CenteringRun { get; set; }
+
+    /// <summary>Stops <see cref="CenteringRun"/>; false when there is none. <see cref="IsCentering"/> ends once the motor has stopped.</summary>
+    public bool CancelCenteringRun()
+    {
+        if (CenteringRun is not { } run) return false;
+        run.Cancel();
+        return true;
+    }
+
+    /// <summary>
+    /// The setup window loads the saved settings into the axis: not while the motor moves it (the moving torque search
+    /// changes Moving Torque as it goes, and the saved value came in as one step).
+    /// </summary>
+    public bool CanOpenSetup => !IsCentering;
+
+    /// <summary>
     /// The main window flags the axis (enabled, not centering now) until a centering has found its center: trim and the
     /// return to trim do not run before, and the position sent to the simulator (only after a failed centering) may be off.
     /// </summary>

@@ -1,5 +1,6 @@
 using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.AxisControl;
+using ACL_SIM_2.Services.Hardware;
 
 namespace ACL_SIM_2.Tests;
 
@@ -188,5 +189,72 @@ public class TrimMoveControllerTests
 
         Assert.True(_axis.TrimControlHeld);
         Assert.Equal(0.0, maxAssist, 9);
+    }
+
+    [Fact]
+    public async Task ATrimArrivingAsTheLastOneEnds_NeverStacksTheDriveFilter()
+    {
+        // The loop counted as ended before it had put the drive filter back. A trim arriving in between started a second
+        // loop, which read the filter still on as the drive's own setting and "restored" it: on for every later move.
+        var servo = new FilterServo(_servo);
+        TrimMoveController trim = null!;
+        trim = new TrimMoveController(servo, _axis, _host, _log.Add,
+            clock: () => _servo.NowMs, delay: ms => _servo.Delay(ms, CancellationToken.None));
+        var sent = false;
+        servo.PuttingBack = () =>
+        {
+            if (sent) return;
+            sent = true;
+            trim.Schedule(20);
+            // Time for a second loop, if one was started, to turn its filter on.
+            SpinWait.SpinUntil(() => servo.TurnedOn > 1, 300);
+        };
+
+        trim.Schedule(10);
+        while (true)
+        {
+            var loop = trim.LoopTask!;
+            await loop.WaitAsync(TimeSpan.FromSeconds(10));
+            if (ReferenceEquals(loop, trim.LoopTask)) break;
+        }
+
+        Assert.True(sent);
+        Assert.Equal(1, servo.MostAtOnce);
+        Assert.Equal(2, servo.TurnedOn);
+        Assert.Equal(Units(20), _axis.EncoderCenterOffset); // the new trim is not lost
+        Assert.InRange(_servo.Command, Units(20) - 5, Units(20) + 5);
+        Assert.False(_axis.IsTrimming);
+    }
+
+    /// <summary>Counts the drive filters on at once; <see cref="PuttingBack"/> runs just before one is put back.</summary>
+    private sealed class FilterServo(SimulatedServo servo) : IServoAxis
+    {
+        private int _on;
+        private int _turnedOn;
+        public int TurnedOn => Volatile.Read(ref _turnedOn);
+        public int MostAtOnce { get; private set; }
+        public Action? PuttingBack { get; set; }
+
+        public bool IsAvailable => servo.IsAvailable;
+        public ServoPositionSnapshot ReadPosition() => servo.ReadPosition();
+        public void MoveRelative(int encoderUnits, int rpm) => servo.MoveRelative(encoderUnits, rpm);
+        public void Stop() => servo.Stop();
+
+        public IDisposable UseAccelRamp(int rampMs)
+        {
+            MostAtOnce = Math.Max(MostAtOnce, Interlocked.Increment(ref _on));
+            Interlocked.Increment(ref _turnedOn);
+            return new Filter(this, servo.UseAccelRamp(rampMs));
+        }
+
+        private sealed class Filter(FilterServo owner, IDisposable inner) : IDisposable
+        {
+            public void Dispose()
+            {
+                owner.PuttingBack?.Invoke();
+                inner.Dispose();
+                Interlocked.Decrement(ref owner._on);
+            }
+        }
     }
 }

@@ -32,6 +32,8 @@ public sealed class MsfsPmdgManager : IAircraftManager
 
     /// <summary>How long the hold for centering waits for a paused MSFS to report it unpaused (a menu or its settings open keep it paused).</summary>
     private const int UnpauseWaitMs = 2_000;
+    /// <summary>Before a connection is closed with the aircraft frozen: how long to wait for MSFS to answer after the unfreeze.</summary>
+    private const int UnfreezeAnswerMs = 500;
     /// <summary>SimConnect errors name the call that caused them: the last this many calls are remembered.</summary>
     private const int SentPacketsKept = 256;
 
@@ -45,6 +47,7 @@ public sealed class MsfsPmdgManager : IAircraftManager
     private const uint FreezeAltitudeEventId = 203;
     private const uint FreezeAttitudeEventId = 204;
     private static readonly uint[] FreezeEventIds = [FreezeLatLonEventId, FreezeAltitudeEventId, FreezeAttitudeEventId];
+    private const uint UnfreezeAnswerId = 205;
     /// <summary>Aircraft i's AP disconnect button: <c>FirstAircraftEventId + i * 10</c>; its fallback: + 1.</summary>
     private const uint FirstAircraftEventId = 1000;
     /// <summary>Control input i's event (<see cref="ControlInputEvents"/>): <c>FirstControlInputEventId + i</c>.</summary>
@@ -98,8 +101,8 @@ public sealed class MsfsPmdgManager : IAircraftManager
     private long _lastPmdgRequestMs;
     private bool _noPmdgDataWarned;
     private (int Aircraft, long AtMs)? _apDisconnectSent;
-    /// <summary>The hold for centering unpaused MSFS: it pauses it again on release.</summary>
-    private bool _unpausedForCentering;
+    /// <summary>The aircraft held for centering, and what is still owed to MSFS.</summary>
+    private readonly AircraftHold _hold = new();
 
     public MsfsPmdgManager(IAppLogger? logger = null)
     {
@@ -357,6 +360,7 @@ public sealed class MsfsPmdgManager : IAircraftManager
                 if (token.IsCancellationRequested) break;
                 if (quit)
                 {
+                    _hold.SimulatorClosed();
                     SetStatus(ConnectionState.Disconnected, "MSFS closed the connection");
                     break;
                 }
@@ -371,6 +375,7 @@ public sealed class MsfsPmdgManager : IAircraftManager
                     Periodic(sc);
                 }
             }
+            if (!quit) ReleaseBeforeClosing(sc, messageReady);
         }
         catch (COMException ex)
         {
@@ -414,7 +419,6 @@ public sealed class MsfsPmdgManager : IAircraftManager
         _sentOrder.Clear();
         _noPmdgDataWarned = false;
         _apDisconnectSent = null;
-        _unpausedForCentering = false;
 
         Send(sc, "subscribe Pause_EX1", () => sc.SubscribeToSystemEvent((SimConnectId)PauseEventId, "Pause_EX1"));
 
@@ -461,6 +465,10 @@ public sealed class MsfsPmdgManager : IAircraftManager
         foreach (var (input, (name, _)) in ControlInputEvents)
             Send(sc, $"map {name}", () => sc.MapClientEventToSimEvent((SimConnectId)ControlInputEventId(input), name));
         _controlInputs.Clear(); // a new connection: send every input again
+
+        var owed = _hold.Connected();
+        Perform(sc, owed);
+        if (owed.Count > 0) Log("[MSFS] Aircraft unfrozen (the connection was lost while it was held for centering)");
     }
 
     private static uint ControlInputEventId(ControlInput input) => FirstControlInputEventId + (uint)input;
@@ -510,12 +518,7 @@ public sealed class MsfsPmdgManager : IAircraftManager
     private void Hold(SimConnect sc, bool unpause)
     {
         var paused = _state.Paused;
-        if (paused && unpause)
-        {
-            Transmit(sc, PauseSetEventId, 0);
-            _unpausedForCentering = true;
-        }
-        foreach (var id in FreezeEventIds) Transmit(sc, id, 1);
+        Perform(sc, _hold.Hold(paused, unpause));
         Log(paused && unpause
             ? "[MSFS] Paused: unpausing for centering (paused, MSFS stops updating the control positions), aircraft " +
               "frozen in place (position, altitude, attitude); paused again when done"
@@ -527,11 +530,47 @@ public sealed class MsfsPmdgManager : IAircraftManager
 
     private void Release(SimConnect sc)
     {
-        foreach (var id in FreezeEventIds) Transmit(sc, id, 0);
-        var pauseAgain = _unpausedForCentering;
-        if (pauseAgain) Transmit(sc, PauseSetEventId, 1);
-        _unpausedForCentering = false;
-        Log(pauseAgain ? "[MSFS] Aircraft unfrozen, MSFS paused again" : "[MSFS] Aircraft unfrozen");
+        var actions = _hold.Release();
+        if (actions.Count == 0) return;
+        Perform(sc, actions);
+        Log(actions.Contains(HoldAction.Pause) ? "[MSFS] Aircraft unfrozen, MSFS paused again" : "[MSFS] Aircraft unfrozen");
+    }
+
+    private void Perform(SimConnect sc, IReadOnlyList<HoldAction> actions)
+    {
+        foreach (var action in actions)
+        {
+            switch (action)
+            {
+                case HoldAction.Unpause: Transmit(sc, PauseSetEventId, 0); break;
+                case HoldAction.Pause: Transmit(sc, PauseSetEventId, 1); break;
+                case HoldAction.Freeze: foreach (var id in FreezeEventIds) Transmit(sc, id, 1); break;
+                case HoldAction.Unfreeze: foreach (var id in FreezeEventIds) Transmit(sc, id, 0); break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The app disconnects or closes during a centering: MSFS keeps the aircraft frozen when its client goes, and the
+    /// queued release is dropped with the connection. Waits for the answer to a request sent after the unfreeze (answers
+    /// come in order), so the connection is not closed before MSFS got it.
+    /// </summary>
+    private void ReleaseBeforeClosing(SimConnect sc, AutoResetEvent messageReady)
+    {
+        if (!_hold.IsFrozen) return;
+        // Disconnected for the axes already: no more values to them.
+        sc.OnRecvSimobjectData -= OnSimObjectData;
+        sc.OnRecvClientData -= OnClientData;
+        sc.OnRecvEvent -= OnEvent;
+        Release(sc);
+
+        var answered = false;
+        sc.OnRecvSystemState += (_, _) => answered = true;
+        sc.RequestSystemState((SimConnectId)UnfreezeAnswerId, "Sim");
+        var waited = Stopwatch.StartNew();
+        while (!answered && waited.ElapsedMilliseconds < UnfreezeAnswerMs)
+            if (messageReady.WaitOne(20)) sc.ReceiveMessage();
+        if (!answered) Log($"[MSFS] No answer within {UnfreezeAnswerMs} ms: check that the aircraft is not left frozen");
     }
 
     /// <summary>Every loop pass (at least every 100 ms) while connected.</summary>

@@ -16,7 +16,7 @@ namespace ACL_SIM_2.ViewModels;
 public partial class AxisSetupViewModel : ViewModelBase
 {
     private readonly AxisViewModel _axisVm;
-    private readonly AxisManager? _axisManager;
+    private readonly Func<AxisManager?> _getAxisManager;
     private readonly ISettingsService _settingsService;
     private readonly IAppLogger? _logger;
     private readonly IAircraftManager? _simulator;
@@ -31,13 +31,15 @@ public partial class AxisSetupViewModel : ViewModelBase
     private EventHandler? _simTimerTickHandler;
     private PropertyChangedEventHandler? _axisVmPropertyChangedHandler;
 
-    public AxisSetupViewModel(AxisViewModel axisVm, ISettingsService settingsService, IAppLogger? logger = null, AxisManager? axisManager = null,
+    /// <param name="getAxisManager">The axis's manager now, null while it is not connected. Asked each time: saving the
+    /// connection settings in this window replaces it (a first setup has none until then).</param>
+    public AxisSetupViewModel(AxisViewModel axisVm, ISettingsService settingsService, IAppLogger? logger = null, Func<AxisManager?>? getAxisManager = null,
         Func<double>? getSimValue = null, IAircraftManager? simulator = null)
     {
         _axisVm = axisVm ?? throw new ArgumentNullException(nameof(axisVm));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _logger = logger;
-        _axisManager = axisManager;
+        _getAxisManager = getAxisManager ?? (() => null);
         _simulator = simulator;
         _getSimValue = getSimValue ?? (() => 512.0);
         _calibration = new AxisCalibration(_axisVm.Underlying);
@@ -82,6 +84,7 @@ public partial class AxisSetupViewModel : ViewModelBase
             {
                 OnPropertyChanged(nameof(IsCentering));
                 NotifyGuide(); // hands off while the motor moves the control
+                CommandManager.InvalidateRequerySuggested(); // Calibrate
             }
         };
         _axisVm.PropertyChanged += _axisVmPropertyChangedHandler;
@@ -101,6 +104,8 @@ public partial class AxisSetupViewModel : ViewModelBase
     }
 
     public string AxisName { get; }
+
+    private AxisManager? CurrentManager => _getAxisManager();
 
     /// <summary>ProSim's value for this axis as -100..+100 % (0..1024, 512 = center).</summary>
     public double ProSimPosition
@@ -210,6 +215,10 @@ public partial class AxisSetupViewModel : ViewModelBase
         var loaded = _settingsService.LoadAxisSettings(AxisName);
         if (loaded != null)
         {
+            // While the motor moves the control, Moving Torque is the axis's (RestoreSavedSettingsSnapshot): put in the
+            // loaded settings, as the encoder thread would write the saved one if it were copied first.
+            if (IsCentering) loaded.MovingTorquePercentage = Settings.MovingTorquePercentage;
+
             // copy loaded values into existing settings instance (the axis uses it), then bring old values into range
             Settings.CopyFrom(loaded);
             Settings.TurnDampingPercent = Math.Clamp(loaded.TurnDampingPercent, 0.0, 100.0);

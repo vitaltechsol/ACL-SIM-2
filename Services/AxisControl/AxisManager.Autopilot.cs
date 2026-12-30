@@ -49,12 +49,30 @@ public partial class AxisManager
     /// Handles changes to ProSim autopilot command state (B_PITCH_CMD / B_ROLL_CMD).
     /// Updates AutopilotOn for this axis.
     /// </summary>
-    private void Simulator_OnAutopilotChanged(object? sender, DataRefValueChangedEventArgs e)
-    {
-        var autopilotOn = e.Value != 0;
+    private void Simulator_OnAutopilotChanged(object? sender, DataRefValueChangedEventArgs e) => SetAutopilot(e.Value != 0);
 
+    // What the simulator said last. Not Axis.AutopilotOn: the centering after calibration sets that one too.
+    private volatile bool _simulatorAutopilotOn;
+
+    /// <summary>
+    /// The simulator is gone and sends no "autopilot off" and no "unpaused": both are over for this axis. Else the control
+    /// stayed at Moving Torque, following the last target, and an axis that thought the simulator paused ignored the
+    /// autopilot and the trim after a reconnect (values that read "off" from the start raise no change then).
+    /// </summary>
+    private void Simulator_OnConnectionLost(object? sender, ConnectionStateEventArgs e)
+    {
+        if (_isDisposed || e.State == ConnectionState.Connected) return;
+        _isSimPaused = false;
+        if (!_simulatorAutopilotOn) return;
+        _logger?.Log($"[{_name}] Simulator connection lost with the autopilot on: back to manual control");
+        SetAutopilot(false);
+    }
+
+    private void SetAutopilot(bool autopilotOn)
+    {
         if (!_axis.CalibrationMode)
         {
+            _simulatorAutopilotOn = autopilotOn;
             _axis.AutopilotOn = autopilotOn;
 
             if (autopilotOn)
@@ -388,8 +406,13 @@ public partial class AxisManager
             if (!released)
             {
                 _trimTrace?.Hold(TrimTraceRecorder.Now, TrimTraceRecorder.Now + OVERRIDE_TRACE_MS, "return");
+                // Normally still at Moving Torque from the autopilot. Not when the return was postponed (no hydraulic
+                // power): Moving Torque was released then, and is ramped in again, never in one step.
+                var rampIn = !_axis.MotorIsMoving;
+                if (rampIn) StartMovingTorqueRamp(AUTOPILOT_TORQUE_RAMP_MS); // before MotorIsMoving
                 _axis.MotorIsMoving = true;
                 await UpdateTorqueAsync();
+                if (rampIn) _ = Task.Run(() => RunMovingTorqueRampAsync(CancellationToken.None));
             }
 
             if (fromOverride) ClearStoredPushAfterOverride();

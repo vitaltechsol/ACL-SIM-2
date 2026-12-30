@@ -60,7 +60,7 @@ One card per axis: **Pitch**, **Roll**, **Rudder**, **Tiller**.
 | **Center All** | Centers every enabled axis. The simulator is paused meanwhile (MSFS: the aircraft is frozen instead). Keep hands off for the few seconds it takes; each card shows a *Finding center* banner. |
 | **Connect** | Connects to (or disconnects from) the simulator. |
 | **Enabled** | Turns an axis on or off. Off stops its motor and closes its connection. Saved at once. |
-| **Setup** | Opens that axis's setup window. |
+| **Setup** | Opens that axis's setup window (not while the axis is centering). |
 | **SIM** marker | The axis sends its own position to the simulator (§7). |
 | **NOT CENTERED** | Amber tag by the axis name: click **Center All**. Until an axis is centered, trim and the return to trim after the autopilot don't work, and the position sent to the simulator may be off (§7). **NOT CALIBRATED**: Center All skips the axis; calibrate it in Setup (§7). |
 | **Limit max angle** | Rudder and Tiller: how far the control turns the nose wheel (see below). |
@@ -100,7 +100,7 @@ It talks to MSFS directly (SimConnect), at the **ProSim IP** when ProSim is sele
 | **ProSim IP** | `127.0.0.1` | PC running ProSim (`127.0.0.1` = this PC). |
 | **MSFS PC IP / port** | `127.0.0.1` / `500` | PC running MSFS; the port only matters for another PC. *Limit max angle* (§3) uses this port with ProSim too. |
 | **Auto connect** | Off | Connects to the simulator at startup. |
-| **Auto center on startup** | Off | Runs Center All once the simulator and every drive answer (waits up to 30 s). |
+| **Auto center on startup** | Off | Runs Center All once the simulator and every drive answer (waits up to 30 s, then centers the axes that are ready). |
 | **Record diagnostic traces** | Off | Saves detailed traces for troubleshooting (§10). Leave off for flying. Applies after a restart. |
 
 > **Warning:** if the simulator is still loading, auto-center can center wrongly. Use **Center All** by hand if that happens.
