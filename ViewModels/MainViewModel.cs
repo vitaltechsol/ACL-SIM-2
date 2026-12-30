@@ -280,12 +280,21 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     /// </summary>
     public Action? RestartApp { get; set; }
 
+    /// <summary>Closes the app, installs the downloaded update and starts it again (set by <c>App</c>).</summary>
+    public Action? InstallUpdate { get; set; }
+
     private void OnGlobalSettings()
     {
-        var vm = new GlobalSettingsViewModel(_settingsService, RunningSimulator);
+        var vm = new GlobalSettingsViewModel(_settingsService, RunningSimulator, _appLogger);
         var win = new Views.GlobalSettingsWindow(vm);
         win.Owner = Application.Current?.MainWindow;
         win.ShowDialog();
+
+        if (vm.Updates.ReadyToInstall)
+        {
+            InstallUpdate?.Invoke();
+            return;
+        }
 
         if (vm.RestartRequested)
         {

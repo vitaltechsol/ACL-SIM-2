@@ -34,6 +34,15 @@
 
 No installer. Settings live in `%APPDATA%\ACL-SIM-2` and survive updates.
 
+### Updating
+
+Click **Settings**, then **Check for updates**. If GitHub has a newer version, ACL-SIM shows what is new and asks whether to install it. **Yes** downloads it, closes ACL-SIM (the motors stop), replaces its files and starts it again. **Not in flight.** Center the axes again after it.
+
+- Your settings and logs are kept. If a file can't be replaced, the version you had is put back.
+- ACL-SIM must be in a folder it may change (not under *Program Files*), on a PC with internet access.
+- What was done is in `%APPDATA%\ACL-SIM-2\logs\update.log`.
+- Version 2.1.0 and older as published on GitHub don't have this button: extract the new zip over them by hand.
+
 ---
 
 ## 2. Quick Start
@@ -102,6 +111,7 @@ It talks to MSFS directly (SimConnect), at the **ProSim IP** when ProSim is sele
 | **Auto connect** | Off | Connects to the simulator at startup. |
 | **Auto center on startup** | Off | Runs Center All once the simulator and every drive answer (waits up to 30 s, then centers the axes that are ready). |
 | **Record diagnostic traces** | Off | Saves detailed traces for troubleshooting (§10). Leave off for flying. Applies after a restart. |
+| **Check for updates** | | Looks for a newer version and installs it if you want (§1). |
 
 > **Warning:** if the simulator is still loading, auto-center can center wrongly. Use **Center All** by hand if that happens.
 

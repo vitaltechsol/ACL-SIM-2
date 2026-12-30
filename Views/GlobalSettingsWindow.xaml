@@ -4,7 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
-        Title="Global Settings" Height="300" Width="340"
+        Title="Global Settings" Width="340" MinHeight="300" SizeToContent="Height"
         Background="#1e1e1e" Foreground="White">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
@@ -53,6 +53,13 @@
                 <TextBlock Text="Record diagnostic traces:" Width="160" VerticalAlignment="Center" />
                 <CheckBox IsChecked="{Binding RecordTraces}" VerticalAlignment="Center" />
             </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,4">
+                <TextBlock Text="Updates:" Width="160" VerticalAlignment="Center" />
+                <Button Content="Check for updates" Width="140" Command="{Binding Updates.CheckCommand}" IsEnabled="{Binding Updates.CanCheck}"
+                        ToolTip="Looks on GitHub for a newer version. Asks before it installs anything." />
+            </StackPanel>
+            <TextBlock Text="{Binding Updates.Status}" TextWrapping="Wrap" FontSize="11" Foreground="#9a9a9a" Margin="0,0,0,12" />
         </StackPanel>
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">

@@ -20,7 +20,7 @@ One of:
 ## Hardware Manual
 - [View Manual](https://docs.google.com/document/d/1OZCoD0gJwy6FVb6QmBKL6L0vCG27Hsr1-_H7w8xsUco/edit?usp=sharing)
 
-## Software Manual (2.1.0)
+## Software Manual (2.2.0)
 - [View Manual](https://github.com/vitaltechsol/ACL-SIM-2/blob/master/MANUAL.md)
 
 ## Features 
@@ -90,6 +90,16 @@ dotnet test ACL-SIM-2.slnx --configuration Release
 ```
 
 The tests run against simulated drives and need no hardware or ProSim. GitHub Actions builds and tests every push and every pull request to `master`.
+
+### Releasing
+
+"Check for updates" in the app installs the latest GitHub release, so each one needs:
+
+1. A new `<Version>` in `ACL-SIM-2.csproj` (the window shows it too).
+2. A tag with the same number, for example `v2.2.0`, on a release that is not a pre-release.
+3. One zip attached, named `ACL-SIM-<version>.zip`, with the contents of the Release build in a folder.
+
+The app refuses a zip whose version is not that of its tag.
 
 
 ## Improvements from v1.0:

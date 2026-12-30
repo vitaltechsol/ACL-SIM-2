@@ -5,6 +5,9 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <RootNamespace>ACL_SIM_2</RootNamespace>
     <UseWPF>true</UseWPF>
+    <!-- The one place the version is set. A release has the same number in its tag (v2.2.0): "Check for updates" compares
+         the two, and refuses a zip whose app says something else. -->
+    <Version>2.2.0</Version>
     <ApplicationIcon>images\acl_logo_transparent.ico</ApplicationIcon>
   </PropertyGroup>
 

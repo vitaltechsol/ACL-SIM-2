@@ -5,6 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:ACL_SIM_2"
         xmlns:controls="clr-namespace:ACL_SIM_2.Views.Controls"
+        xmlns:infrastructure="clr-namespace:ACL_SIM_2.Services.Infrastructure"
         mc:Ignorable="d"
         Title="ACL-SIM 2.0" Height="703" Width="900" MinWidth="900" MaxHeight="703" MinHeight="703" ResizeMode="CanResizeWithGrip"
         FontFamily="Segoe UI"
@@ -142,7 +143,7 @@
                        Height="34" Margin="2,0,10,0" VerticalAlignment="Center"/>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="ACL-SIM 2.0" FontSize="17" FontWeight="SemiBold"/>
-                    <TextBlock Text="2.1.0" FontSize="10" Foreground="{StaticResource TextMutedBrush}"/>
+                    <TextBlock Text="{x:Static infrastructure:AppVersion.Text}" FontSize="10" Foreground="{StaticResource TextMutedBrush}"/>
                 </StackPanel>
                 <Button Content="Settings" Style="{StaticResource GhostButton}" Height="28" MinWidth="0"
                         Margin="24,0,0,0" Command="{Binding GlobalSettingsCommand}"/>

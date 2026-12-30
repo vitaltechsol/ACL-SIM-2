@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Input;
 using ACL_SIM_2.Models;
 using ACL_SIM_2.Services.Infrastructure;
+using ACL_SIM_2.Services.Updates;
 
 namespace ACL_SIM_2.ViewModels;
 
@@ -11,7 +12,7 @@ public class GlobalSettingsViewModel : ViewModelBase
     /// <summary>The simulator this run connects to: saving another one needs a restart.</summary>
     private readonly SimulatorKind _runningSimulator;
 
-    public GlobalSettingsViewModel(ISettingsService settingsService, SimulatorKind runningSimulator)
+    public GlobalSettingsViewModel(ISettingsService settingsService, SimulatorKind runningSimulator, IAppLogger? logger = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _runningSimulator = runningSimulator;
@@ -20,11 +21,15 @@ public class GlobalSettingsViewModel : ViewModelBase
         var loaded = _settingsService.LoadGlobalSettings();
         Settings = loaded ?? new GlobalSettings();
 
+        Updates = new UpdateViewModel(new Updater(), logger) { InstallRequested = () => CloseAction?.Invoke() };
         SaveCommand = new RelayCommand(_ => Save());
         CloseCommand = new RelayCommand(_ => CloseAction?.Invoke());
     }
 
     public GlobalSettings Settings { get; private set; }
+
+    /// <summary>"Check for updates". With one ready to install the window closes, and the app must too.</summary>
+    public UpdateViewModel Updates { get; }
 
     /// <summary>The choices for <see cref="Simulator"/>, as shown.</summary>
     public IReadOnlyList<KeyValuePair<SimulatorKind, string>> SimulatorChoices { get; } =
